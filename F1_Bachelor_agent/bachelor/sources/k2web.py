@@ -13,7 +13,7 @@ import re
 from urllib.parse import urlencode, urljoin
 
 from ..textutil import parse_board_url  # noqa: F401  (주소 해석은 백엔드도 쓰므로 표준 라이브러리 쪽에 둔다)
-from .base import FormatChanged, Http, Post, html_to_text
+from .base import FormatChanged, Http, Post, finish, recent
 from .jnu_board import is_academic
 
 
@@ -52,21 +52,18 @@ def list_posts(cfg: dict, http: Http, pages: int) -> list[Post]:
     return list(posts.values())
 
 
-def fetch_detail(post: Post, http: Http) -> Post:
+def fetch_detail(post: Post, http: Http, cfg: dict | None = None) -> Post:
     soup = http.soup(post.url)
     t = soup.select_one(".view-info h2.view-title") or soup.select_one("h2.view-title")
     if t:
         post.title = re.sub(r"\s+", " ", t.get_text(" ", strip=True))
-    body_el = soup.select_one(".view-con")
-    post.body = html_to_text(body_el)
-    has_img = bool(body_el and body_el.select("img[src]"))
-    post.image_only = has_img and len(re.sub(r"\s+", "", post.body)) < 40
     post.attachments = [{"name": a.get_text(" ", strip=True), "url": urljoin(post.url, a["href"])}
                         for a in soup.select(".view-file a[href]") if "download" in a["href"]]
-    return post
+    return finish(post, soup.select_one(".view-con"))
 
 
 def select(posts: list[Post], cfg: dict) -> list[Post]:
+    posts = recent(posts)
     # 말머리(학사)로 이미 거른 게시판이면 제목 필터를 약하게: 고정 공지만 제목으로 거른다
     if cfg.get("category"):
         return [p for p in posts if not p.pinned or is_academic(p.title, None)]

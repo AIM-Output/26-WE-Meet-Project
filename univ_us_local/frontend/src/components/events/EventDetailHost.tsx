@@ -246,6 +246,11 @@ function academicDraft(ev: AcademicEvent): EventDraft {
   const src = ev.sources[0];
   const memo = [`학사일정 · ${academicPeriod(ev)}`, src ? `출처: ${src.name} ${src.url}` : ""].filter(Boolean).join("\n");
   const base = { title: ev.title, category: "study" as const, memo, isTodo: false, done: false };
+  if (ev.deadlineOnly) {
+    // 마감만 있는 일정 — 내 일정에는 '○○ 마감' 으로. 시각이 있으면 마감 시각에 끝나는 한 시간짜리로 채운다
+    const title = /(마감|기한|까지)\s*$/.test(ev.title) ? ev.title : `${ev.title} 마감`;
+    return ev.allDay ? { ...base, title, start: s, end: null, allDay: true } : { ...base, title, start: new Date(s.getTime() - 3_600_000), end: s, allDay: false };
+  }
   if (ev.allDay) {
     const days = Math.round((last.getTime() - s.getTime()) / 86_400_000);
     if (days > LONG_PERIOD_DAYS) return { ...base, title: `${ev.title} 마감`, start: last, end: null, allDay: true };
@@ -330,7 +335,13 @@ function AcademicDetail({ ev, onClose, mine, onAdd }: { ev: AcademicEvent; onClo
       </p>
       {ev.status === "review" && (
         <Banner tone="warn" action={<Link href="/academic?tab=review" className="btn btn-sm" onClick={onClose}>확인하러 가기</Link>}>
-          {ev.needsOcr ? "본문이 이미지라 날짜를 읽지 못했습니다." : "신뢰도가 자동 등록 기준(0.80)보다 낮아 캘린더에 넣지 않았습니다."}
+          {ev.needsOcr
+            ? "본문이 이미지라 날짜를 읽지 못했습니다."
+            : ev.flags.includes("weekday_mismatch")
+              ? "공지에 적힌 요일이 달력과 달라 캘린더에 넣지 않았습니다 — 날짜를 확인하세요."
+              : ev.flags.includes("ocr")
+                ? "이미지에서 글자를 읽어 찾은 날짜라 캘린더에 넣지 않았습니다 — 원문과 맞는지 확인하세요."
+                : "신뢰도가 자동 등록 기준(0.80)보다 낮아 캘린더에 넣지 않았습니다."}
         </Banner>
       )}
       <KV
@@ -377,6 +388,7 @@ function AcademicDetail({ ev, onClose, mine, onAdd }: { ev: AcademicEvent; onClo
                     <ExternalLink className="size-3.5" aria-hidden />
                   </a>
                   {s.removed && <span className="text-[12px] font-medium text-danger-text">원문 삭제됨</span>}
+                  {s.title && <span className="basis-full text-[13px] text-muted">{s.title}</span>}
                 </li>
               ))}
             </ul>,
