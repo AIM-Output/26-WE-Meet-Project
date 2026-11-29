@@ -76,7 +76,7 @@ export default function FeatureTiles() {
               : attd.caution?.length
                 ? { value: `주의 ${attd.caution.length}과목`, sub: attd.caution.join(", "), tone: "warn" }
                 : { value: "이상 없음", sub: attd.unchecked ? `확인 안 한 수업 ${attd.unchecked}회` : "모든 과목 출결 이상 없음", tone: "ok" },
-      // F4-S01 — 1차는 자료 모으기·열람까지. 요약·예상 문제는 아직 예시다.
+      // F4-S01 — e클래스 자료 모아 보기·열람·내려받기 (요약·예상 문제·질문은 2026-11-28 폐기)
       courses: !mats?.available
         ? { value: "—", sub: "강의자료를 아직 훑지 않았습니다" }
         : !mats.files
