@@ -7,6 +7,8 @@ import type {
   AttendanceOverview,
   AttSession,
   CourseSettings,
+  DefaultPresentState,
+  EarlyEndPatch,
   Meeting,
   MutationResult,
   PeriodView,
@@ -258,9 +260,19 @@ export const api = {
   deleteMakeup: (id: string) => req<{ course: AttCourse; updatedAt: string | null }>(`/attendance/sessions/${enc(id)}`, { method: "DELETE" }),
   patchAttCourse: (
     id: string,
-    body: Partial<CourseSettings> & { adjust?: { absent?: number; late?: number }; excluded?: boolean; name?: string; code?: string; section?: string },
+    body: Partial<CourseSettings> & {
+      adjust?: { absent?: number; late?: number };
+      excluded?: boolean;
+      name?: string;
+      code?: string;
+      section?: string;
+      earlyEnd?: EarlyEndPatch; // 종강 — 마지막 수업 날 지정 · 공지의 종강 적용 안 함 · null(공지대로)
+    },
     semester?: string,
   ) => req<MutationResult>(`/attendance/courses/${enc(id)}${semester ? `?semester=${enc(semester)}` : ""}`, json("PATCH", body)),
+  /** 기본값을 출석으로 켜기/끄기 (F3-R27) — 켜면 그 순간까지 끝난 수업 중 빈 것을 출석으로. revert = 기본값으로 적은 출석 되돌리기 */
+  putDefaultPresent: (body: { enabled: boolean; revert?: boolean }) =>
+    req<{ filled: number; reverted: number; defaultPresent: DefaultPresentState; updatedAt: string | null }>("/attendance/default-present", json("PUT", body)),
   addAttCourse: (body: { name: string; code?: string; section?: string; meetings?: Meeting[] }, semester?: string) =>
     req<{ id: string; course: AttCourse }>(`/attendance/courses${semester ? `?semester=${enc(semester)}` : ""}`, json("POST", body)),
   deleteAttCourse: (id: string, semester?: string) =>

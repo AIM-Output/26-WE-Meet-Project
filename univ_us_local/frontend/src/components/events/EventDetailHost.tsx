@@ -15,7 +15,7 @@ import { useAssignments } from "@/lib/useAssignments";
 import { api } from "@/lib/api";
 import { academicPeriod, audienceText, lastDay, typeMeta, type AcademicEvent } from "@/lib/academic";
 import type { CalEvent, ExamProps, StudyProps, UserEventInput } from "@/lib/types";
-import { autoCancelText, num, type SessionPatch } from "@/lib/attendance";
+import { autoCancelText, cancelNote, num, type SessionPatch } from "@/lib/attendance";
 import { AttendanceChips, LevelBadge } from "@/components/attendance/AttendanceChips";
 import { addDays, daysUntil, deadlineDay, fmtDateTime, fmtDeadlineLong, fmtHours, fmtRelative, fmtTime, parseLocal } from "@/lib/dates";
 import { ESTIMATE_OPTIONS } from "@/lib/priority";
@@ -699,11 +699,13 @@ function ClassDetail({ ev, onClose }: { ev: CalEvent; onClose: () => void }) {
       <div className="flex flex-wrap items-center gap-2">
         <CourseChip name={`${p.courseName}`} color={p.color} />
         {p.sessionKind === "makeup" && <Chip tone="info" square>{p.origin === "school" ? `학교 보강일${p.makeupName ? ` · ${p.makeupName}` : ""}` : "보강"}</Chip>}
-        {p.state === "canceled" && <Chip tone="neutral">휴강{p.cancelSource && p.cancelSource !== "user" ? " · 자동" : ""}</Chip>}
+        {p.state === "canceled" && (
+          <Chip tone="neutral">{p.autoCancel?.kind === "end" ? "휴강 · 종강 뒤" : `휴강${p.cancelSource && p.cancelSource !== "user" ? " · 자동" : ""}`}</Chip>
+        )}
       </div>
       {p.autoCancel && (
         <p className="text-[13px] text-muted">
-          {p.state === "canceled" ? "자동 휴강 — " : "자동 휴강이었지만 수업함으로 바꿈 — "}
+          {cancelNote(p)}
           {p.autoCancel.url ? (
             <a href={p.autoCancel.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 font-semibold text-primary hover:underline">
               {autoCancelText(p.autoCancel)}
@@ -729,7 +731,7 @@ function ClassDetail({ ev, onClose }: { ev: CalEvent; onClose: () => void }) {
       />
       <div>
         <span className="label">출결</span>
-        <AttendanceChips state={p.state} value={p.attendance} future={!p.started} onChange={(v) => void patch(v)} disabled={busy} />
+        <AttendanceChips state={p.state} value={p.attendance} future={!p.started} filledBy={p.filledBy} onChange={(v) => void patch(v)} disabled={busy} />
         {!p.started && p.state === "scheduled" && <p className="hint">아직 시작하지 않은 수업 — 공결·휴강만 미리 적을 수 있습니다.</p>}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">

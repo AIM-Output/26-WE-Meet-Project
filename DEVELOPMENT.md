@@ -189,7 +189,7 @@ npx tauri build                        # Windows: src-tauri/target/release/bundl
 | [C4_Briefing_agent/README.md](C4_Briefing_agent/README.md) | 브리핑 — 섹션별로 무엇을 어떤 규칙으로 모으는지·정시/놓친 브리핑·수집 기다리기·API |
 | [F1_Bachelor_agent/README.md](F1_Bachelor_agent/README.md) | 학사일정 수집 원천·규칙·매일 08:00 자동 수집 |
 | [F2_Graduation_agent/README.md](F2_Graduation_agent/README.md) | 졸업요건 계산 규칙·기본 룰셋과 근거·기이수성적 가져오기·API |
-| [F3_Attendance_agent/README.md](F3_Attendance_agent/README.md) | 출결 계산 규칙·시간표 자동 가져오기·자동 휴강·API |
+| [F3_Attendance_agent/README.md](F3_Attendance_agent/README.md) | 출결 계산 규칙·시간표 자동 가져오기·자동 휴강·종강·기본값 출석·전 학과 점검·API |
 | [F4_Textbook_agent/README.md](F4_Textbook_agent/README.md) | 강의자료 보관 규칙·목록 만드는 규칙·직접 추가·원문 열기·API |
 | [F5_Test_agent/README.md](F5_Test_agent/README.md) | 시험 공지 추출 규칙·역산 계산식·조정안·진도·재조정·API |
 | [F6_Eclass_agent/README.md](F6_Eclass_agent/README.md) · [AUTOMATION.md](F6_Eclass_agent/AUTOMATION.md) | e클래스 수집기·과제 원장 규칙·마감 알림 · 예약 수집(정각 4시간마다·따라잡기·재시도) |

@@ -28,7 +28,8 @@ from . import eclass_data, login_creds, student_profile
 async def lifespan(_: FastAPI):
     # 다른 기능처럼 '못 해도 서버는 뜬다' — 여기서 죽으면 앱이 재시작만 반복하다 전체가 멈춘다
     for step in (calendar_events.init,           # C1: 표 만들기 · 옛 자리(univ_us_local/data)의 일정 DB 옮기기
-                 student_profile.migrate_legacy):  # 예전 kv 프로필이 남아 있으면 C2 로 옮긴다 (한 번)
+                 student_profile.migrate_legacy,  # 예전 kv 프로필이 남아 있으면 C2 로 옮긴다 (한 번)
+                 attendance.on_launch):           # F3: '기본값을 출석으로'가 켜져 있으면 지금까지 끝난 수업 중 빈 것을 출석으로
         try:
             step()
         except Exception:                        # noqa: BLE001
