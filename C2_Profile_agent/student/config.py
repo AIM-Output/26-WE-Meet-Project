@@ -35,6 +35,8 @@ DB_PATH = DATA_DIR / "profile.db"
 # 학과 마스터 — 저장소에 넣어 두는 스냅숏(처음 실행에도 네트워크 없이 뜬다) + 사용자가 '갱신'하면 data/ 쪽이 이긴다
 BUNDLED_MASTER = ROOT / "master" / "departments.json"
 LOCAL_MASTER = DATA_DIR / "master" / "departments.json"
+# 줄마다 '언제까지 신입생을 받은 곳인가' — master_audit.py 가 별표1·교육과정검색을 실측해 만든다 (C2-R12). 학과 목록을 갱신해도 이 파일은 그대로 쓴다(코드로 맞춘다)
+BUNDLED_STATUS = ROOT / "master" / "status.json"
 
 # ── 교육과정검색 (공개, 로그인 불필요 — C2 2절, 2026-09-28 실측) ──
 CURRICULUM_URL = "https://www.jnu.ac.kr/WebApp/web/DBM/ENG/CurriCulumn/CurriCulumnSM.aspx"

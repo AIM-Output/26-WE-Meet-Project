@@ -260,6 +260,12 @@ flowchart TD
 | 전공 없음 | 전공 트랙이 없는 학과는 3단계가 생략된다 |
 | 오프라인 | 마스터는 로컬 JSON(`departments.json`)이라 네트워크 없이 뜬다 |
 | 갱신 | 목록 아래 `학과 목록 갱신` — 교육과정검색에서 다시 수집 |
+| **고를 만한 줄만** (2026-11-27, C2-R12) | 교육과정검색은 지금까지 있었던 코드를 모두 준다(없어진 학과 · 같은 이름의 옛 조직 · 의학과 교실 · 도서관). 서버가 줄마다 `status` 를 붙여 주고(`current` 지금 신입생을 받는 곳 · `past` 최근 10년 안에 받았던 곳 · `old` 그 밖), 선택기는 **`current` → `past` 순으로만** 보인다. 재학생용(`past`) 줄에는 `(2022학년도 입학생까지)`, 새로 생긴 모집단위에는 `(신설)` 을 붙인다 |
+| 예전 학과 | 목록 아래 `예전 학과·조직 N곳도 보기`(누르면 글자가 `예전 학과 숨기기` 로 바뀐다 — 상태는 글자가 말하므로 `aria-pressed` 는 달지 않는다). 켜면 고를 만한 줄 **아래에 묶음으로** 붙는다: 묶음 머리 `예전 학과·조직 N곳`(80곳을 넘으면 `N곳 중 80곳`, 고르는 줄이 아님 — `role="presentation"`, 내려 보는 동안 목록 위에 붙어 있다), 그리고 목록이 그 머리로 옮겨 간다(목록 안에서만 스크롤). 한 줄로 이어 붙이지 않는 이유: 검색어 없이 켜면 고를 만한 줄이 300곳이 넘어 표시 한도에 밀려 켠 티가 나지 않는다. 검색 결과가 예전 줄뿐이면 목록 자리에 "지금 고를 수 있는 곳에는 없습니다 — 예전 학과·조직에 N곳이 있습니다" + `예전 학과도 보기`(누르면 버튼이 사라지므로 초점을 검색 칸으로 돌려준다). 예전 줄은 흐리게 + 이유(`예전 학과 · 2013학년도 입학생까지` / `모집 기록 없음` / `학생 소속이 아닌 조직` / `예전 조직 — 같은 이름의 지금 학과가 따로 있습니다` / `개편·폐지`) |
+| 이미 예전 줄로 저장된 프로필 | 그 줄을 목록 **맨 위**에 선택된 채로 보인다. `/settings/profile` 소속 줄에는 `개편·폐지된 학과` 칩 — 값은 지우지도 바꾸지도 않는다(C2-R10) |
+| `(전공 배정 전)` | 지금 고를 전공이 있는 학부에만 붙인다 — 의학과 아래는 교실뿐이고, 전공을 없앤 학부(경제학부)도 있다 |
+| 아래 줄 | `2026학년도 교육과정검색 기준 · 고를 수 있는 곳 N곳 · 기본 목록`(갱신했으면 갱신 시각). 표시 한도는 **묶음마다 80곳**(고를 만한 줄 · 예전 줄) — 넘으면 `N곳 중 M곳 표시 — 검색어를 더 적어 주세요`(N = 걸린 줄 전부, M = 지금 보이는 줄) |
+| 역할(접근성) | 후보가 있을 때만 목록이 `role="listbox"`(줄은 `option`) — 불러오는 중·오류·빈 결과 안내만 있을 때는 그냥 목록이다(listbox 안에 안내 글·버튼을 두지 않는다) |
 
 ### 5-3. `/settings/profile`
 
@@ -316,7 +322,7 @@ flowchart TD
 | 시점 | 호출 |
 |---|---|
 | 프로필 읽기·저장 | `GET /api/profile` · `PATCH /api/profile` (구현 2026-09-28: 항목마다 바로 저장하므로 PUT 대신 PATCH, `null` = 지움) · `DELETE /api/profile` · `DELETE /api/profile/sensitive` |
-| 학과 마스터 | `GET /api/master/departments` (로컬 JSON) · `POST /api/master/departments/sync` (교육과정검색 재수집) · `GET /api/master/status` |
+| 학과 마스터 | `GET /api/master/departments` (로컬 JSON) → `{count 고를 수 있는 줄, current, hidden 숨기는 예전 줄, total, checkedAt, entries: [{code, path, …, status, until, why, upcoming, retired, note}]}` — `status`·`until`(마지막으로 신입생을 받은 학년도)·`why`(예전인 이유)는 서버가 붙인다(C2-R12, 5-2) · `POST /api/master/departments/sync` (교육과정검색 재수집) · `GET /api/master/status` |
 | 학사시스템 가져오기 | `POST /api/profile/import` `{interactive}` (로컬 SSO) → `GET /api/profile/import` 로 진행 확인. 로그인 기록 없으면 `409 + {needLogin:true}` → '로그인 창 열기'는 `interactive:true` |
 | 룰셋 매칭 확인 | `GET /api/graduation/ruleset?dept&year&track` — 매칭 결과와 `matchLevel`(정확/학부공통/인접연도/없음) |
 
