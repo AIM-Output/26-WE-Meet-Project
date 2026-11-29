@@ -133,7 +133,7 @@ univ_us_local/
 - e클래스 과제·마감(F6)은 `F6_Eclass_agent` 의 코드·원장(`data/eclass.db`). 수집(playwright)은 이 서버가 아니라 자식 프로세스(앱 실행 파일 `--run-module eclass` / 개발 venv python)로 따로 돈다. 학교 로그인·자격증명은 `C3_Login_agent` 몫이다. F6 폴더가 없으면 과제가 빠진 채 나머지는 동작한다(`/api/status` 의 `eclass.available=false`).
 - 학사 일정(F1)은 `F1_Bachelor_agent` 의 코드·DB(`data/academic.db`)를 그대로 쓴다. 그 폴더가 없거나 못 불러와도 나머지 화면은 동작한다(`/api/status` 의 `academic.available=false`).
 - 프로필(C2)은 `C2_Profile_agent` 의 코드·DB(`data/profile.db`). F1·F2 는 여기서 프로필을 읽는다. 그 폴더가 없으면 '프로필 없음'으로 동작한다.
-- 졸업요건(F2)은 `F2_Graduation_agent` 의 코드·DB(`data/graduation.db`). 계산은 그쪽 규칙 코드 한 곳에서만 하고 화면은 결과만 그린다. 그 폴더가 없으면 `/api/status` 의 `graduation.available=false`.
+- 졸업요건(F2)은 `F2_Graduation_agent` 의 코드·DB(`data/graduation.db`). 계산은 그쪽 규칙 코드 한 곳에서만 하고 화면은 결과만 그린다. 그 폴더가 없으면 `/api/status` 의 `graduation.available=false`. 기준은 교학규정 별표1 전체(전 학과·2007~2026학년도 입학자용)를 넣어 두고 프로필의 학과·전공·입학년도·이수유형으로 고른다(2026-11-27). 내 학과의 교육과정(과목 목록)이 없으면 `/api/status` 가 뒤에서 받는다 — 개발 모드 끔(`F2_AUTOSYNC=off`, '교육과정 받기' 버튼은 된다).
 - 출결(F3)은 `F3_Attendance_agent` 의 코드·DB(`data/attendance.db`). 학기 범위·휴업일은 F1 DB 를 읽기만 하고, 경고는 F1 의 알림 표에 넣는다. 그 폴더가 없으면 `/api/status` 의 `attendance.available=false`.
 - 강의자료(F4)는 `F4_Textbook_agent` 의 코드·DB(`data/textbook.db`)·**보관함**(`data/materials/`). F6 가 받아 둔 파일을 하드링크(안 되면 복사)로 들여와 F4 에서 연다 — F6 `data/` 를 지워도 자료는 남는다. 그 폴더가 없으면 `/api/status` 의 `materials.available=false`.
 - 시험·학습 계획(F5)은 `F5_Test_agent` 의 코드·DB(`data/exams.db`). 시험은 e클래스 공지(F6 가 모아 둔 글)에서 찾고 분량은 F4 의 쪽수를 읽는다 — 둘 다 읽기만 한다. 계산은 규칙 기반이고 LLM 호출이 없다. 그 폴더가 없으면 `/api/status` 의 `exams.available=false`.

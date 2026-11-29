@@ -186,6 +186,8 @@ export const api = {
     if (!res.ok) throw new Error(body.detail ?? res.statusText);
     return body as GradImportState;
   },
+  setGradVariant: (variant: string, track?: string) =>
+    req<GraduationStatus>(`/graduation/variant${track ? `?track=${enc(track)}` : ""}`, json("PUT", { variant })),
   simulate: (track: string, assumptions: Assumptions) =>
     req<{ current: SimSide; assumed: SimSide; assumptions: Assumptions }>("/graduation/simulate", json("POST", { track, assumptions })),
   ruleset: (q: { year?: number | null; track?: string } = {}) => {

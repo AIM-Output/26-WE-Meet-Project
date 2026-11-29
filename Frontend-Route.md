@@ -324,7 +324,7 @@ flowchart TD
 | 프로필 읽기·저장 | `GET /api/profile` · `PATCH /api/profile` (구현 2026-09-28: 항목마다 바로 저장하므로 PUT 대신 PATCH, `null` = 지움) · `DELETE /api/profile` · `DELETE /api/profile/sensitive` |
 | 학과 마스터 | `GET /api/master/departments` (로컬 JSON) → `{count 고를 수 있는 줄, current, hidden 숨기는 예전 줄, total, checkedAt, entries: [{code, path, …, status, until, why, upcoming, retired, note}]}` — `status`·`until`(마지막으로 신입생을 받은 학년도)·`why`(예전인 이유)는 서버가 붙인다(C2-R12, 5-2) · `POST /api/master/departments/sync` (교육과정검색 재수집) · `GET /api/master/status` |
 | 학사시스템 가져오기 | `POST /api/profile/import` `{interactive}` (로컬 SSO) → `GET /api/profile/import` 로 진행 확인. 로그인 기록 없으면 `409 + {needLogin:true}` → '로그인 창 열기'는 `interactive:true` |
-| 룰셋 매칭 확인 | `GET /api/graduation/ruleset?dept&year&track` — 매칭 결과와 `matchLevel`(정확/학부공통/인접연도/없음) |
+| 룰셋 매칭 확인 | `GET /api/graduation/ruleset?dept&year&track` — 매칭 결과와 `level`(정확/학부 공통/전공 미정/인접 연도/없음 — 2026-11-27 부터 교학규정 별표1 의 그 입학년도 표에서 찾는다, 요구사항정의서 C2 6절) |
 
 ### 5-7. 로딩·빈·에러
 
@@ -711,7 +711,8 @@ flowchart TD
 | `과목 추가` | `?new=course` (`push`) → 모달(년도·학기·과목명·학점·구분·성적) |
 | 수기 과목 | `직접 입력` 칩으로 구분 표시, 삭제 가능 |
 | 자동 수집분 | 삭제 불가(제외 토글만) — 원본은 학사시스템이다 |
-| `이수 내역 가져오기` | 로컬 수집 실행. 진행 중 버튼 비활성, 끝나면 토스트 |
+| 자동으로 빠진 과목 | 줄에 이유를 적는다(`재수강 — 2024-1 수강분만 인정`, `성적이 아직 없음` …). 재수강·같은 과목 두 번·성적 없음은 **`넣기`** 로 살릴 수 있다(같은 번호로 반복 이수가 인정되는 과목 등), 살린 줄은 `되돌리기`. F·포기는 살릴 수 없다 (2026-11-27) |
+| `이수 내역 가져오기` | 로컬 수집 실행. 진행 중 버튼 비활성, 끝나면 토스트. 이수한 과목이 아직 없는 학생은 실패가 아니라 "아직 이수한 과목이 없습니다" |
 
 ### 7-5. 가정 계산 탭
 
@@ -733,6 +734,8 @@ flowchart TD
 
 - 입력 즉시 재계산(디바운스 200ms), **서버 왕복 없이 프론트에서 같은 규칙을 쓰지 않는다** — 계산은 항상 백엔드 `POST /api/graduation/simulate` 로 보내 **계산기 하나만** 유지한다.
 - 저장하지 않으면 탭을 떠날 때 사라진다(경고 없음). 저장하면 `?plan=<id>` 로 복원.
+- 영역마다 넣은 가정 학점은 **모두 더해진다** — 총 학점은 넣은 학점의 합만큼 늘어야 한다(2026-11-27: 두 영역에 같은 학점을 넣으면 한쪽이 빠지던 계산기 버그 수정).
+- `전공심화`처럼 직접 듣는 과목이 없는 영역(`derived`)은 입력 칸을 두지 않는다 — 전공선택에 넣은 학점 중 기준을 넘긴 만큼이 넘어가 찬다. 결과 표에는 그 영역도 나온다.
 
 ### 7-6. `/settings/requirements`
 
@@ -761,13 +764,15 @@ components/graduation/
 | 화면 | 호출 (구현 2026-09-28 — `F2_Graduation_agent/graduation/api.py`) |
 |---|---|
 | 요약·이수 과목 | `GET /api/graduation/status?track=single` 하나로 판정·영역·인증·**이수 과목(계산된 영역·제외 이유)**까지 받는다. 탭 전환에 재요청 없음 |
-| 과목 조작 | `POST /api/graduation/courses` · `PATCH /api/graduation/courses/{id}` `{area, applyToCategory, excluded, …}` · `DELETE`(직접 입력만) — **응답에 다시 계산한 status** 가 온다(낙관적 반영 후 교체) |
+| 과목 조작 | `POST /api/graduation/courses` · `PATCH /api/graduation/courses/{id}` `{area, applyToCategory, excluded, keep, …}` · `DELETE`(직접 입력만) — **응답에 다시 계산한 status** 가 온다(낙관적 반영 후 교체). `keep`(2026-11-27) = 자동으로 빠진 과목(재수강·같은 과목 두 번·성적 없음)을 `넣기` |
+| 과정 고르기 | `PUT /api/graduation/variant` `{variant: "" \| "공학인증"}` (2026-11-27) — `status.ruleset.variants` 가 둘 이상인 학과(같은 전공에 일반 과정과 공학교육인증 줄이 따로 있다)에서만 선택 칸을 보인다. 응답은 다시 계산한 status |
 | 수집 | `POST /api/graduation/sync` `{interactive}` (로컬 SSO) → `GET /api/graduation/sync` 2초 폴링. 세션 없으면 `409 + {needLogin:true}` |
 | 가정 계산 | `POST /api/graduation/simulate` `{track, assumptions:{areas, courses}}` → `{current, assumed}` · 내 계획 `GET/POST /api/graduation/plans` · `DELETE /plans/{id}` |
 | 인증 | `PATCH /api/graduation/certifications/{key}` `{state, memo}` |
 | 룰셋 | `GET /api/graduation/ruleset?year&track` (매칭 단계·경고·펼친 룰셋·편집용 원본, 없으면 빈 템플릿) · `PUT`(내 수정본) · `DELETE`(되돌리기) · `GET /api/graduation/rulesets[/{id}]`(복사 후보) |
 | 교과구분 매핑 | `GET/PUT /api/graduation/categories` |
-| 교육과정 | `GET /api/graduation/curriculum` · `POST /api/graduation/curriculum/sync` (내 학과·전공·입학년도, 공개 페이지) |
+| 교육과정 | `GET /api/graduation/curriculum` · `POST /api/graduation/curriculum/sync` (내 학과·전공·입학년도, 공개 페이지). **2026-11-27 부터 없으면 저절로 받는다** — `/api/status` 가 뒤에서 시작하고 `graduation.curriculum.running` 으로 알린다(화면은 '받는 중' 배너, 끝나면 `updatedAt` 이 올라 다시 계산해 받는다). 버튼은 다시 받기용으로 남는다 |
+| 화면이 새로 받는 값 (2026-11-27) | `status.areas[].derived`(전공심화 — 직접 듣는 과목이 없는 영역: 가정 입력·영역 선택에서 뺀다) · `listExceeds`·`coursesApprox`(남은 과목을 부족으로 세지 않는 경우) · `status.total.geCap·geOver`(교양 인정 상한) · `status.reasons.notes` · `status.checks[].seriesUnknown`(계열 확인 필요) · `status.ruleset.baseChanged·base`(내 수정본을 쓰는 중 공식 기준이 생김 → 배너) · `courses[].keepByUser` · 매칭 단계 `approx`(전공 미정) |
 | 메인 타일 | 따로 부르지 않는다 — `GET /api/status` 의 `graduation` 칸(남은 학점·판정·한 줄·updatedAt). `updatedAt` 이 바뀌면 `/graduation` 도 다시 부른다 |
 
 ### 7-8. 로딩·빈·에러
