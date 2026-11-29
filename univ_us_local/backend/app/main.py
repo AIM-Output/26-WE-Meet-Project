@@ -19,7 +19,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import academic, activity, attendance, briefing, calendar_events, exams, graduation, materials, placement, priority, scholarship
+from . import academic, activity, attendance, briefing, calendar_events, chat, exams, graduation, materials, placement, priority, scholarship
 from . import config as C
 from . import eclass_data, login_creds, student_profile
 
@@ -117,6 +117,7 @@ def get_status() -> dict:
         "placement": placement.status(),     # F8: 앞으로 남은 학습 블록 · 오늘 블록 · updatedAt (바뀌면 화면이 캘린더를 다시 받는다)
         "scholarship": scholarship.status(),  # F11: 해당 · 확인 필요 · 마감 임박 · 수집 상태 (겸사겸사 새 장학 알림 배달 · 06·18시 자동 수집)
         "activity": activity.status(),        # F12: 내 관심사 · 관련 있음 · 담은 것 · 마감 임박 (겸사겸사 관심 기회 알림 · 장학 다음 06·18시 수집)
+        "chat": chat.status(),               # F9: 대화 가능 여부 · LLM 설정 · 모델 이름 (설정이 없으면 화면이 입력창을 잠근다)
         # C4: 오늘 브리핑 상태 · 건수 · updatedAt (겸사겸사 예정 시각이 지났으면 만든다 — 위 기능들이 알림을 배달한 뒤라 맨 끝에 둔다)
         "briefing": briefing.status(),
     }
@@ -160,6 +161,12 @@ CALENDAR_SOURCES = (
 )
 if (_c1_router := calendar_events.router(CALENDAR_SOURCES)) is not None:
     app.include_router(_c1_router)
+
+# F9 자연어 대화 — /api/chat* (F9_Chat_agent/chat/api.py)
+# LLM 은 도구를 고르기만 한다. 읽기는 /api/events 와 같은 합치기 · F2 · F3 · F5 · F7 값을 그대로 옮기고,
+# 쓰기는 미리보기만 만든다 — 사용자가 확인하면 C1 내 일정에 쓴다.
+if (_f9_router := chat.router(CALENDAR_SOURCES)) is not None:
+    app.include_router(_f9_router)
 
 # F6 과제·마감 — /api/assignments* · /api/sources/eclass · /api/sync/login (F6_Eclass_agent/eclass/api.py)
 # F1 의 /api/sources/{key} 보다 먼저 붙여야 /api/sources/eclass 가 F6 로 간다.

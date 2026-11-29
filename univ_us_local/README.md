@@ -22,6 +22,7 @@ univ_us_local/
 │   ├── app/exams.py    ../F5_Test_agent 의 API(exams.api)를 붙인다 — 시험·학습 계획·학습 블록 (F5)
 │   ├── app/priority.py ../F7_Task_agent 의 API(tasks.api)를 붙인다 — 과제 우선순위·오늘 남은 시간 (F7)
 │   ├── app/placement.py ../F8_Plan_agent 의 API(placement.api)를 붙인다 — 낮 공강 배치·학습 블록(kind=study)·공부 캘린더의 공강 공부 (F8)
+│   ├── app/chat.py     ../F9_Chat_agent 의 API(chat.api)를 붙인다 — 자연어 대화(LLM 도구 호출 · 읽기 답변 · 쓰기 미리보기 → 확인 뒤 C1) (F9)
 │   ├── app/scholarship.py ../F11_Scholarship_agent 의 API(scholarship.api)를 붙인다 — 장학 판정·원천·알림, 마감·서류 → C1 (F11) · 초안은 2026-11-19 폐기(걷어냄)
 │   ├── app/activity.py ../F12_Activity_agent 의 API(activity.api)를 붙인다 — 관심사 등급·담기·원천·알림, 마감·서류 → C1 (F12) · 초안은 2026-11-19 폐기(걷어냄)
 │   ├── app/briefing.py ../C4_Briefing_agent 의 API(briefing.api)를 붙인다 — 각 기능의 브리핑 재료·수집 중 여부·알림 센터 한 줄을 넘겨준다 (C4)
@@ -147,7 +148,7 @@ univ_us_local/
 
 ## 다음 단계 (아래 Features 칸 순서)
 
-~~F7 우선순위~~(2026-10-06 `F7_Task_agent`) → ~~F8 공강 배치~~(2026-10-06 `F8_Plan_agent`) → F9 자연어 일정(로컬 모델 — AI 팀 학습 중, 2026-11-18) → ~~C4 브리핑~~(2026-10-25 공통 기능 `C4_Briefing_agent`) → ~~F4 강의자료~~(2026-09-30 `F4_Textbook_agent` — 요약·문제·질문은 2026-11-28 폐기, 모아 보기·열람이 전부) → ~~F11 장학~~(2026-10-09 `F11_Scholarship_agent`) → ~~F12 대외활동~~(2026-10-10 `F12_Activity_agent`) → 알림 채널(앱 내 알림·텔레그램). 폰 접근은 Tailscale, 정시 배달·F16·F17 은 얇은 서버 — 검토 문서 참고.
+~~F7 우선순위~~(2026-10-06 `F7_Task_agent`) → ~~F8 공강 배치~~(2026-10-06 `F8_Plan_agent`) → ~~F9 자연어 일정~~(2026-11-27 `F9_Chat_agent` — 내장 모델) → ~~C4 브리핑~~(2026-10-25 공통 기능 `C4_Briefing_agent`) → ~~F4 강의자료~~(2026-09-30 `F4_Textbook_agent` — 요약·문제·질문은 2026-11-28 폐기, 모아 보기·열람이 전부) → ~~F11 장학~~(2026-10-09 `F11_Scholarship_agent`) → ~~F12 대외활동~~(2026-10-10 `F12_Activity_agent`) → 알림 채널(앱 내 알림·텔레그램). 폰 접근은 Tailscale, 정시 배달·F16·F17 은 얇은 서버 — 검토 문서 참고.
 
 ## 알아둘 것
 

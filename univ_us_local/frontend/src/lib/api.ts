@@ -59,6 +59,7 @@ import type { SchDetail, SchHistory, SchOverview, SchProgress, SchSource, SchSou
 import type { ActDetail, ActGrade, ActHistory, ActOverview, ActProgress, ActSources, ActSync } from "./activities";
 import type { DeptEntry, ImportState, JobState, MasterSummary, ProfileDoc, ProfilePatch } from "./profile";
 import type { AcademicSchedule, AcademicSync, CalEvent, Course, NotificationList, SourceRowApi, SourcesResponse, Status, SyncState, UserEventInput } from "./types";
+import type { ChatLocalModel, ChatMsg, ChatStatus, ChatTurn, PreviewEdits } from "./chat";
 
 // 개발 모드(npm run dev)에서는 next.config.ts 의 rewrites 가 /api → 127.0.0.1:8020 으로 넘기고,
 // 설치본은 정적 export 를 사이드카(FastAPI)가 서빙해 같은 origin 이라 그대로 /api 가 통한다.
@@ -437,4 +438,21 @@ export const api = {
   opportunitySources: () => req<ActSources>("/opportunities/sources"),
   patchOpportunitySource: (key: string, enabled: boolean | null) => req<SchSource>(`/opportunities/sources/${enc(key)}`, json("PATCH", { enabled })),
   syncOpportunities: (sources?: string[]) => req<ActSync>("/opportunities/sync", json("POST", { sources })),
+
+  // F9 자연어 대화 (Frontend-Route 14절) — 쓰기는 preview 카드만 만들고, confirm 해야 서버가 실행한다.
+  chatStatus: () => req<ChatStatus>("/chat/status"),
+  /** 이번 턴에 새로 생긴 메시지(사용자 echo 포함)를 돌려준다 */
+  chat: (text: string) => req<ChatTurn>("/chat", json("POST", { text })),
+  /** 오래된 → 최신. 만료된 pending 은 state "expired" 로 온다 */
+  chatMessages: (before?: string) => req<{ messages: ChatMsg[] }>("/chat/messages" + (before ? `?before=${enc(before)}` : "")),
+  chatClear: () => req<void>("/chat/messages", { method: "DELETE" }),
+  /** 같은 id 의 preview(state confirmed) + system 메시지 */
+  chatConfirm: (id: string, edits?: PreviewEdits) => req<{ messages: ChatMsg[] }>(`/chat/actions/${enc(id)}/confirm`, json("POST", edits ?? {})),
+  chatCancel: (id: string) => req<{ messages: ChatMsg[] }>(`/chat/actions/${enc(id)}/cancel`, json("POST")),
+  /** 내장 모델 상태 — 내려받는 동안 자주 부른다 */
+  chatModel: () => req<ChatLocalModel>("/chat/model"),
+  /** 모델 파일과 실행 파일을 받기 시작한다(이미 받는 중이면 그대로). 진행은 chatModel 로 본다 */
+  chatModelDownload: () => req<ChatLocalModel>("/chat/model/download", json("POST")),
+  /** 받던 것을 멈춘다 — 받은 만큼은 남아 다음에 이어 받는다 */
+  chatModelCancel: () => req<ChatLocalModel>("/chat/model/cancel", json("POST")),
 };
