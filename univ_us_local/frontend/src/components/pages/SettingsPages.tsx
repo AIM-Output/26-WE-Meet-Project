@@ -169,7 +169,7 @@ export function ProfileSettings() {
           <span className="text-[14px]">{p.deptPath ?? <span className="text-faint">미입력</span>}</span>
           <SourceChip s={source("deptCode")} />
           {p.affiliationRetired && (
-            <Chip tone="warn" square>
+            <Chip tone="warn" square title="학과 목록에서 예전 줄로 가려진 소속입니다(개편·폐지 · 같은 이름의 옛 조직). 저장된 값은 그대로 쓰이고, '바꾸기'에서 지금 학과를 고를 수 있습니다">
               개편·폐지된 학과
             </Chip>
           )}

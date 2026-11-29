@@ -34,7 +34,8 @@ _DT = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2})(?::\d{2})?)?$")
 
 class AcademicPatch(BaseModel):
     status: Optional[Literal["approved", "hidden", "restore"]] = None
-    start: Optional[str] = Field(default=None, description="승인할 때 고친 시작 — YYYY-MM-DD 또는 YYYY-MM-DDTHH:MM")
+    start: Optional[str] = Field(default=None, description="승인할 때 고친 시작 — YYYY-MM-DD 또는 YYYY-MM-DDTHH:MM. "
+                                                            "비우고 end 만 주면 마감만 있는 일정(deadlineOnly)")
     end: Optional[str] = Field(default=None, description="승인할 때 고친 끝 — 마지막 날(포함) 또는 끝 시각")
     memo: Optional[str] = Field(default=None, max_length=2000)
     pinned: Optional[bool] = None
@@ -133,11 +134,15 @@ def build_router(get_profile: ProfileGetter) -> APIRouter:
         if body.status == "approved" and (body.start or body.end):
             sd, st = _split(body.start, "start")
             ed, et = _split(body.end, "end")
+            if not sd and not ed:
+                raise HTTPException(422, "날짜가 필요합니다.")
             if not sd:
-                raise HTTPException(422, "시작 날짜가 필요합니다.")
-            if ed == sd and not et:
-                ed = None
-            patch["dates"] = {"start_date": sd, "start_time": st, "end_date": ed, "end_time": et}
+                # 시작을 비우고 끝만 넣었다 = 마감만 있는 일정 ('~11.28.까지'). 그 날짜 하나로 저장하고 마감 표시를 남긴다
+                patch["dates"] = {"start_date": ed, "start_time": et, "end_date": None, "end_time": None, "deadline": True}
+            else:
+                if ed == sd and not et:
+                    ed = None
+                patch["dates"] = {"start_date": sd, "start_time": st, "end_date": ed, "end_time": et}
         try:
             with store.connect() as con:
                 service.update_event(con, event_id, patch)

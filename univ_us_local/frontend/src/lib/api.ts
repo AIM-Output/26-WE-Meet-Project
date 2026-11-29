@@ -7,6 +7,8 @@ import type {
   AttendanceOverview,
   AttSession,
   CourseSettings,
+  DefaultPresentState,
+  EarlyEndPatch,
   Meeting,
   MutationResult,
   PeriodView,
@@ -40,6 +42,7 @@ import type {
   ExamInput,
   ExamSettings,
   ExamsOverview,
+  MovedExam,
   PlanDay,
   PlanOptionsInput,
   PlanPreview,
@@ -187,6 +190,8 @@ export const api = {
     if (!res.ok) throw new Error(body.detail ?? res.statusText);
     return body as GradImportState;
   },
+  setGradVariant: (variant: string, track?: string) =>
+    req<GraduationStatus>(`/graduation/variant${track ? `?track=${enc(track)}` : ""}`, json("PUT", { variant })),
   simulate: (track: string, assumptions: Assumptions) =>
     req<{ current: SimSide; assumed: SimSide; assumptions: Assumptions }>("/graduation/simulate", json("POST", { track, assumptions })),
   ruleset: (q: { year?: number | null; track?: string } = {}) => {
@@ -257,9 +262,19 @@ export const api = {
   deleteMakeup: (id: string) => req<{ course: AttCourse; updatedAt: string | null }>(`/attendance/sessions/${enc(id)}`, { method: "DELETE" }),
   patchAttCourse: (
     id: string,
-    body: Partial<CourseSettings> & { adjust?: { absent?: number; late?: number }; excluded?: boolean; name?: string; code?: string; section?: string },
+    body: Partial<CourseSettings> & {
+      adjust?: { absent?: number; late?: number };
+      excluded?: boolean;
+      name?: string;
+      code?: string;
+      section?: string;
+      earlyEnd?: EarlyEndPatch; // 종강 — 마지막 수업 날 지정 · 공지의 종강 적용 안 함 · null(공지대로)
+    },
     semester?: string,
   ) => req<MutationResult>(`/attendance/courses/${enc(id)}${semester ? `?semester=${enc(semester)}` : ""}`, json("PATCH", body)),
+  /** 기본값을 출석으로 켜기/끄기 (F3-R27) — 켜면 그 순간까지 끝난 수업 중 빈 것을 출석으로. revert = 기본값으로 적은 출석 되돌리기 */
+  putDefaultPresent: (body: { enabled: boolean; revert?: boolean }) =>
+    req<{ filled: number; reverted: number; defaultPresent: DefaultPresentState; updatedAt: string | null }>("/attendance/default-present", json("PUT", body)),
   addAttCourse: (body: { name: string; code?: string; section?: string; meetings?: Meeting[] }, semester?: string) =>
     req<{ id: string; course: AttCourse }>(`/attendance/courses${semester ? `?semester=${enc(semester)}` : ""}`, json("POST", body)),
   deleteAttCourse: (id: string, semester?: string) =>
@@ -305,6 +320,8 @@ export const api = {
       setting: { midterm: boolean; final: boolean };
       created: { label: string; date: string; time: string }[];
       removed: { label: string }[];
+      /** 끈 시험의 공지 날짜 → 발표 / 다시 켠 시험 ← 발표 (2026-11-28). 옛 서버면 없다 */
+      moved?: MovedExam[];
       updatedAt: string | null;
     }>(`/exams/courses/${enc(courseId)}`, json("PATCH", body)),
   /** e클래스 공지에서 시험 다시 찾기 (F5-R01). 파일을 새로 받지는 않는다 — 수집은 F6 */
