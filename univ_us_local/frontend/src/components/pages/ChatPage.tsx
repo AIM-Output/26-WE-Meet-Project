@@ -19,16 +19,26 @@ import type { CategoryInfo, CategoryKey } from "@/lib/types";
 import { addDays, fmtDateTime, fmtTime, parseLocal, toDateStr, toInputDateTime } from "@/lib/dates";
 
 // /chat — 날짜 구분선이 있는 전체 내역 + 같은 입력창(14-5). 쓰기는 미리보기 카드를 확인해야만 실행된다(14-4).
-// 메시지는 서버(F9_Chat_agent)가 만들어 저장한다 — 화면은 받은 것을 붙이기만 한다.
+// 메시지는 서버(F9_Chat_agent)가 만들어 저장한다 — 화면은 받은 것을 붙인다. 다만 보낸 말은 답을 기다리는 동안
+// 먼저 내 말풍선으로 그려 두고(그 아래 '답을 만드는 중'), 서버가 저장한 메시지가 오면 그 자리에서 바꿔 끼운다(14-7).
 // 답은 이 PC 안에서 도는 내장 모델이 만든다. 모델 파일은 처음 한 번, 사용자가 눌렀을 때만 내려받는다(ModelSetup).
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** 서버가 돌려준 메시지 — 같은 id 는 바꿔 끼우고, 새 것은 뒤에 붙인다 */
-function merge(xs: ChatMsg[], incoming: ChatMsg[]): ChatMsg[] {
+/** 화면에 그리는 메시지 — k 는 화면 key. 먼저 그린 내 말풍선을 서버 메시지로 바꿔 끼워도 key 가 그대로라 다시 나타나지 않는다 */
+type Row = ChatMsg & { k?: string };
+
+/** 서버가 돌려준 메시지 — 같은 id 는 바꿔 끼우고(화면 key 는 그대로), 새 것은 뒤에 붙인다 */
+function merge(xs: Row[], incoming: ChatMsg[]): Row[] {
   const byId = new Map(incoming.map((m) => [m.id, m]));
   const have = new Set(xs.map((x) => x.id));
-  return [...xs.map((x) => byId.get(x.id) ?? x), ...incoming.filter((m) => !have.has(m.id))];
+  return [
+    ...xs.map((x) => {
+      const n = byId.get(x.id);
+      return n ? { ...n, k: x.k } : x;
+    }),
+    ...incoming.filter((m) => !have.has(m.id)),
+  ];
 }
 
 /** 409 중 서버 상태가 이미 바뀐 경우(만료·이미 처리) — 이력을 다시 받아 카드 상태를 맞춘다 */
@@ -46,7 +56,7 @@ export default function ChatPage() {
   const { status: appStatus, refresh } = useAppData();
   const categories = appStatus?.categories ?? DEFAULT_CATEGORIES;
   const q = useQueryValue("q");
-  const [msgs, setMsgs] = useState<ChatMsg[]>([]);
+  const [msgs, setMsgs] = useState<Row[]>([]);
   const [chatStatus, setChatStatus] = useState<ChatStatus | null>(null);
   const [local, setLocal] = useState<ChatLocalModel | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -139,11 +149,18 @@ export default function ChatPage() {
     if (busy.current) return;
     busy.current = true;
     setText("");
+    // 답을 기다리는 동안 보낸 말을 먼저 보여 준다 — 서버가 저장한 메시지(echo)가 오면 이 말풍선 자리에 바꿔 끼운다
+    const tempId = `local-u-${Date.now()}`;
+    setMsgs((m) => [...m, { id: tempId, k: tempId, role: "user", text: t, at: toInputDateTime(new Date()) }]);
     setThinking(true);
     try {
       const res = await api.chat(t);
-      setMsgs((m) => merge(m, res.messages));
+      const echo = res.messages.find((x) => x.role === "user");
+      setMsgs((m) =>
+        merge(echo ? m.map((x) => (x.id === tempId ? { ...echo, k: tempId } : x)) : m.filter((x) => x.id !== tempId), res.messages),
+      );
     } catch (e) {
+      // 보낸 말풍선은 그대로 둔다 — 서버는 모델이 실패해도 사용자 메시지를 남긴다(service.turn)
       const msg = errText(e);
       setMsgs((m) => [...m, { id: `local-${Date.now()}`, role: "system", text: msg, at: toInputDateTime(new Date()) }]);
       toast(msg, { tone: "error" });
@@ -261,7 +278,7 @@ export default function ChatPage() {
               const day = m.at.slice(0, 10);
               const divider = i === 0 || msgs[i - 1].at.slice(0, 10) !== day;
               return (
-                <motion.div key={m.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+                <motion.div key={m.k ?? m.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
                   {divider && (
                     <p className="my-4 flex items-center gap-3 text-[12px] font-semibold text-faint">
                       <span className="h-px flex-1 bg-border" />
@@ -283,14 +300,12 @@ export default function ChatPage() {
             })}
           </AnimatePresence>
           {thinking && (
-            <p className="flex items-center gap-1 px-2 text-faint" aria-label="답을 만드는 중">
-              <span className="size-1.5 animate-bounce rounded-full bg-faint" />
-              <span className="size-1.5 animate-bounce rounded-full bg-faint [animation-delay:0.15s]" />
-              <span className="size-1.5 animate-bounce rounded-full bg-faint [animation-delay:0.3s]" />
-              {chatStatus?.local && <span className="ml-2 text-[13px]">이 PC 에서 계산하는 중입니다 — 수십 초 걸릴 수 있습니다</span>}
-            </p>
+            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+              <Thinking local={!!chatStatus?.local} />
+            </motion.div>
           )}
-          <div ref={end} />
+          {/* 아래 고정 입력창(sticky)에 마지막 말풍선이 가리지 않게 — 맨 끝으로 내릴 때 입력창 높이만큼 더 내린다 */}
+          <div ref={end} className="scroll-mb-24" />
         </div>
         <form
           className="sticky bottom-0 flex gap-2 rounded-b-xl border-t border-border bg-surface p-3"
@@ -382,6 +397,35 @@ function ModelSetup({ m, onDownload, onStop }: { m: ChatLocalModel; onDownload: 
       대화는 이 PC 안에서 도는 모델이 답합니다. 처음 한 번 모델 파일을 내려받아야 합니다.
       {m.error && <span className="mt-1 block font-normal">{m.error}</span>}
     </Banner>
+  );
+}
+
+/** 답을 기다리는 동안 — 상대 말풍선 자리에 점 세 개 · '답을 만드는 중' · 기다린 초. 내장 모델이면 CPU 로 계산해 오래 걸린다고 알린다 */
+function Thinking({ local }: { local: boolean }) {
+  const [sec, setSec] = useState(0);
+  useEffect(() => {
+    const t0 = Date.now();
+    const iv = window.setInterval(() => setSec(Math.floor((Date.now() - t0) / 1000)), 1000);
+    return () => window.clearInterval(iv);
+  }, []);
+  return (
+    <div role="status" className="w-fit max-w-[85%] rounded-2xl rounded-bl-md bg-surface-3 px-4 py-3 text-[14px]">
+      <p className="flex items-center gap-2 font-semibold">
+        <span className="flex items-center gap-1" aria-hidden>
+          <span className="size-1.5 animate-bounce rounded-full bg-muted" />
+          <span className="size-1.5 animate-bounce rounded-full bg-muted [animation-delay:0.15s]" />
+          <span className="size-1.5 animate-bounce rounded-full bg-muted [animation-delay:0.3s]" />
+        </span>
+        답을 만드는 중
+        {/* 초는 1초마다 바뀌므로 화면 읽기 프로그램이 매번 읽지 않게 숨긴다 */}
+        {sec > 0 && (
+          <span className="num font-normal text-faint" aria-hidden>
+            {sec}초
+          </span>
+        )}
+      </p>
+      {local && <p className="mt-1 text-[13px] text-muted">이 PC 에서 계산해 수십 초 걸릴 수 있습니다</p>}
+    </div>
   );
 }
 
