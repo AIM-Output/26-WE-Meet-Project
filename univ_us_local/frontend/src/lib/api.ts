@@ -42,6 +42,7 @@ import type {
   ExamInput,
   ExamSettings,
   ExamsOverview,
+  MovedExam,
   PlanDay,
   PlanOptionsInput,
   PlanPreview,
@@ -318,6 +319,8 @@ export const api = {
       setting: { midterm: boolean; final: boolean };
       created: { label: string; date: string; time: string }[];
       removed: { label: string }[];
+      /** 끈 시험의 공지 날짜 → 발표 / 다시 켠 시험 ← 발표 (2026-11-28). 옛 서버면 없다 */
+      moved?: MovedExam[];
       updatedAt: string | null;
     }>(`/exams/courses/${enc(courseId)}`, json("PATCH", body)),
   /** e클래스 공지에서 시험 다시 찾기 (F5-R01). 파일을 새로 받지는 않는다 — 수집은 F6 */

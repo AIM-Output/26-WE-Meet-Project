@@ -10,6 +10,8 @@ e클래스 수집분은 이 폴더의 보관함(data/materials)으로 들여놓�
 
 파일 상태는 `index_state` 칸에 `ok` · `locked`(암호) · `duplicate`(같은 파일) 중 하나로 적는다.
 칸 이름은 예전(RAG 인덱싱 상태) 그대로다 — F5(exams.scope)가 이 표를 직접 읽어서 이름을 바꾸지 않았다.
+F5 는 올라온 시각(`uploaded_at` → `collected_at`·`added_at`)도 읽는다 — 기말고사 범위를 그 과목의 중간고사 날짜부터
+올라온 자료로 자르는 기준이다(F5-R16, 2026-11-28). 이 칸들의 이름·뜻을 바꾸면 F5 도 같이 고친다.
 요약·문제·질문이 2026-11-28 폐기돼 인덱싱 상태(`pending`·`running`·`done`·`failed`·`ocr_needed`·`unsupported`)는
 더 쓰지 않는다 — 예전 DB 에 남은 값은 다음 스캔(catalog.SCAN_VERSION)에서 다시 적힌다.
 """
