@@ -27,6 +27,8 @@ UnivUs (Tauri, Rust)                         univus-backend (PyInstaller onedir,
 - **데이터**: 설치 폴더(`%LOCALAPPDATA%\UnivUs`)가 아니라 `%LOCALAPPDATA%\kr.univus.desktop\data` / `~/Library/Application Support/kr.univus.desktop/data` 에 기능 폴더와 같은 모양으로
   (`<폴더>/F6_Eclass_agent/data` …, C0 `osenv.appdata`). **이 폴더가 원본이다** — 저장소의 `data/`·`state/` 는 쓰지 않는다. 서버 로그 `logs/backend.log`, Chromium `pw-browsers/`.
 - **Chromium**: 첫 실행 때 백그라운드로 받는다(약 150MB, `logs/browsers.log`). 받는 동안 로그인·가져오기는 "내려받는 중"이라고 답한다.
+- **대화 모델**(F9): 대화 화면에서 `모델 내려받기`를 눌렀을 때만 받는다 — 모델 약 2.7GB + `llama-server` 약 25MB 를 `F9_Chat_agent/data/llm/` 에, 크기·sha256 을 확인하고.
+  대화를 처음 보낼 때 사이드카가 `llama-server` 를 127.0.0.1 의 빈 포트에 띄우고(띄울 때마다 새 키), 앱이 끝나면 같이 끈다. 자세한 것은 [F9_Chat_agent/README.md](../F9_Chat_agent/README.md).
 - **보안**: 서버는 127.0.0.1 의 빈 포트에만 열리고, 앱 창이 가진 세션 쿠키가 없으면 모든 요청에 403 —
   같은 PC 의 다른 프로그램·브라우저 탭이 성적·일정·로그인 세션을 다루는 API 를 부를 수 없다. 대시보드에는 Tauri API 를 열지 않는다.
 - **창 닫기 = 트레이로 숨기기** (예약 수집·마감 알림은 계속). 완전히 끝내려면 트레이 → 종료. 두 번 실행하면 떠 있는 창을 앞으로.
