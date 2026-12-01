@@ -102,7 +102,7 @@ npm run dev
 - 창이 500 · `next/font/google queries have exactly one entry` 이면: 예전 버전이 남긴 화면 캐시다. `univ_us_local/frontend/.next` 를 지우고 다시.
 - 화면 코드(`univ_us_local/frontend/src`)를 고치면 창에 바로 반영됩니다. 파이썬 코드를 고쳤으면 `Ctrl+C` 후 `npm run dev` 다시.
 - 개발 모드는 설치본과 **따로** 돕니다 — 데이터 `desktop/.dev-data`, 식별자 `kr.univus.desktop.dev`, 예약 자동 수집 꺼짐(설치본 예약을 덮어쓰지 않게).
-- 첫 실행 때 브라우저 엔진(Chromium, 약 150MB)을 `desktop/sidecar/.venv/pw-browsers` 에 받습니다.
+- 첫 실행 때 브라우저 엔진(Chromium, 약 150MB)을 `desktop/sidecar/.venv/pw-browsers` 에 받습니다. `requirements.txt` 의 playwright 판이 바뀐 뒤 처음 실행할 때도 다시 받습니다.
 - 설치본 데이터로 개발하려면: `.dev-data` 를 지우고 `C0_Platform_agent` 에서 `python -m osenv copy-data --to ../desktop/.dev-data` (개발 venv python).
 
 | 하고 싶은 것 | 방법 |
@@ -139,6 +139,8 @@ npx tauri build                        # Windows: src-tauri/target/release/bundl
    ```
 3. Actions 의 **Release** 가 Windows(`.exe`)·맥(`.dmg`) 설치 파일을 만들어 **초안(Draft)** 릴리스에 올립니다 (20~30분). 태그와 `tauri.conf.json` 버전이 다르면 실패합니다.
 4. Releases 화면에서 초안을 열어 설명을 고치고 **Publish release** — 그때부터 README 의 "최신 버전 받기" 링크가 이 버전을 가리킵니다.
+
+`desktop/sidecar/requirements.txt` 의 `playwright` 는 판을 **고정**해 둡니다. Playwright 는 판마다 정해진 Chromium 만 띄우므로, 판이 바뀐 릴리스로 올린 사용자는 앱을 켤 때 브라우저를 다시 받습니다. 올릴 때는 그 줄을 일부러 바꾸고, 개발 모드에서 로그인·수집이 되는지 본 뒤 릴리스합니다.
 
 이미 있는 태그로 다시 만들려면 Actions → Release → **Run workflow** 에 태그를 넣습니다.
 아직 없는 것: 코드 서명(Windows SmartScreen 경고 · 맥 공증 — 인증서·Apple 개발자 계정 필요), 자동 업데이트, 인텔 맥용.

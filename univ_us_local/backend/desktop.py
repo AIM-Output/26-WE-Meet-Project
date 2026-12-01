@@ -5,7 +5,8 @@
             UNIVUS_READY {"port": 51234, "launchUrl": "http://127.0.0.1:51234/desktop/launch?code=…", "dataRoot": "…"}
         Tauri 는 이 줄을 읽어 창을 launchUrl 로 연다 → 서버가 한 번 쓰는 코드를 세션 쿠키로 바꿔 준다(app/main.py).
         --exit-with-stdin: 표준입력이 닫히면(앱이 끝나거나 죽으면) 서버도 끝낸다 — 고아 프로세스 방지.
-        처음 실행이면 Playwright Chromium 을 앱 데이터 폴더에 백그라운드로 받는다(약 150MB, logs/browsers.log).
+        Playwright Chromium 이 없거나 앱에 든 Playwright 와 판이 다르면(처음 실행 · 앱을 올린 뒤) 앱 데이터 폴더에
+        백그라운드로 받는다(logs/browsers.log).
 
     desktop.py --self-check
         기능 폴더의 모든 모듈·백엔드가 import 되는지 점검 (build.py 가 묶은 실행 파일로 부른다 — PyInstaller 가 놓친 모듈 찾기).
@@ -24,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import faulthandler
+import hashlib
 import json
 import os
 import runpy
@@ -171,11 +173,39 @@ def _log_console_events() -> None:
     ctypes.windll.kernel32.SetConsoleCtrlHandler(handler, True)
 
 
+BROWSERS_STAMP = ".univus-browsers"                      # pw-browsers 안 — 그 브라우저를 어느 판 목록(_browsers_key)에 맞춰 받았는지
+
+
+def _browsers_key() -> str:
+    """앱에 든 Playwright 가 찾는 브라우저 판 목록(드라이버의 browsers.json)의 해시 — 못 읽으면 ''.
+    Playwright 는 판마다 정해진 Chromium 만 띄운다 (폴더 이름 끝의 번호 — chromium-1255 · chromium_headless_shell-1255).
+    판 번호를 읽어 폴더와 직접 맞춰 보지 않고 파일 해시로 가르는 이유: OS 별 예외(revisionOverrides)·폴더 이름 규칙 같은
+    Playwright 안쪽 사정을 따라 하지 않아도 되고, Chromium 과 같이 받는 것(ffmpeg …)이 바뀐 것도 같이 잡힌다."""
+    try:
+        import playwright                                # Playwright 가 드라이버를 찾는 방법 그대로 — 패키지 폴더 기준 (묶인 앱에서도 같다)
+        spec = Path(playwright.__file__).parent / "driver" / "package" / "browsers.json"
+        return hashlib.sha256(spec.read_bytes()).hexdigest()[:16]
+    except Exception:                                    # noqa: BLE001 — 모르면 아래에서 실행할 때마다 확인한다
+        return ""
+
+
 def _ensure_browsers(root: Path) -> None:
-    """첫 실행이면 Chromium 을 앱 데이터 폴더에 받는다 — 그동안 C3·C2·F2 는 '내려받는 중'이라고 답한다."""
+    """Chromium 이 없거나 **앱에 든 Playwright 와 판이 맞지 않으면** 받는다 — 그동안 C3·C2·F2·F6 는 '내려받는 중'이라고 답한다.
+    폴더가 있는지만 보면 안 된다 (2026-11-30): 앱을 올리면 Playwright 가 찾는 판이 바뀌는데(0.2.x chromium-1248 → 0.3.0 1255),
+    예전 판 폴더를 보고 '이미 받았다'고 넘어가서 앱을 올린 사람은 수집·로그인이 전부 "Executable doesn't exist" 로 실패했다.
+    그래서 받기에 성공하면 그때의 판 목록 해시를 BROWSERS_STAMP 에 적어 두고, 다음 실행 때 지금 것과 같을 때만 건너뛴다.
+    적어 둔 것이 없는 예전 설치는 한 번 확인한다 — 맞는 판이 이미 있으면 `playwright install` 은 받지 않고 곧 끝난다.
+    쓰지 않게 된 옛 판 폴더는 그때 Playwright 가 지운다."""
     target = Path(os.environ["PLAYWRIGHT_BROWSERS_PATH"])
+    stamp = target / BROWSERS_STAMP
+    key = _browsers_key()
+    try:
+        noted = stamp.read_text(encoding="utf-8").strip()
+    except OSError:
+        noted = ""
     have = target.is_dir() and any(p.name.startswith("chromium") for p in target.iterdir())
-    if have and chromium_state(target) != "installing":  # 표시가 남아 있으면 지난 실행이 받다가 끊긴 것 — 다시 받는다
+    # 표시가 남아 있으면 지난 실행이 받다가 끊긴 것 — 다시 받는다
+    if have and key and noted == key and chromium_state(target) != "installing":
         return
     target.mkdir(parents=True, exist_ok=True)
     mark = target / INSTALLING_MARK
@@ -184,9 +214,15 @@ def _ensure_browsers(root: Path) -> None:
     log.parent.mkdir(parents=True, exist_ok=True)
     try:
         with open(log, "a", encoding="utf-8") as f:
-            subprocess.run(module_cmd("playwright", "install", "chromium"), stdout=f, stderr=subprocess.STDOUT,
-                           cwd=str(root), timeout=30 * 60,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} Chromium 확인·내려받기 — 앱의 판 목록 {key or '모름'} · 적어 둔 것 {noted or '없음'}",
+                  file=f, flush=True)
+            code = subprocess.run(module_cmd("playwright", "install", "chromium"), stdout=f, stderr=subprocess.STDOUT,
+                                  cwd=str(root), timeout=30 * 60,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
+            if code != 0:
+                print(f"Chromium 내려받기 실패 (종료 코드 {code}) — 앱을 다시 실행하면 다시 받습니다", file=f)
+        if code == 0 and key:
+            stamp.write_text(key, encoding="utf-8")      # 성공했을 때만 적는다 — 실패했으면 다음 실행 때 다시 받는다
     except Exception as e:                               # noqa: BLE001
         with open(log, "a", encoding="utf-8") as f:
             print(f"Chromium 내려받기 실패: {e}", file=f)
@@ -219,6 +255,8 @@ def self_check() -> int:
             importlib.import_module(name)
         except Exception:                                # noqa: BLE001 — 하나라도 실패하면 모아서 알린다
             failed.append((name, traceback.format_exc(limit=1).strip().splitlines()[-1]))
+    if not _browsers_key():                              # 묶음에 이 파일이 빠지면 앱을 올린 뒤 Chromium 판이 바뀐 것을 가리지 못한다
+        failed.append(("playwright", "드라이버의 browsers.json 을 읽지 못했습니다 (_browsers_key)"))
     for name, err in failed:
         print(f"self-check 실패: {name}: {err}", file=sys.stderr)
     print(f"self-check: 모듈 {len(names)}개 · 실패 {len(failed)}", file=sys.stderr, flush=True)
