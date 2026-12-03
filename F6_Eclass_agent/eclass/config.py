@@ -50,10 +50,15 @@ C3_BROWSERS = browsers_dir()                     # Chromium (앱 데이터 폴�
 
 # ── e클래스 (sel.jnu.ac.kr, Moodle/유비온) ──
 BASE_URL = "https://sel.jnu.ac.kr"
-# 과목 목록 후보 페이지 (앞에서부터 시도, 과목이 잡히는 첫 페이지 사용)
+# 수집 화면의 언어. 학생은 e클래스를 한국어·English·日本語·中文 중에서 골라 쓴다(2026-12-03 실측 — 유학생 등) — 그 설정과
+# 상관없이 수집기는 첫 요청에 '?lang=ko' 를 붙여 **이 수집 세션만** 한국어로 본다(Moodle 은 세션에만 적용한다. 프로필·사용자
+# 브라우저의 e클래스 언어는 그대로). 과목이 언어를 정해 두면(영어 강의 등) 그 과목 화면은 여전히 그 언어로 오므로, 제출 상태·
+# 마감은 언어와 무관하게(Moodle 상태 클래스 · 네 언어의 칸 이름·날짜) 읽는다 — collect.assignment_state.
+LANG = "ko"
+# 과목 목록 후보 페이지 (앞에서부터 시도, '나의 강의실' 표가 잡히는 첫 페이지 사용 — 표가 비었으면 수강 과목 없음)
 COURSE_LIST_URLS = [
-    f"{BASE_URL}/local/ubion/user/index.php",   # 유비온 "나의 강의실"
-    f"{BASE_URL}/my/",                          # Moodle 기본 대시보드
+    f"{BASE_URL}/local/ubion/user/index.php?lang={LANG}",   # 유비온 "나의 강의실"
+    f"{BASE_URL}/my/?lang={LANG}",                          # Moodle 기본 대시보드
 ]
 # 마감 일정: 캘린더 '다가오는 일정' + 과제 페이지 + 퀴즈 페이지(마감 일시만)를 합친다 (동영상 시청 기한 포함).
 CALENDAR_URL = f"{BASE_URL}/calendar/view.php?view=upcoming"
@@ -72,9 +77,10 @@ MAX_FILE_MB = 100               # 파일 하나당 최대 용량 — 대용량 �
 # 파일 자료로 취급하는 활동 모듈 (/mod/<이름>/view.php)
 RESOURCE_MODULES = {"resource", "folder", "ubfile"}
 
-# 게시판(ubboard): 이름에 아래 단어가 들어간 것만 수집 — 교수·조교가 올리는 공지/자료실.
+# 게시판(ubboard): 이름에 아래 단어가 들어간 것만 수집 — 교수·조교가 올리는 공지/자료실 (소문자로 견준다).
 # Q&A·팀빌딩·자유게시판처럼 학생 글이 올라오는 곳은 타인 개인정보가 섞이므로 수집하지 않는다.
-BOARD_INCLUDE = ("공지", "자료")
+# 영어 강의에서 교수가 영어로 이름 붙인 공지 게시판('Notice' · 'Announcements')도 (2026-12-03 G7)
+BOARD_INCLUDE = ("공지", "자료", "notice", "announcement")
 BOARD_MAX_POSTS = 30            # 게시판당 최근 글 수 (목록 첫 페이지)
 
 # 동영상(vod) — **재생 화면(mod/vod/view·viewer)은 열지 않는다**(복사방지 무력화 금지). 대신 (2026-10-02 실측)
