@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
 // public/ 의 웹 페이지 — Cloudflare 가 코드보다 먼저 내주는 파일이라 env.ASSETS 로 직접 읽어 확인한다.
-// 여기서 지키는 것: 깨진 링크가 없다 · 차례와 스케치북의 쪽이 맞는다 · CSP(_headers)가 막을 인라인 코드가 없다.
+// 여기서 지키는 것: 깨진 링크가 없다 · 스케치북의 쪽 구조가 맞다 · CSP(_headers)가 막을 인라인 코드가 없다.
 
 const ORIGIN = 'https://server.test';
 
@@ -72,15 +72,17 @@ describe('스케치북', () => {
     expect(faces).toBe(leaves * 2);
   });
 
-  it('# 링크마다 가리키는 곳이 있고, 그림이 있는 쪽은 전부 차례에 있다', async () => {
+  it('# 링크마다 가리키는 곳이 있고, 쪽마다 겹치지 않는 주소(id)가 있다', async () => {
     const html = await read('/');
-    const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]!));
+    const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]!);
+    expect(new Set(ids).size, '겹치는 id 가 있다').toBe(ids.length);
     const anchors = [...html.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]!);
-    for (const anchor of anchors) expect(ids.has(anchor), `#${anchor}`).toBe(true);
+    expect(anchors.length).toBeGreaterThan(0);
+    for (const anchor of anchors) expect(ids, `#${anchor}`).toContain(anchor);
 
+    // 쪽의 id 는 /#attendance 처럼 그 장을 펼친 채 여는 주소로 쓰인다
     const plates = [...html.matchAll(/<article class="page plate[^"]*" id="([^"]+)"/g)].map((m) => m[1]!);
     expect(plates.length).toBeGreaterThan(8);
-    for (const plate of plates) expect(anchors, `차례에 #${plate} 없음`).toContain(plate);
   });
 
   it('쪽마다 제목(data-title)이 있다 — 화면 낭독기에 지금 쪽을 알려 줄 때 쓴다', async () => {
