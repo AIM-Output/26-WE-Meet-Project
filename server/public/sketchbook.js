@@ -8,6 +8,10 @@
   const TURN = 560;
   const TURN_FAST = 420;
   const STAGGER = 80;
+  // 들어올 때 한 번: 맨 뒤 면을 잠깐(hold) 보여 준 뒤, 종이가 차례로 되넘어와 첫 면에 닿는다.
+  // total 은 첫 종이가 뜨는 순간부터 마지막 종이가 내려앉기까지, turn 은 종이 한 장이 넘어가는 시간.
+  // 종이 사이 간격은 장 수에 맞춰 계산하므로 장이 늘어도 전체 시간은 그대로다
+  const INTRO = { total: 2000, turn: 800, hold: 300 };
 
   const start = () => {
     const book = document.querySelector('[data-book]');
@@ -33,6 +37,7 @@
     let pageIndex = 0; // 낱장: 지금 가운데 있는 쪽
     let observer = null;
     let inkTimer = 0;
+    let introTimer = 0;
 
     // 펜으로 그려지는 순서 — 선마다 번호를 매기고 길이를 1로 맞춘다(CSS 의 ink-draw 가 쓴다)
     for (const group of book.querySelectorAll('.ink')) {
@@ -41,7 +46,12 @@
         path.style.setProperty('--k', String(order));
       });
     }
-    const ink = (page) => page.classList.add('is-inked');
+    const ink = (page) => {
+      // 첫 진입 넘김 동안 이미 그림이 보이고 있던 쪽은 다시 그리지 않는다
+      const showing = book.classList.contains('is-intro') && !page.classList.contains('is-arriving');
+      if (showing && !page.classList.contains('is-inked')) page.classList.add('is-instant');
+      page.classList.add('is-inked');
+    };
 
     rail.replaceChildren(
       ...pages.map((page) => {
@@ -70,31 +80,67 @@
     };
 
     // ---------- 책 ----------
-    const applyBook = (from) => {
+    // pace: 넘기는 빠르기를 따로 줄 때. quiet: 면을 놓기만 하고 그리기·안내는 하지 않을 때(첫 진입의 맨 뒤 면)
+    const applyBook = (from, { pace = null, quiet = false } = {}) => {
       const changed = leaves.filter((leaf, i) => leaf.classList.contains('is-flipped') !== i < spread);
       const animated = book.classList.contains('is-ready') && !calm.matches;
       const forward = spread >= from;
-      const duration = changed.length > 1 ? TURN_FAST : TURN;
-      book.style.setProperty('--turn', `${duration}ms`);
+      const duration = pace?.turn ?? (changed.length > 1 ? TURN_FAST : TURN);
+      const stagger = pace?.stagger ?? STAGGER;
 
-      leaves.forEach((leaf, i) => {
-        const order = changed.indexOf(leaf);
+      // 빠르기(--turn)와 차례(--d)는 이번에 넘길 종이에만 적는다 — 다른 종이의 값까지 바꾸면,
+      // 아직 넘어가는 중이거나 차례를 기다리던 종이의 그늘이 엉뚱한 때에 진다
+      changed.forEach((leaf, order) => {
         // 앞으로 넘길 때는 위에 있는 종이부터, 되넘길 때는 마지막에 넘긴 종이부터
-        const step = order < 0 ? 0 : forward ? order : changed.length - 1 - order;
-        leaf.style.setProperty('--d', `${step * STAGGER}ms`);
-        if (order >= 0 && animated) leaf.classList.add('is-turning');
-        leaf.classList.toggle('is-flipped', i < spread);
+        const step = forward ? order : changed.length - 1 - order;
+        leaf.style.setProperty('--turn', `${duration}ms`);
+        leaf.style.setProperty('--d', `${step * stagger}ms`);
+        if (animated) leaf.classList.add('is-turning');
       });
+      leaves.forEach((leaf, i) => leaf.classList.toggle('is-flipped', i < spread));
 
       // 지금 펼친 두 쪽만 조작·읽기 대상이다
       pages.forEach((page, i) => {
         page.inert = spreadOf(i) !== spread;
       });
 
-      const wait = animated && changed.length ? (changed.length - 1) * STAGGER + duration * 0.5 : 0;
       clearTimeout(inkTimer);
+      if (quiet) return;
+      // 마지막 종이가 세워지는 순간(넘김의 절반)부터 그리기 시작한다
+      const wait = animated && changed.length ? (changed.length - 1) * stagger + duration * 0.5 : 0;
       inkTimer = setTimeout(() => shown().forEach((i) => ink(pages[i])), wait);
       render();
+    };
+
+    // ---------- 첫 진입: 맨 뒤 면에서 첫 면까지 되넘어오기 ----------
+    const endIntro = () => {
+      clearTimeout(introTimer);
+      if (!book.classList.contains('is-intro')) return;
+      // 지금 펼쳐진 쪽은 그림이 이미 보이고 있었다 — 그려진 것으로 쳐 두어야 사라졌다가 다시 그려지지 않는다
+      if (mode === 'book') for (const i of shown()) ink(pages[i]);
+      book.classList.remove('is-intro');
+      for (const page of pages) page.classList.remove('is-arriving');
+    };
+
+    // 떠 있는 종이가 더 없으면 첫 진입 넘김을 끝낸다. 타이머로 재지 않는 까닭: 화면이 버벅이면 넘김이 늦게 시작해
+    // 타이머보다 늦게 끝나고, 도중에 사용자가 넘기면 끝나는 때가 달라진다
+    const settleIntro = () => {
+      if (book.classList.contains('is-intro') && !book.querySelector('.is-turning')) endIntro();
+    };
+
+    const playIntro = () => {
+      if (mode !== 'book') return endIntro();
+      // 종이가 내려앉았다는 신호가 오지 않는 브라우저에서도 끝은 낸다
+      introTimer = setTimeout(endIntro, INTRO.total + 4000);
+      // 기다리는 사이에 사용자가 먼저 넘겼으면 되넘기지 않는다 — 그 넘김이 내려앉을 때 끝난다
+      if (spread !== lastSpread) return settleIntro();
+      const from = spread;
+      spread = 1;
+      pageIndex = 0;
+      for (const i of shown()) pages[i].classList.add('is-arriving');
+      const count = from - spread; // 넘어올 종이 수
+      const stagger = count > 1 ? Math.round((INTRO.total - INTRO.turn) / (count - 1)) : 0;
+      applyBook(from, { pace: { turn: INTRO.turn, stagger } });
     };
 
     const goSpread = (target, { remember = true } = {}) => {
@@ -142,25 +188,35 @@
     const setMode = () => {
       const next = wide.matches ? 'book' : 'strip';
       if (next === mode) return;
+      const firstTime = mode === '';
       mode = next;
 
       if (mode === 'book') {
         observer?.disconnect();
         observer = null;
-        spread = spreadOf(pageIndex);
+        // 처음 들어왔고, 특정 쪽을 가리키는 주소가 아니고, 움직임을 줄이라는 설정이 아니면 맨 뒤 면에서 시작한다
+        const intro = firstTime && pageIndex === 0 && lastSpread > 1 && !calm.matches;
+        spread = intro ? lastSpread : spreadOf(pageIndex);
         book.classList.remove('is-ready');
         book.classList.add('is-book');
+        book.classList.toggle('is-intro', intro);
         book.scrollLeft = 0;
         book.style.setProperty('--n', String(leaves.length));
         leaves.forEach((leaf, i) => {
           leaf.style.setProperty('--i', String(i));
           leaf.classList.remove('is-turning');
         });
-        applyBook(spread);
+        applyBook(spread, { quiet: intro });
         // 처음 펼친 상태는 넘김 없이 놓고, 그다음부터 넘긴다
-        requestAnimationFrame(() => requestAnimationFrame(() => book.classList.add('is-ready')));
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            book.classList.add('is-ready');
+            if (intro) introTimer = setTimeout(playIntro, INTRO.hold);
+          }),
+        );
       } else {
         clearTimeout(inkTimer);
+        endIntro();
         book.classList.remove('is-book', 'is-ready');
         leaves.forEach((leaf) => leaf.classList.remove('is-flipped', 'is-turning'));
         pages.forEach((page) => {
@@ -180,10 +236,21 @@
       edge.addEventListener('click', () => step(edge.dataset.edge === 'prev' ? -1 : 1));
     }
 
+    const landed = (leaf) => {
+      leaf.classList.remove('is-turning');
+      settleIntro();
+    };
+    const turnOf = (event) => (event.propertyName === 'transform' && event.target.classList.contains('leaf') ? event.target : null);
+
     book.addEventListener('transitionend', (event) => {
-      if (event.propertyName === 'transform' && event.target.classList.contains('leaf')) {
-        event.target.classList.remove('is-turning');
-      }
+      const leaf = turnOf(event);
+      if (leaf) landed(leaf);
+    });
+    // 차례를 기다리던 종이를 제자리에 두게 되면(여러 장이 넘어가는 중에 다시 넘겼을 때) 전환이 취소만 되고
+    // 끝났다는 신호는 오지 않는다. 방향만 바뀐 종이는 새 전환이 이어받았으므로 그대로 둔다
+    book.addEventListener('transitioncancel', (event) => {
+      const leaf = turnOf(event);
+      if (leaf && !leaf.getAnimations?.().some((animation) => animation.transitionProperty === 'transform')) landed(leaf);
     });
 
     // ← → 로 넘긴다. 글자를 치는 중이 아닐 때, 초점이 책 근처이거나 아무 데도 없을 때만
@@ -215,7 +282,7 @@
       touch = null;
     });
 
-    // 차례의 링크(#calendar …) · 주소의 # · 뒤로 가기 → 그 장을 편다.
+    // 주소의 #쪽id(#calendar …) · 뒤로 가기 · 페이지 안의 # 링크 → 그 장을 편다.
     // 낱장 모드에서는 브라우저가 알아서 그 쪽으로 민다.
     const pageOfHash = (hash) => pages.findIndex((page) => `#${page.id}` === decodeURIComponent(hash));
     const openHash = (hash) => {
