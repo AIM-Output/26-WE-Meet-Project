@@ -2,6 +2,7 @@
 import plistlib
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -36,7 +37,9 @@ def test_register_info_unregister(mac):
     assert [s["Hour"] for s in pl["StartCalendarInterval"]] == [0, 6, 12, 18]
     assert pl["ProgramArguments"][1:] == ["-X", "utf8", "-m", "eclass", "tick", "--log", str(C.LOG_FILE)]
     env = pl["EnvironmentVariables"]
-    assert env["F6_STATE_DIR"] == str(C.STATE_DIR) and env["PLAYWRIGHT_BROWSERS_PATH"]
+    # 환경변수는 받은 값 그대로 넘기고 config 는 그것을 resolve() 해서 쓴다. 임시 폴더가 링크를 거치면(맥의 /var → /private/var)
+    # 글자는 달라도 같은 폴더이므로, 글자가 아니라 가리키는 곳으로 견준다.
+    assert Path(env["F6_STATE_DIR"]).resolve() == C.STATE_DIR and env["PLAYWRIGHT_BROWSERS_PATH"]
     assert "PATH" not in env                                # 전체 환경을 plist 에 적지 않는다
 
     info = jobs.task_info(force=True)
