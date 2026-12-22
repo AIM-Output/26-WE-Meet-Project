@@ -34,6 +34,7 @@ export default function FeatureTiles() {
   const act = status?.activity;
   const brf = status?.briefing; // C4 — 오늘 브리핑 (서버 스냅샷)
   const feedUnread = status?.eclass?.feed?.unread ?? 0; // E클래스 새 공지·자료 (안 읽음)
+  const chatSt = status?.chat; // F9 — 대화(내장 모델) 상태
 
   const data = useMemo<Record<string, TileData>>(() => {
     const openList = list.filter(isOpen);
@@ -131,9 +132,19 @@ export default function FeatureTiles() {
             : brf.state === "pending"
               ? { value: "만드는 중", sub: `${(brf.waitingFor ?? []).join(" · ")} 수집이 끝나면 만듭니다` }
               : { value: `${brf.time ?? "08:00"} 예정`, sub: "지난 브리핑 보기" },
-      chat: { value: "물어보기", sub: "일정 등록 · 조회 · 이동", demo: false },
+      // F9 대화 — 이 PC 안의 내장 모델이 답한다. 모델을 아직 안 받았으면 그것부터 알린다
+      chat:
+        chatSt?.llmConfigured || !chatSt?.local
+          ? { value: "물어보기", sub: "내장 모델 · 일정 등록 · 조회" }
+          : chatSt.local.state === "absent"
+            ? { value: "모델 받기", sub: "처음 한 번 · 이 PC 안에서 답합니다", tone: "warn" }
+            : chatSt.local.state === "downloading"
+              ? { value: "받는 중", sub: "대화 모델을 내려받고 있습니다" }
+              : chatSt.local.state === "unsupported"
+                ? { value: "—", sub: chatSt.local.message || "이 PC 에서는 쓸 수 없습니다" }
+                : { value: "물어보기", sub: "내장 모델 · 일정 등록 · 조회" },
     };
-  }, [list, academicStatus, reviewCount, grad, attd, mats, exams, sch, act, brf, feedUnread]);
+  }, [list, academicStatus, reviewCount, grad, attd, mats, exams, sch, act, brf, feedUnread, chatSt]);
 
   return (
     <section aria-labelledby="features-title">
