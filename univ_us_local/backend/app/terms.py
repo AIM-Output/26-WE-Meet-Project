@@ -44,10 +44,9 @@ def courses(semester: Optional[str] = None) -> list[dict]:
 
 
 def today() -> dict:
-    """오늘의 학기 + 이번 학기 과목 수 — C4 브리핑이 '오늘 수업이 없는 까닭'에 쓴다 (C4-R18). 실패는 그대로 올린다."""
-    terms, _ = _core()                          # type: ignore[misc]
-    t = terms.at()
-    return {**t, "courses": len(_now(_known(), t["id"], terms))}
+    """화면의 term 칸과 **같은 값** — C4 브리핑이 '오늘 수업이 없는 까닭'에 쓴다 (C4-R18). 까닭을 브리핑이 따로 만들면 화면과 다른 말을
+    하게 된다(연결 전·휴학인데 '계절학기에 듣는 과목이 없습니다'). 실패는 그대로 올린다 — 브리핑이 '못 읽은 재료'로 적는다."""
+    return _build(eclass_data.status_block())
 
 
 def block(eclass: Optional[dict] = None) -> dict:
@@ -61,27 +60,30 @@ def block(eclass: Optional[dict] = None) -> dict:
       watching   과목은 있는데 화면이 비었을 때 덧붙이는 문장 ('겨울 계절학기 과목 1개를 보고 있습니다. 수업은 …')
       reason     이번 학기 과목이 하나도 없을 때만 — {code, title, short, text, action} (calendar_core.empty). 과목 화면들이 이 말을 그대로 쓴다
     """
-    core = _core()
-    if core is None:
+    if _core() is None:
         return {"available": False}
-    terms, empty = core
     try:
-        t, rows = terms.at(), _known()
-        mine = _now(rows, t["id"], terms)
-        counts: dict[str, int] = {}
-        for c in rows:
-            counts[c["semester"]] = counts.get(c["semester"], 0) + 1
-        seen = (eclass or {}).get("list") or {}
-        reason = None
-        if not mine:
-            reason = empty.no_courses(
-                t, connected=bool(seen.get("checkedAt")) or bool(rows),
-                enrollment=(student_profile.get_profile() or {}).get("enrollment"),
-                eclass_semester=seen.get("semester"), checked_at=seen.get("checkedAt"))
-        here = [c for c in mine if c["semester"] == t["id"]]
-        ahead = None if here or not mine else max((c["semester"] for c in mine), key=terms.sort_key)
-        return {"available": True, **t, "courses": len(mine), "semesters": terms.options(counts, t["id"], counts),
-                "spans": terms.spans(), "eclass": seen or None, "watching": empty.watching(t, len(here or mine), ahead) if mine else None, "reason": reason}
+        return _build(eclass)
     except Exception as e:                      # noqa: BLE001 — 학기 계산 문제로 /api/status 전체가 500 이 되지 않게
         C.log_exc("terms.block")
         return {"available": False, "error": f"{type(e).__name__}: {e}"}
+
+
+def _build(eclass: Optional[dict]) -> dict:
+    terms, empty = _core()                      # type: ignore[misc]
+    t, rows = terms.at(), _known()
+    mine = _now(rows, t["id"], terms)
+    counts: dict[str, int] = {}
+    for c in rows:
+        counts[c["semester"]] = counts.get(c["semester"], 0) + 1
+    seen = (eclass or {}).get("list") or {}
+    reason = None
+    if not mine:
+        reason = empty.no_courses(
+            t, connected=bool(seen.get("checkedAt")) or bool(rows),
+            enrollment=(student_profile.get_profile() or {}).get("enrollment"),
+            eclass_semester=seen.get("semester"), checked_at=seen.get("checkedAt"))
+    here = [c for c in mine if c["semester"] == t["id"]]
+    ahead = None if here or not mine else max((c["semester"] for c in mine), key=terms.sort_key)
+    return {"available": True, **t, "courses": len(mine), "semesters": terms.options(counts, t["id"], counts),
+            "spans": terms.spans(), "eclass": seen or None, "watching": empty.watching(t, len(here or mine), ahead) if mine else None, "reason": reason}

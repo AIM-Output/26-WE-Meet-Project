@@ -1,6 +1,7 @@
 """재료 → 섹션 (C4 5절 템플릿 · 섹션 규칙 · 각 기능이 브리핑에 싣기로 한 것)."""
 from datetime import datetime, timedelta
 
+import pytest
 from conftest import NOW, deadline, ev, ingredients
 
 from briefing import compose
@@ -139,8 +140,14 @@ def test_weekday_word():
 
 # ---------------------------------------------------------------- 학기 (C4-R18 · 전역 결정 G8)
 
-BEFORE_WINTER = {"id": "2026-W", "name": "겨울 계절학기", "kind": "seasonal", "phase": "before", "courses": 1,
+BEFORE_WINTER = {"id": "2026-W", "name": "겨울 계절학기", "kind": "seasonal", "phase": "before", "courses": 1, "reason": None,
                  "text": "2학기가 12월 21일에 끝났습니다. 겨울 계절학기는 12월 28일에 시작합니다."}
+
+
+def _without_courses(title, courses=0):
+    """이번 학기 e클래스 과목이 하나도 없는 날 — reason 은 C1 empty 가 정해 모든 화면이 같이 쓰는 까닭. courses 는 출결(F3)에 있는 과목 수."""
+    term = {**BEFORE_WINTER, "phase": "in", "courses": 0, "reason": {"code": "-", "title": title, "short": "-", "text": "-", "action": None}}
+    return {**ingredients(), "classes": {"classes": [], "totals": {"courses": courses}}, "term": term}
 
 
 def _section(built, key):
@@ -162,9 +169,18 @@ def test_day_without_class_in_a_semester_stays_quiet():
     assert _section(compose.build(ing, NOW), "classes") is None
 
 
-def test_seasonal_session_without_courses():
-    ing = {**ingredients(), "classes": {"classes": [], "totals": {}}, "term": {**BEFORE_WINTER, "phase": "in", "courses": 0}}
-    assert _section(compose.build(ing, NOW), "classes")["empty"] == "이번 겨울 계절학기에 듣는 과목이 없습니다"
+@pytest.mark.parametrize("title", ["이번 겨울 계절학기에 듣는 과목이 없습니다", "휴학 중이라 2학기 과목이 없습니다",
+                                   "아직 e클래스를 연결하지 않았습니다", "e클래스에 아직 겨울 계절학기 과목이 열리지 않았습니다"])
+def test_no_course_this_term_says_what_the_other_screens_say(title):
+    """연결 전이거나 휴학인데 '계절학기에 듣는 과목이 없습니다'라고 하지 않는다 — 까닭은 받은 말 그대로."""
+    built = compose.build(_without_courses(title), NOW)
+    assert _section(built, "classes")["empty"] == title
+    assert title not in str(compose.facts(built))            # 까닭에는 학적이 들어 있다 — 한 줄 요약(LLM)에 넘기지 않는다
+
+
+def test_course_added_by_hand_is_a_course():
+    """e클래스에 없는 과목을 출결에 직접 넣은 학기 — 과목이 없는 것이 아니니 주말에 까닭을 붙이지 않는다."""
+    assert _section(compose.build(_without_courses("아직 e클래스를 연결하지 않았습니다", courses=1), NOW), "classes") is None
 
 
 def test_classes_win_over_the_reason():

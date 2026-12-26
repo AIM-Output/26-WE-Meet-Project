@@ -1,7 +1,7 @@
 """재료 → 브리핑 섹션 (순수 함수 — 파일·DB 를 열지 않는다, fastapi 도 부르지 않는다).
 
 재료(ing)는 각 기능이 브리핑용으로 내놓은 값 그대로다. 없는 재료는 None — 그 섹션만 빠진다(C4 9절 '있는 섹션만').
-    classes       F3 오늘 수업 + 위험 과목     {classes: [{courseId, name, start, end, room, state, level, levelLabel}], totals: {risky}}
+    classes       F3 오늘 수업 + 위험 과목     {classes: [{courseId, name, start, end, room, state, level, levelLabel}], totals: {risky, courses}}
     events        C1 합친 캘린더(오늘 ~ D-3)   [CalEvent] — 내 일정·할 일·학사·시험·과제 마감(kind=deadline)
     priority      F7 먼저 할 것                {items: [{id, title, courseShort, kindLabel, reason}], totalText, overdue}
     academic      F1 D-3 이내 학사 일정         [{id, title, start, daysLeft, reminders: [{enabled}]}]
@@ -10,7 +10,7 @@
     scholarships  F11 마감 임박 장학            [{id, title, daysLeft}]
     activities    F12 담아 둔 것의 마감         [{id, title, daysLeft}]
     alerts        알림 센터 안 읽은 알림        [{id, kind, refId, title, body, href, deliveredAt}]
-    term          C1 오늘의 학기                {phase, kind, name, text, courses} — '오늘 수업'이 학기 때문에 비었을 때만 쓴다 (C4-R18)
+    term          C1 오늘의 학기                {phase, text, reason: {title} | None} = 화면의 status.term. '오늘 수업'이 학기 때문에 비었을 때만 쓴다 (C4-R18)
 
 **숫자는 다시 계산하지 않는다**(C4-R17). 여기서 하는 일은 고르고(오늘·D-3), 정렬하고, 한 줄 글로 옮기는 것뿐이다.
 D-n 은 화면의 D-day 칩과 같은 '달력 날짜 차이'로 센다. 00:00 마감은 전날 밤 마감이다(F6 자정 규칙).
@@ -117,14 +117,15 @@ def _classes(ing: dict) -> list[Item]:
 
 
 def no_class_reason(ing: dict) -> Optional[str]:
-    """오늘 수업이 없는 까닭이 **학기**일 때만 한 줄 (C4-R18 · 전역 결정 G8) — 개강·계절학기 시작 전이거나,
-    계절학기인데 듣는 과목이 없다. 학기 중의 공강일·주말·휴업일은 말하지 않는다(그날의 사정이라 섹션을 숨기는 편이 조용하다)."""
+    """오늘 수업이 없는 까닭이 **학기**일 때만 한 줄 (C4-R18 · 전역 결정 G8) — 개강·계절학기 시작 전이거나, 이번 학기 과목이 하나도 없다.
+    과목이 없는 까닭(휴학 · 계절학기를 안 들음 · e클래스 연결 전 …)은 넘겨받은 말을 그대로 쓴다 — 여기서 지어내면 다른 화면과 말이 달라진다.
+    학기 중의 공강일·주말·휴업일은 말하지 않는다(그날의 사정이라 섹션을 숨기는 편이 조용하다)."""
     t = ing.get("term") or {}
     if t.get("phase") == "before":
         return t.get("text")
-    if t.get("kind") == "seasonal" and not t.get("courses"):
-        return f"이번 {t.get('name')}에 듣는 과목이 없습니다"
-    return None
+    if ((ing.get("classes") or {}).get("totals") or {}).get("courses"):
+        return None                                         # e클래스에 없는 과목을 출결에 직접 넣었다 — 과목이 없는 것이 아니다
+    return (t.get("reason") or {}).get("title")
 
 
 def _events(ing: dict, today: date) -> list[Item]:

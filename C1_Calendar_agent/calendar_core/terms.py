@@ -289,7 +289,10 @@ def _text(t: dict) -> str:
         s = f"{t['label']} ({kdate(t['start'])} 개강 ~ {kdate(t['end'])} 종강)."
     else:
         s = f"{t['label']}입니다."
-    return s + (" 학사일정에 이 기간이 아직 없어 해마다 비슷한 날짜로 짐작했습니다." if t["source"] == "estimate" else "")
+    if t["source"] != "estimate":
+        return s
+    # 앞 문장이 이미 '아직 학사일정에 없다'고 했으면 되풀이하지 않는다
+    return s + ("" if "아직 학사일정에" in s else " 학사일정에 이 기간이 아직 없어") + " 해마다 비슷한 날짜로 짐작했습니다."
 
 
 def options(ids: Iterable[str], current: str, counts: Optional[dict[str, int]] = None) -> list[dict]:

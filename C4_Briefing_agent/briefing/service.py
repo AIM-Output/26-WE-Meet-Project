@@ -39,7 +39,7 @@ class Sources:
     scholarships: Optional[Callable[[], list[dict]]] = None       # F11 마감 임박 장학
     activities: Optional[Callable[[], list[dict]]] = None         # F12 담아 둔 것의 마감
     alerts: Optional[Callable[[], list[dict]]] = None             # 알림 센터의 안 읽은 알림
-    term: Optional[Callable[[], dict]] = None                     # C1 오늘의 학기 (terms.at + 이번 학기 과목 수)
+    term: Optional[Callable[[], dict]] = None                     # C1 오늘의 학기 (화면의 status.term 과 같은 값)
     busy: Optional[Callable[[], list[str]]] = None                # 지금 수집 중인 기능 이름들
     notify: Optional[Callable[..., Any]] = None                   # 알림 센터에 한 줄 (nid, title, body, href, fire_at, missed)
     headline_chat: Optional[Callable[[str, str], str]] = None     # 한 줄 요약을 바꿔 끼울 때(테스트) — 없으면 LLM_MAIN_*

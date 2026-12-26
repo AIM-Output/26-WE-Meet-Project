@@ -74,6 +74,7 @@ def test_estimate_without_calendar():
         t = at(day)
         assert (t["id"], t["source"]) == (sid, "estimate"), day
         assert t["start"] is None and "짐작했습니다" in t["text"]            # 짐작한 날짜를 사실처럼 주지 않는다
+        assert t["text"].count("학사일정에") == 1, t["text"]                # '아직 학사일정에 없다'를 두 번 말하지 않는다
 
 
 def test_started_but_calendar_missing_is_estimate(f1):
