@@ -53,14 +53,22 @@
       page.classList.add('is-inked');
     };
 
-    rail.replaceChildren(
-      ...pages.map((page) => {
-        const tick = document.createElement('span');
-        if (page.classList.contains('plate--draft')) tick.className = 'is-draft';
-        return tick;
-      }),
-    );
-    const ticks = [...rail.children];
+    // 책 아래로 나온 색인표 — 쪽마다 하나, 누르면 그 쪽을 편다. 그림은 그 쪽 제목 옆의 것을 그대로 베끼고(표지는 로고),
+    // 이름은 data-title 에서 가져온다. 그래서 쪽을 더해도 여기는 고칠 것이 없다
+    const logo = document.querySelector('.brand img');
+    const tabs = pages.map((page, i) => {
+      const state = page.querySelector('.plate__state')?.textContent;
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = state ? 'pager__tab pager__tab--draft' : 'pager__tab';
+      const name = document.createElement('span');
+      name.className = 'pager__name';
+      name.textContent = state ? `${page.dataset.title} (${state})` : page.dataset.title;
+      tab.append((page.querySelector('.mark') ?? logo).cloneNode(true), name);
+      tab.addEventListener('click', () => (mode === 'book' ? goSpread(spreadOf(i)) : goPage(i)));
+      return tab;
+    });
+    rail.replaceChildren(...tabs);
 
     const shown = () => (mode === 'book' ? [2 * spread - 2, 2 * spread - 1] : [pageIndex]);
 
@@ -68,7 +76,16 @@
       const on = shown();
       const atStart = on[0] === 0;
       const atEnd = on[on.length - 1] === pages.length - 1;
-      ticks.forEach((tick, i) => tick.classList.toggle('is-on', on.includes(i)));
+      // Tab 키로는 펼친 쪽의 것 하나만 들른다. 거기서 ← → 로 장을 넘기면 초점도 따라간다
+      const focused = tabs.indexOf(document.activeElement);
+      tabs.forEach((tab, i) => {
+        const open = on.includes(i);
+        tab.classList.toggle('is-on', open);
+        if (open) tab.setAttribute('aria-current', 'true');
+        else tab.removeAttribute('aria-current');
+        tab.tabIndex = i === on[0] ? 0 : -1;
+      });
+      if (focused >= 0 && !on.includes(focused)) tabs[on[0]].focus({ preventScroll: true });
       prevButton.disabled = atStart;
       nextButton.disabled = atEnd;
       for (const edge of edges) {

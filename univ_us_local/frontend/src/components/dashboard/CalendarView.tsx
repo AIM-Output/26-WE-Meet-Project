@@ -18,8 +18,8 @@ import multiMonthPlugin from "@fullcalendar/react/multimonth";
 import interactionPlugin from "@fullcalendar/react/interaction";
 import breezyTheme from "@fullcalendar/react/themes/breezy";
 import koLocale from "@fullcalendar/react/locales/ko";
-import { BookOpen, ChevronLeft, ChevronRight, Keyboard, Landmark, School, Square, SquareCheck, Target, TriangleAlert } from "lucide-react";
-
+import { CaretLeftIcon, CaretRightIcon, CheckIcon, CheckSquareIcon, KeyboardIcon, SquareIcon, WarningIcon } from "@/components/ui/icons";
+import { CategoryIcon, labelMark, markOf } from "@/components/ui/CategoryIcon";
 import { Tabs } from "@/components/ui/Tabs";
 import { Modal } from "@/components/ui/Modal";
 import type { AcademicProps, CalEvent, ClassProps, DeadlineProps, ExamProps, StudyProps, UserProps } from "@/lib/types";
@@ -41,9 +41,10 @@ const VIEW_ITEMS: { key: CalView; label: string }[] = [
   { key: "semester", label: "학기" },
 ];
 
-/** 학기 보기 — 그날이 들어 있는 학기의 달들을 한 화면에. 달 수가 학기마다 다르다(2학기 넉 달 · 겨울 석 달). 학기를 못 받았으면 넉 달씩 */
+/** 학기 보기 — 그날이 들어 있는 학기의 달들을 한 화면에. 달 수가 학기마다 다르다(2학기 넉 달 · 겨울 석 달). 학기를 못 받았으면 넉 달씩.
+ *  달마다 여섯 줄을 깔아 나란한 달의 높이를 맞추고, 옆 달 날짜는 비워 같은 일정이 두 번 보이지 않게 한다. 칸 높이는 일정 두세 개가 들어가는 만큼 */
 function semesterView(spans: TermSpan[]) {
-  const base = { type: "multiMonth", multiMonthMaxColumns: 2 };
+  const base = { type: "multiMonth", multiMonthMaxColumns: 2, aspectRatio: 1.05, fixedWeekCount: true, showNonCurrentDates: false };
   if (!spans.length) return { ...base, duration: { months: 4 } };
   return {
     ...base,
@@ -105,8 +106,8 @@ function academicInput(ev: CalEvent): EventInput {
   };
 }
 
-/** 시험(F5, C1 kind=exam) — 학습 블록과 구분되는 빨강 + 과녁 아이콘. 옮길 수 없다(원천은 공지·수기). */
-function examInput(ev: CalEvent): EventInput {
+/** 시험(F5, C1 kind=exam) — 학습 블록과 구분되는 빨강 + 시험지(발표·퀴즈는 각자의 그림). 옮길 수 없다(원천은 공지·수기). */
+function examInput(ev: CalEvent, over = ""): EventInput {
   const p = ev.extendedProps as ExamProps;
   return {
     id: ev.id,
@@ -117,14 +118,14 @@ function examInput(ev: CalEvent): EventInput {
     editable: false,
     color: p.color,
     // 확인 필요·임의 일정은 점선 — 아직 확정이 아니다 (색만으로 구분하지 않게 태그도 붙인다)
-    className: ["ev-exam", p.needsReview || p.isAuto ? "ev-review" : ""].join(" "),
+    className: ["ev-exam", p.needsReview || p.isAuto ? "ev-review" : "", over].join(" "),
     extendedProps: p,
   };
 }
 
 /** 수업 회차(F3, C1 kind=class) — 과목 색을 연하게 깐 배경 블록. 교시 대응표로 계산된 시각에 그려진다(8-6).
  *  결석으로 찍힌 회차는 빨강 테두리, 휴강은 흐리게+취소선. 옮길 수 없다(시간표가 원본). */
-function classInput(ev: CalEvent): EventInput {
+function classInput(ev: CalEvent, under = ""): EventInput {
   const p = ev.extendedProps as ClassProps;
   return {
     id: ev.id,
@@ -133,11 +134,27 @@ function classInput(ev: CalEvent): EventInput {
     end: ev.end ?? undefined,
     allDay: false,
     editable: false,
-    color: `${p.color}2e`, // FullCalendar 7 은 color · contrastColor 만 받는다 — 8자리 hex 로 연하게
+    color: `${p.color}80`, // FullCalendar 7 은 color · contrastColor 만 받는다 — 8자리 hex 로 반만 (테마가 20% 로 한 번 더 옅게 깐다)
     contrastColor: "var(--text)",
-    className: ["ev-class", p.state === "canceled" ? "ev-done" : "", p.attendance === "absent" ? "ev-absent" : ""].join(" "),
+    className: ["ev-class", p.state === "canceled" ? "ev-done" : "", p.attendance === "absent" ? "ev-absent" : "", under].join(" "),
     extendedProps: p,
   };
+}
+
+/** 같은 과목의 시험과 수업이 겹친 것 — 시험을 앞에(ev-over), 수업을 뒤에(ev-under) 그린다. 다른 과목과 겹치면 나란히 둔다 */
+function examOverClass(events: CalEvent[]): Map<string, "ev-over" | "ev-under"> {
+  const out = new Map<string, "ev-over" | "ev-under">();
+  const exams = events.filter((e) => e.extendedProps.kind === "exam" && !e.allDay && e.end);
+  for (const c of events) {
+    if (c.extendedProps.kind !== "class" || !c.end) continue;
+    const { courseId } = c.extendedProps;
+    const [from, to] = [parseLocal(c.start), parseLocal(c.end)];
+    for (const x of exams) {
+      if ((x.extendedProps as ExamProps).courseId !== courseId || parseLocal(x.start) >= to || parseLocal(x.end!) <= from) continue;
+      out.set(x.id, "ev-over").set(c.id, "ev-under");
+    }
+  }
+  return out;
 }
 
 /** 학습 블록(F8, C1 kind=study) — 연두. 끌어 옮기면 고정된다(placedBy=user, `자동` 칩이 사라짐). 완료는 흐리게+취소선 */
@@ -156,6 +173,53 @@ function studyInput(ev: CalEvent): EventInput {
   };
 }
 
+/** 칸 하나 — 그림 · 제목 · 시각 · 꼬리표. 월·학기는 한 칸, 주는 세로로 선 칸, 목록은 한 줄이다.
+ *  좁아지면 시각과 꼬리표가 먼저 빠지고 그림과 제목은 늘 남는다(globals.css .fc-ev). 빠진 것은 마우스를 올리면 나온다 */
+function Ev({
+  info,
+  icon,
+  hint,
+  time = info.timeText,
+  tag,
+  style,
+}: {
+  info: EventDisplayInfo;
+  icon: React.ReactNode;
+  hint: string;
+  time?: string;
+  tag?: React.ReactNode;
+  style?: React.CSSProperties;
+}) {
+  const type = info.view.type;
+  const shape = type.startsWith("list")
+    ? "fc-ev-line"
+    : type === "semester"
+      ? "fc-ev-mini"
+      : type.startsWith("timeGrid") && !info.event.allDay
+        ? `fc-ev-col ${info.isShort ? "fc-ev-short" : ""}`
+        : "";
+  const [from, until] = time.split(/\s*~\s*/);
+  return (
+    <div className="fc-ev-box" title={hint}>
+      <div className={`fc-ev ${shape}`} style={style}>
+        <span className="fc-ev-main">
+          {icon}
+          <span className="fc-ev-title">{info.event.title}</span>
+        </span>
+        {from && (
+          <span className="fc-ev-time">
+            {from}
+            {until && <span className="fc-ev-until"> ~ {until}</span>}
+          </span>
+        )}
+        {tag && <span className="fc-ev-tag">{tag}</span>}
+      </div>
+    </div>
+  );
+}
+
+const DONE = <CheckIcon aria-label="완료" />;
+
 function EventContent({ info }: { info: EventDisplayInfo }) {
   const p = info.event.extendedProps as Extended;
   if (p.kind === "class") {
@@ -172,37 +236,30 @@ function EventContent({ info }: { info: EventDisplayInfo }) {
             ? "보강"
             : "";
     return (
-      <div
-        className="fc-ev"
+      <Ev
+        info={info}
+        icon={<CategoryIcon of={p.state === "canceled" ? "day.canceled" : "day.class"} look="solid" />}
+        tag={tag}
         style={{ "--ev-course": p.color } as React.CSSProperties}
-        title={`수업 · ${info.event.title} ${p.periodsText}${p.room ? ` · ${p.room}` : ""}${p.sessionKind === "makeup" ? " · 보강" : ""}${
+        hint={`수업 · ${info.event.title} ${p.periodsText}${p.room ? ` · ${p.room}` : ""}${p.sessionKind === "makeup" ? " · 보강" : ""}${
           p.state === "canceled" ? ` · 휴강${p.autoCancel ? ` (${p.autoCancel.reason ?? ""})` : ""}` : p.attendance ? ` · ${ATT_LABEL[p.attendance]}` : ""
         }`}
-      >
-        <School aria-hidden />
-        {info.timeText && <span className="fc-ev-time">{info.timeText}</span>}
-        <span className="fc-ev-title">{info.event.title}</span>
-        {tag && <span className="fc-ev-tag">{tag}</span>}
-      </div>
+      />
     );
   }
   if (p.kind === "study") {
-    const tag = p.conflict ? "겹침" : p.done ? "✓" : p.auto ? "자동" : "";
     return (
-      <div
-        className="fc-ev"
-        title={`공강 ${TASK_LABEL[p.taskType] ?? "학습"} · ${info.event.title} · ${p.reason}${p.auto ? " · 자동 배치" : " · 고정"}${p.conflict ? ` · ⚠ ${p.conflict}` : ""}`}
-      >
-        {p.conflict ? <TriangleAlert aria-label="충돌" /> : <BookOpen aria-hidden />}
-        {info.timeText && <span className="fc-ev-time">{info.timeText}</span>}
-        <span className="fc-ev-title">{info.event.title}</span>
-        {tag && <span className="fc-ev-tag">{tag}</span>}
-      </div>
+      <Ev
+        info={info}
+        icon={p.conflict ? <WarningIcon weight="fill" aria-label="충돌" /> : <CategoryIcon of="day.study" look="solid" />}
+        tag={p.conflict ? "겹침" : p.done ? DONE : p.auto ? "자동" : null}
+        hint={`공강 ${TASK_LABEL[p.taskType] ?? "학습"} · ${info.event.title} · ${p.reason}${p.auto ? " · 자동 배치" : " · 고정"}${p.conflict ? ` · 겹침: ${p.conflict}` : ""}`}
+      />
     );
   }
   if (p.kind === "deadline") {
     const d = daysUntil(deadlineDay(parseLocal(p.due)));
-    const tag = p.submitted || p.userDone ? "✓" : d < 0 ? "지남" : d === 0 ? "오늘" : `D-${d}`;
+    const tag = p.submitted || p.userDone ? DONE : d < 0 ? "지남" : d === 0 ? "오늘" : `D-${d}`;
     // 기간이 없는 마감은 '마감 시각에서 끝나는 30분 칸'으로 온다(F6 to_event) — 칸의 시작이 아니라 마감 시각을 적는다.
     // 자정 마감은 전날 23:30~24:00 칸이라 '24:00' 으로
     const midnight = !info.event.allDay && /T00:00(:00)?$/.test(p.due) && info.event.startStr.slice(0, 10) !== p.due.slice(0, 10);
@@ -210,44 +267,49 @@ function EventContent({ info }: { info: EventDisplayInfo }) {
     const point = !!start && !!end && end.getTime() - start.getTime() <= 30 * 60_000;
     const timeText = !info.timeText ? info.timeText : midnight ? "24:00" : point ? p.due.slice(11, 16) : info.timeText;
     return (
-      <div className="fc-ev" title={`${p.courseShort} · ${info.event.title}${p.status ? ` · ${p.status}` : ""}`}>
-        {timeText && <span className="fc-ev-time">{timeText}</span>}
-        <span className="fc-ev-title">{info.event.title}</span>
-        <span className="fc-ev-tag">{tag}</span>
-      </div>
+      <Ev
+        info={info}
+        icon={<CategoryIcon of={labelMark(p.type, "eclass.assignment")} look="solid" />}
+        time={timeText}
+        tag={tag}
+        hint={`${p.type} 마감 · ${p.courseShort} · ${info.event.title}${timeText ? ` · ${timeText}` : ""}${p.status ? ` · ${p.status}` : ""}`}
+      />
     );
   }
   if (p.kind === "exam") {
     return (
-      <div
-        className="fc-ev"
-        title={`시험 · ${p.typeLabel} · ${info.event.title}${p.place ? ` · ${p.place}` : ""}${p.timeUnknown ? " · 시각 미정" : ""}${
+      <Ev
+        info={info}
+        icon={<CategoryIcon of={markOf("exam", p.type, "exam.etc")} look="solid" />}
+        tag={p.needsReview ? "확인" : p.isAuto ? "임의" : p.dday >= 0 ? `D-${p.dday}` : "지남"}
+        hint={`시험 · ${p.typeLabel} · ${info.event.title}${info.timeText ? ` · ${info.timeText}` : ""}${p.place ? ` · ${p.place}` : ""}${p.timeUnknown ? " · 시각 미정" : ""}${
           p.needsReview ? " · 확인 필요" : ""
         }${p.isAuto ? " · 임의 일정(공지가 나오면 바뀜)" : ""}`}
-      >
-        <Target aria-hidden />
-        {info.timeText && <span className="fc-ev-time">{info.timeText}</span>}
-        <span className="fc-ev-title">{info.event.title}</span>
-        <span className="fc-ev-tag">{p.needsReview ? "확인" : p.isAuto ? "임의" : p.dday >= 0 ? `D-${p.dday}` : "지남"}</span>
-      </div>
+      />
     );
   }
   if (p.kind === "academic") {
     return (
-      <div className="fc-ev" title={`학사 · ${p.typeLabel} · ${info.event.title}${p.endTime ? ` (${p.endTime} 마감)` : ""}${p.changed ? " · 날짜 변경됨" : ""}`}>
-        <Landmark aria-hidden />
-        {info.timeText && <span className="fc-ev-time">{info.timeText}</span>}
-        <span className="fc-ev-title">{info.event.title}</span>
-        {p.changed && <span className="fc-ev-tag">변경</span>}
-      </div>
+      <Ev
+        info={info}
+        icon={<CategoryIcon of={markOf("academic", p.type, "academic.etc")} look="solid" />}
+        tag={p.changed ? "변경" : null}
+        hint={`학사 · ${p.typeLabel} · ${info.event.title}${p.endTime ? ` (${p.endTime} 마감)` : ""}${p.changed ? " · 날짜 변경됨" : ""}`}
+      />
     );
   }
   return (
-    <div className="fc-ev" title={p.isTodo ? `할 일 · ${info.event.title}` : info.event.title}>
-      {p.isTodo && (p.done ? <SquareCheck aria-label="완료" /> : <Square aria-label="할 일" />)}
-      {info.timeText && <span className="fc-ev-time">{info.timeText}</span>}
-      <span className="fc-ev-title">{info.event.title}</span>
-    </div>
+    <Ev
+      info={info}
+      icon={
+        p.isTodo ? (
+          p.done ? <CheckSquareIcon weight="fill" aria-label="완료" /> : <SquareIcon aria-label="할 일" />
+        ) : (
+          <CategoryIcon of={markOf("event", p.category, "event.etc")} look="solid" />
+        )
+      }
+      hint={`${p.isTodo ? "할 일" : p.categoryLabel} · ${info.event.title}${info.timeText ? ` · ${info.timeText}` : ""}`}
+    />
   );
 }
 
@@ -274,15 +336,16 @@ export default function CalendarView(props: CalendarViewProps) {
 
   const inputs = useMemo(() => {
     const now = new Date();
+    const layer = examOverClass(events);
     return events.map((e) =>
       e.extendedProps.kind === "deadline"
         ? deadlineInput(e, now)
         : e.extendedProps.kind === "academic"
           ? academicInput(e)
           : e.extendedProps.kind === "class"
-            ? classInput(e)
+            ? classInput(e, layer.get(e.id))
             : e.extendedProps.kind === "exam"
-              ? examInput(e)
+              ? examInput(e, layer.get(e.id))
               : e.extendedProps.kind === "study"
                 ? studyInput(e)
                 : userInput(e),
@@ -359,7 +422,7 @@ export default function CalendarView(props: CalendarViewProps) {
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex items-center gap-1">
           <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => move(-1)} disabled={at === 0} aria-label={at >= 0 ? "이전 학기" : "이전 기간"}>
-            <ChevronLeft aria-hidden />
+            <CaretLeftIcon aria-hidden />
           </button>
           <button
             type="button"
@@ -368,7 +431,7 @@ export default function CalendarView(props: CalendarViewProps) {
             disabled={at >= 0 && at === spans.length - 1}
             aria-label={at >= 0 ? "다음 학기" : "다음 기간"}
           >
-            <ChevronRight aria-hidden />
+            <CaretRightIcon aria-hidden />
           </button>
           <h3 className="num min-w-[112px] px-1 text-[17px] font-bold tracking-tight" aria-live="polite">
             {title}
@@ -380,7 +443,7 @@ export default function CalendarView(props: CalendarViewProps) {
         <div className="ml-auto flex items-center gap-1">
           <Tabs items={VIEW_ITEMS} value={view} onChange={open} label="캘린더 보기" variant="pill" size="sm" />
           <button type="button" className="btn btn-ghost btn-icon btn-sm hidden md:inline-flex" onClick={() => setHelp(true)} aria-label="단축키 도움말">
-            <Keyboard aria-hidden />
+            <KeyboardIcon aria-hidden />
           </button>
         </div>
       </div>
@@ -412,15 +475,22 @@ export default function CalendarView(props: CalendarViewProps) {
         eventDisplay="block"
         eventTimeFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
         eventContent={(info) => <EventContent info={info} />}
+        viewClass="fc-view"
+        blockEventInnerClass="fc-flush"
+        listDaysClass="fc-list-days"
+        listItemEventBeforeClass="fc-list-dot"
+        rowMoreLinkClass="fc-more"
+        popoverClass="fc-pop"
         dayCellTopClass="fc-top-right"
+        dayCellTopInnerClass={(info) => (info.isToday ? "fc-today" : "")}
         dayCellTopContent={(info) => (
-          <span className={`fc-daynum ${info.isOther ? "fc-daynum-other" : ""} ${info.isToday ? "fc-daynum-today" : ""}`}>
+          <span className={`fc-daynum ${info.isOther ? "fc-daynum-other" : ""}`}>
             {/* 학기 보기는 달마다 이름이 따로 있어 '12월 1일'까지 쓰지 않는다 — 좁은 칸에서 옆 날짜와 겹친다 */}
             {info.date.getDate() === 1 && !info.isToday && view !== "semester" ? `${info.date.getMonth() + 1}월 1일` : info.date.getDate()}
           </span>
         )}
         dayCellClass={(info) => (info.dow === 0 || info.dow === 6 ? "fc-weekend" : "")}
-        dayHeaderContent={(info) => <span className="fc-dayhead">{info.text}</span>}
+        dayHeaderContent={(info) => <span className={`fc-dayhead ${info.isToday && !info.inPopover ? "fc-dayhead-today" : ""}`}>{info.text}</span>}
         dayMaxEvents={3}
         moreLinkText={(n) => `+${n}개 더`}
         noEventsText="일정이 없습니다"

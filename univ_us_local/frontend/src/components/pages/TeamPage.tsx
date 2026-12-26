@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, Info, Star, Users, Vote as VoteIcon, WifiOff } from "lucide-react";
+import { CheckSquareIcon, CopyIcon, InfoIcon, StarIcon, WifiSlashIcon } from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader, Section } from "@/components/ui/Layout";
 import { Tabs } from "@/components/ui/Tabs";
 import { Banner, DemoNotice } from "@/components/ui/Feedback";
@@ -29,7 +30,7 @@ export default function TeamPage() {
   return (
     <Page wide>
       <PageHeader
-        icon={<Users />}
+        icon={<CategoryIcon of="feature.team" />}
         title={t.name}
         subtitle="팀플 일정 조율"
         actions={
@@ -49,7 +50,7 @@ export default function TeamPage() {
                 }
               }}
             >
-              <Copy aria-hidden />
+              <CopyIcon aria-hidden />
               초대 링크 복사
             </button>
           </>
@@ -58,7 +59,7 @@ export default function TeamPage() {
       <div className="mb-5 space-y-3">
         {/* 공유 고지 — 접히지 않는다 */}
         <div className="flex gap-3 rounded-xl border border-primary-soft-2 bg-primary-soft px-4 py-3 text-[14px] text-primary">
-          <Info className="mt-0.5 size-4 flex-none" aria-hidden />
+          <InfoIcon className="mt-0.5 size-4 flex-none" aria-hidden />
           <p>
             <b>공유되는 것:</b> 바쁜 시간대(시각만) · 표시 이름 · 팀 할 일
             <br />
@@ -69,7 +70,7 @@ export default function TeamPage() {
         {offline && (
           <Banner
             tone="danger"
-            icon={<WifiOff aria-hidden />}
+            icon={<WifiSlashIcon aria-hidden />}
             action={
               <button type="button" className="btn btn-sm" onClick={() => setOffline(false)}>
                 다시 시도
@@ -141,7 +142,7 @@ function Schedule() {
                 title={`${TEAM_DAYS[d]} ${hi}시 — ${n}명 바쁨`}
                 aria-label={`${TEAM_DAYS[d]} ${hi}시 ${n}명 바쁨${c ? ", 후보" : ""}`}
               >
-                {c && <Star className="size-3.5 fill-accent text-accent" aria-hidden />}
+                {c && <StarIcon weight="fill" className="size-3.5 text-accent" aria-hidden />}
               </div>
             );
           }}
@@ -151,7 +152,7 @@ function Schedule() {
         <ul className="space-y-2">
           {demoCandidates.map((c) => (
             <li key={c.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${c.best ? "border-primary bg-primary-soft/40" : "border-border"}`}>
-              {c.best && <Star className="size-4 fill-accent text-accent" aria-label="최선" />}
+              {c.best && <StarIcon weight="fill" className="size-4 text-accent" aria-label="최선" />}
               <span className="min-w-0 flex-1">
                 <span className="num block text-[14px] font-semibold">{c.label}</span>
                 <span className="text-[13px] text-muted">{c.note}</span>
@@ -164,7 +165,7 @@ function Schedule() {
         </ul>
         <div className="mt-3 flex justify-end">
           <button type="button" className="btn btn-primary btn-sm" onClick={() => navigateQuery({ poll: demoPoll.id }, "push")}>
-            <VoteIcon aria-hidden />
+            <CheckSquareIcon aria-hidden />
             투표 열기
           </button>
         </div>

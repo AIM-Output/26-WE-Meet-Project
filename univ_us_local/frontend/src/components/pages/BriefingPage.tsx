@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, RefreshCw, Settings, Sun } from "lucide-react";
+import { ArrowsClockwiseIcon, CaretLeftIcon, GearSixIcon } from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader, Section } from "@/components/ui/Layout";
 import { Chip } from "@/components/ui/Chip";
 import { EmptyState, ErrorPanel, SkeletonList } from "@/components/ui/Feedback";
@@ -89,17 +90,17 @@ export default function BriefingPage() {
   return (
     <Page>
       <PageHeader
-        icon={<Sun />}
+        icon={<CategoryIcon of="feature.briefing" />}
         title="브리핑"
         subtitle={`매일 ${today.data?.scheduledFor ?? "08:00"} 에 만들어지는 오늘의 요약 — 지난 ${hist?.keepDays ?? 30}일 보관`}
         actions={
           <>
             <Link href="/settings/notifications" className="btn btn-ghost btn-sm">
-              <Settings aria-hidden />
+              <GearSixIcon aria-hidden />
               설정
             </Link>
             <button type="button" className="btn btn-sm" disabled={regenerating || !today.data} onClick={() => void regenerate()}>
-              <RefreshCw className={regenerating ? "animate-spin" : ""} aria-hidden />
+              <ArrowsClockwiseIcon className={regenerating ? "animate-spin" : ""} aria-hidden />
               {todayBriefing ? "다시 만들기" : "지금 만들기"}
             </button>
           </>
@@ -156,10 +157,15 @@ export default function BriefingPage() {
           </nav>
         )}
         {selected && (
-          <Section title={isToday ? `오늘 · ${label(selected)}` : label(selected)} action={current && <GeneratedChip b={current} />}>
+          // 날짜 목록(30일)이 더 길다 — 카드를 목록 높이로 늘리지 않고, 목록을 내려도 따라오게 한다
+          <Section
+            title={isToday ? `오늘 · ${label(selected)}` : label(selected)}
+            action={current && <GeneratedChip b={current} />}
+            className="self-start md:sticky md:top-[calc(var(--header-h)+16px)]"
+          >
             {!wide && (
               <button type="button" className="btn btn-ghost btn-sm mb-3" onClick={() => history.back()}>
-                <ChevronLeft aria-hidden />
+                <CaretLeftIcon aria-hidden />
                 날짜 목록
               </button>
             )}
@@ -176,7 +182,7 @@ export default function BriefingPage() {
               ) : (
                 <EmptyState
                   compact
-                  icon={<Sun />}
+                  icon={<CategoryIcon of="feature.briefing" />}
                   title={
                     today.data?.state === "off"
                       ? "브리핑이 꺼져 있습니다"
@@ -186,7 +192,7 @@ export default function BriefingPage() {
                   }
                   action={
                     <button type="button" className="btn btn-sm" disabled={regenerating || !today.data} onClick={() => void regenerate()}>
-                      <RefreshCw aria-hidden />
+                      <ArrowsClockwiseIcon aria-hidden />
                       지금 만들기
                     </button>
                   }

@@ -5,7 +5,7 @@
 
 > **무엇을 몇 개 그려야 하는지**는 [Frontend-Screens.md](Frontend-Screens.md) 를 보세요 (우선순위·공용 부품·진행 체크).
 > 이 문서는 순서대로 따라 하면 되도록 썼습니다.
-> ⚠️ **2026-10-07 디자인 시스템 v3 "Paper & Pine" 으로 바뀌었습니다.** 브랜드 두 색 베이지 `#CBAF94`(종이) · 다크그린 `#33644D`(잉크·주색)로 다시 칠했습니다. 다크 모드는 두지 않습니다(Pretendard + Plus Jakarta Sans · lucide 선 아이콘은 그대로). v2(틸 `#0F766E`)는 폐기.
+> ⚠️ **2026-10-07 디자인 시스템 v3 "Paper & Pine" 으로 바뀌었습니다.** 브랜드 두 색 베이지 `#CBAF94`(종이) · 다크그린 `#33644D`(잉크·주색)로 다시 칠했습니다. 다크 모드는 두지 않습니다(글꼴은 Pretendard + Plus Jakarta Sans). 아이콘은 2026-12-27 Lucide 에서 **Phosphor** 로 바꿨습니다. v2(틸 `#0F766E`)는 폐기.
 > 아래 **4-2 색 · 4-3 글자 · 5절 치수 표는 옛 Notion 톤 값**입니다. 새 값은 [`univ_us_local/frontend/DESIGN.md`](univ_us_local/frontend/DESIGN.md) 를 기준으로 쓰세요. 4절 연습 과제(옛 메인화면 따라 그리기)는 피그마 조작 연습용으로만 보세요.
 > 모르는 단어가 나오면 [1. 용어 사전](#1-용어-사전--먼저-읽어-주세요)을 먼저 보세요. 막히면 [9. 자주 막히는 것](#9-자주-막히는-것-faq)을 보고, 그래도 안 되면 팀 채팅에 **화면을 캡처해서** 올려 주세요.
 
@@ -556,7 +556,7 @@ https://www.figma.com/downloads/ → Windows 앱 설치.
 6. **두 번 이상 나오는 건 무조건 컴포넌트로**
 7. **레이어 이름을 짓기** — `Rectangle 47`, `Frame 12` 가 널려 있으면 아무도 못 알아봅니다.
 8. **그림자·그라데이션·블러는 최소한으로** — 지금 디자인은 "선과 여백" 중심의 깔끔한 스타일입니다. 톤을 지켜 주세요.
-9. **아이콘은 선(line) 스타일, 18×18, 굵기 1.8** — 무료 아이콘은 [Lucide](https://lucide.dev), [Phosphor](https://phosphoricons.com) 에서 SVG 로 받으면 됩니다.
+9. **아이콘은 [Phosphor](https://phosphoricons.com) 한 벌만** (2026-12-27) — 분류를 나타내는 그림은 **Duotone**(24~40px), 버튼·칩 안의 작은 그림은 **Bold**(14~16px), 캘린더 칸은 **Fill**(13px)로 받으세요. 어떤 분류에 어떤 그림인지는 [`DESIGN.md`](univ_us_local/frontend/DESIGN.md) '아이콘' 표를 따릅니다.
 10. **모든 화면에 "빈 상태"와 "오류 상태"를 함께 그리기** — 데이터가 없을 때, 서버가 안 켜졌을 때 화면이 반드시 필요합니다. 이걸 안 그려 주면 개발이 임의로 만들게 됩니다.
 11. **실제와 비슷한 더미 데이터 쓰기** — `Lorem ipsum`, `텍스트텍스트` 대신 `자료구조 3주차 과제 제출`, `D-3` 같은 진짜 같은 문구를 넣으세요. 글자 길이가 현실적이어야 레이아웃이 안 깨집니다.
 
@@ -692,8 +692,7 @@ https://www.figma.com/downloads/ → Windows 앱 설치.
 | 피그마 교육 플랜 신청 | https://www.figma.com/education/ |
 | 피그마 다운로드 | https://www.figma.com/downloads/ |
 | Pretendard 글꼴 | https://github.com/orioncactus/pretendard |
-| Lucide 아이콘 (무료, 선 스타일) | https://lucide.dev |
-| Phosphor 아이콘 (무료) | https://phosphoricons.com |
+| Phosphor 아이콘 (무료 — 앱·웹이 쓰는 한 벌) | https://phosphoricons.com |
 | 커뮤니티 UI 킷 (검색: `shadcn`, `Tailwind`) | https://www.figma.com/community |
 
 > 💡 유튜브에서 **"피그마 기초 강의"** 로 검색해서 1~2시간짜리 입문 영상을 한 번 보고 오면 4장 연습이 훨씬 수월합니다.

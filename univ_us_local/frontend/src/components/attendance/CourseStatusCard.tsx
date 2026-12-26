@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CalendarX2, ChevronDown, ExternalLink, PencilLine, TriangleAlert } from "lucide-react";
+import { ArrowSquareOutIcon, CalendarXIcon, CaretDownIcon, PencilSimpleLineIcon, WarningIcon } from "@/components/ui/icons";
 import { Chip } from "@/components/ui/Chip";
 import { ProgressBar } from "@/components/ui/Progress";
 import { LevelBadge } from "./AttendanceChips";
@@ -78,10 +78,10 @@ export function CourseStatusCard({
                   label={`${c.short} 결석 ${s.effectiveAbsent}회 / 허용 ${num(s.allowed)}회`}
                 />
               </div>
-              <span className="num text-[14px] whitespace-nowrap">
+              <span className="num text-[14px] whitespace-nowrap md:min-w-[104px] md:text-right">
                 결석 {s.effectiveAbsent} / {num(s.allowed)}회
               </span>
-              <span className={`text-[13px] whitespace-nowrap ${hot ? "font-semibold text-accent-text" : "text-muted"}`}>
+              <span className={`text-[13px] whitespace-nowrap md:min-w-[82px] md:text-right ${hot ? "font-semibold text-accent-text" : "text-muted"}`}>
                 {s.level === "over" ? `${num(-s.remaining)}회 초과` : `남은 여유 ${s.spareSessions}회`}
               </span>
               <LevelBadge level={s.level} />
@@ -100,7 +100,7 @@ export function CourseStatusCard({
             <span className="flex flex-wrap items-center gap-2">
               {s.level === "danger" && (
                 <span className="inline-flex items-center gap-1 font-semibold text-accent-text">
-                  <TriangleAlert className="size-3.5" aria-hidden />한 번 더 빠지면 F
+                  <WarningIcon className="size-3.5" aria-hidden />한 번 더 빠지면 F
                 </span>
               )}
               {(adj.absent !== 0 || adj.late !== 0) && (
@@ -119,7 +119,7 @@ export function CourseStatusCard({
                 onClick={toggle}
               >
                 결석 {s.absentCount + adj.absent} · 지각 {s.lateCount + adj.late} · 휴강 {s.canceledCount}
-                <ChevronDown className={`size-4 transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden />
+                <CaretDownIcon className={`size-4 transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden />
               </button>
             </span>
           </div>
@@ -129,7 +129,7 @@ export function CourseStatusCard({
           <ul className="mt-2 space-y-1">
             {c.noticeHints.map((h) => (
               <li key={`${h.url}-${h.date ?? ""}-${h.kind ?? ""}`} className="flex flex-wrap items-center gap-1.5 text-[12px] text-warn-text">
-                <TriangleAlert className="size-3.5 flex-none" aria-hidden />
+                <WarningIcon className="size-3.5 flex-none" aria-hidden />
                 e클래스 공지
                 <NoticeLink reason={h.reason} url={h.url} />— {h.why}.
                 {h.kind === "end" ? (
@@ -175,7 +175,7 @@ function NoticeLink({ reason, url }: { reason: string | null; url: string | null
   return url ? (
     <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 font-semibold underline-offset-2 hover:underline">
       &lsquo;{reason}&rsquo;
-      <ExternalLink className="size-3" aria-hidden />
+      <ArrowSquareOutIcon className="size-3" aria-hidden />
     </a>
   ) : (
     <b>&lsquo;{reason}&rsquo;</b>
@@ -230,7 +230,7 @@ function EarlyEndLine({ course: c, att, onPick }: { course: AttCourse; att: Atte
   else return null;
   return (
     <p className={`mt-2 flex flex-wrap items-center gap-1.5 text-[12px] ${e.status === "needsConfirm" ? "text-warn-text" : "text-muted"}`}>
-      {e.status === "needsConfirm" ? <TriangleAlert className="size-3.5 flex-none" aria-hidden /> : <CalendarX2 className="size-3.5 flex-none" aria-hidden />}
+      {e.status === "needsConfirm" ? <WarningIcon className="size-3.5 flex-none" aria-hidden /> : <CalendarXIcon className="size-3.5 flex-none" aria-hidden />}
       {body}
     </p>
   );
@@ -265,7 +265,7 @@ function EndEditor({
           ? `${md(e.lastDay)} (${e.source === "user" ? "내가 지정" : "e클래스 공지"}) — 그 뒤 ${e.canceledCount}회 휴강`
           : `학사일정대로${sem?.end ? ` (${md(sem.end)})` : ""}`}
         <button type="button" className="btn btn-ghost btn-sm ml-auto" onClick={start}>
-          <CalendarX2 aria-hidden />
+          <CalendarXIcon aria-hidden />
           종강일 지정
         </button>
       </div>
@@ -337,7 +337,7 @@ function AdjustEditor({ course: c, att }: { course: AttCourse; att: AttendanceAp
             setOpen(true);
           }}
         >
-          <PencilLine aria-hidden />
+          <PencilSimpleLineIcon aria-hidden />
           누적 숫자 직접 고치기
         </button>
       </div>

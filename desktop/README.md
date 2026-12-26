@@ -79,7 +79,7 @@ npm run dev        # = tauri dev --config src-tauri/tauri.dev.conf.json
 
 ```
 tauri dev ─ beforeDevCommand ─▶ next dev 127.0.0.1:3000 (univ_us_local/frontend, 즉시 반영)
-   │                                   │ rewrites: /api · /desktop/launch · /study-calendar
+   │                                   │ rewrites: /api · /desktop/launch · /study-calendar · /fonts/pretendard.woff2
    └ 디버그 빌드 창 ─ 실행 ─▶ desktop/sidecar/.venv python desktop.py --dev --port 8020 --frontend-url http://127.0.0.1:3000
                                          --data-root desktop/.dev-data
 ```

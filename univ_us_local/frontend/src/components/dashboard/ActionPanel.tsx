@@ -3,7 +3,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowRight, CalendarPlus, Cloud, ListTodo, Maximize2, RefreshCw, Send, Sparkles, TriangleAlert } from "lucide-react";
+import {
+  ArrowsClockwiseIcon,
+  ArrowsOutIcon,
+  CalendarPlusIcon,
+  CaretRightIcon,
+  CloudIcon,
+  ListPlusIcon,
+  PaperPlaneTiltIcon,
+  WarningIcon,
+} from "@/components/ui/icons";
+import { CategoryIcon, type MarkPath } from "@/components/ui/CategoryIcon";
 import { useAppData } from "@/components/app/AppData";
 import { fmtRelative } from "@/lib/dates";
 import type { AcademicStatus } from "@/lib/types";
@@ -16,13 +26,14 @@ import { attachmentWarning, hasSyncWarning, syncFailureText, syncRunResult } fro
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="card p-4">
-      <h2 className="mb-3 text-[13px] font-bold tracking-wide text-muted">{title}</h2>
+      <h2 className="mb-3 text-[15px] font-bold tracking-tight">{title}</h2>
       {children}
     </section>
   );
 }
 
 function SyncRow({
+  mark,
   label,
   busy,
   busyText,
@@ -33,6 +44,7 @@ function SyncRow({
   disabled,
   demo,
 }: {
+  mark: MarkPath;
   label: string;
   busy: boolean;
   busyText: string;
@@ -51,7 +63,7 @@ function SyncRow({
         disabled={busy || disabled}
         className="group flex w-full items-center gap-3 rounded-lg border border-border px-3 py-2.5 text-left transition-colors hover:border-border-strong hover:bg-surface-2 disabled:cursor-not-allowed"
       >
-        <RefreshCw className={`size-4 flex-none ${busy ? "animate-spin text-primary" : "text-faint group-hover:text-primary"}`} aria-hidden />
+        <CategoryIcon of={mark} className="size-6" />
         <span className="min-w-0 flex-1">
           <span className="block text-[14px] font-semibold">{busy ? busyText : label}</span>
           <span className="block truncate text-[12px] text-faint">
@@ -59,6 +71,7 @@ function SyncRow({
             {demo && " · 예시"}
           </span>
         </span>
+        <ArrowsClockwiseIcon className={`size-4 flex-none ${busy ? "animate-spin text-primary" : "text-faint group-hover:text-primary"}`} aria-hidden />
       </button>
       {error && <p className={`mt-1.5 flex items-start gap-1.5 px-1 text-[12px] font-medium ${errorTone === "warn" ? "text-warn-text" : "text-danger-text"}`}>{error}</p>}
     </div>
@@ -68,7 +81,7 @@ function SyncRow({
 /** 학사 원천(학사일정 표·학사공지·학과) 중 가장 최근 성공 시각과 일정 수 — '3분 전 · 160건' (F1-S02) */
 function academicMeta(a: AcademicStatus | undefined): string {
   if (!a) return "상태 확인 중";
-  if (!a.available) return "F1_Bachelor_agent 를 불러오지 못했습니다";
+  if (!a.available) return "학사일정 기능을 불러오지 못했습니다";
   if (a.sync?.retry?.next_at) return `수집 실패 — ${a.sync.retry.next_at.slice(11, 16)}에 다시 시도`;
   const on = (a.sources ?? []).filter((s) => s.enabled);
   const last = on.map((s) => s.lastOkAt).filter(Boolean).sort().at(-1) ?? null;
@@ -91,10 +104,10 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
       <Block title="등록">
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className="btn btn-sm justify-start" onClick={() => onNew("event")}>
-            <CalendarPlus aria-hidden />새 일정
+            <CalendarPlusIcon aria-hidden />새 일정
           </button>
           <button type="button" className="btn btn-sm justify-start" onClick={() => onNew("todo")}>
-            <ListTodo aria-hidden />새 할 일
+            <ListPlusIcon aria-hidden />새 할 일
           </button>
         </div>
       </Block>
@@ -102,6 +115,7 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
       <Block title="빠른 실행">
         <div className="space-y-2">
           <SyncRow
+            mark="feature.assignments"
             label="e클래스 동기화"
             busy={syncing}
             busyText={status?.sync.source === "external" ? "예약 동기화 진행 중…" : "동기화 중…"}
@@ -118,7 +132,7 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
             error={
               failed || partial ? (
                 <>
-                  <TriangleAlert className="mt-px size-3.5 flex-none" aria-hidden />
+                  <WarningIcon className="mt-px size-3.5 flex-none" aria-hidden />
                   <span>
                     {partial ? attachmentWarning(status?.sync) : status?.sync.exit_code === 2 ? (
                       <>
@@ -141,6 +155,7 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
             }
           />
           <SyncRow
+            mark="feature.academic"
             label="학사일정 동기화"
             busy={academicSyncing}
             busyText={academic?.sync?.source === "external" ? "예약 수집 진행 중…" : "학사일정 수집 중…"}
@@ -150,7 +165,7 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
             error={
               acFailed.length > 0 && !academicSyncing ? (
                 <>
-                  <TriangleAlert className="mt-px size-3.5 flex-none" aria-hidden />
+                  <WarningIcon className="mt-px size-3.5 flex-none" aria-hidden />
                   <span>
                     {acFailed.map((s) => s.name).join(", ")} {acFailed.some((s) => s.state === "format_changed") ? "형식이 바뀐 것 같습니다" : "수집 실패"} ·{" "}
                     <Link href="/settings/sources" className="underline">
@@ -163,14 +178,15 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
           />
           <button
             type="button"
-            className="flex w-full items-center gap-3 rounded-lg border border-border px-3 py-2.5 text-left transition-colors hover:border-border-strong hover:bg-surface-2"
+            className="group flex w-full items-center gap-3 rounded-lg border border-border px-3 py-2.5 text-left transition-colors hover:border-border-strong hover:bg-surface-2"
             onClick={() => navigateQuery({ place: "preview" }, "push")}
           >
-            <Sparkles className="size-4 flex-none text-study" aria-hidden />
+            <CategoryIcon of="day.fill" className="size-6" />
             <span className="min-w-0 flex-1">
               <span className="block text-[14px] font-semibold">공강에 배치하기</span>
               <span className="block text-[12px] text-faint">과제·공부를 빈 시간에 · 미리보기 후 등록</span>
             </span>
+            <CaretRightIcon className="size-4 flex-none text-faint group-hover:text-primary" aria-hidden />
           </button>
         </div>
       </Block>
@@ -180,7 +196,7 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
         <div
           className={`card flex items-center gap-3 p-4 ${reviewCount > 0 ? "border-warn-line bg-warn-soft text-warn-text" : "border-primary-soft-2 bg-primary-soft text-primary"}`}
         >
-          {reviewCount > 0 ? <TriangleAlert className="size-5 flex-none" aria-hidden /> : <Sparkles className="size-5 flex-none" aria-hidden />}
+          {reviewCount > 0 ? <WarningIcon className="size-5 flex-none" aria-hidden /> : <CategoryIcon of="feature.academic" className="size-6" />}
           <span className="min-w-0 flex-1">
             <span
               className="block truncate text-[14px] font-bold whitespace-nowrap"
@@ -207,7 +223,7 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
             className="flex-none rounded-sm opacity-90 hover:opacity-100"
             aria-label={reviewCount > 0 ? "확인 필요 보기" : "학사일정 보기"}
           >
-            <ArrowRight className="size-4" aria-hidden />
+            <CaretRightIcon className="size-4" aria-hidden />
           </Link>
         </div>
       )}
@@ -228,9 +244,10 @@ function ChatCard() {
   return (
     <section className="card p-4">
       <div className="mb-3 flex items-center gap-2">
-        <h2 className="text-[13px] font-bold tracking-wide text-muted">무엇이든 물어보세요</h2>
+        <CategoryIcon of="feature.chat" className="size-6" />
+        <h2 className="text-[15px] font-bold tracking-tight">무엇이든 물어보세요</h2>
         <Link href="/chat" className="btn btn-ghost btn-icon btn-sm ml-auto" aria-label="대화 전체 화면">
-          <Maximize2 aria-hidden />
+          <ArrowsOutIcon aria-hidden />
         </Link>
       </div>
       <div className="mb-3 flex flex-wrap gap-1.5">
@@ -252,12 +269,12 @@ function ChatCard() {
         </label>
         <input id="chat-quick" className="field field-sm h-9 flex-1" placeholder="다음 주 목요일 발표 리허설 저녁 8시" value={text} onChange={(e) => setText(e.target.value)} />
         <button type="submit" className="btn btn-primary btn-icon btn-sm size-9" aria-label="보내기" disabled={!text.trim()}>
-          <Send aria-hidden />
+          <PaperPlaneTiltIcon aria-hidden />
         </button>
       </form>
       {ext && (
         <p className="mt-2 flex items-center gap-1 text-[12px] text-muted">
-          <Cloud className="size-3 flex-none" aria-hidden />
+          <CloudIcon className="size-3 flex-none" aria-hidden />
           <span className="min-w-0 truncate">외부 AI({ext.provider || ext.model || "내 API 키"})로 전송됩니다</span>
         </p>
       )}

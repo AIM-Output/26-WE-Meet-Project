@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CategoryIcon, markOf } from "@/components/ui/CategoryIcon";
 import { Modal } from "@/components/ui/Modal";
 import type { CategoryInfo, CategoryKey, UserEventInput } from "@/lib/types";
 import { addDays, parseLocal, toDateStr, toLocalIso } from "@/lib/dates";
@@ -195,10 +196,10 @@ function FormBody({
                 role="radio"
                 aria-checked={on}
                 onClick={() => setCategory(k)}
-                className="btn btn-sm gap-2"
+                className="btn btn-sm"
                 style={on ? { borderColor: c.color, background: `${c.color}14`, color: c.color } : undefined}
               >
-                <span className="size-2.5 rounded-full" style={{ background: c.color }} aria-hidden />
+                <CategoryIcon of={markOf("event", k, "event.etc")} look="line" style={{ color: c.color }} />
                 {c.label}
               </button>
             );

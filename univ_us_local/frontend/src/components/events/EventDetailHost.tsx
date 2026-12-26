@@ -2,7 +2,23 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { BookOpen, CalendarCheck, CalendarDays, CalendarMinus, CalendarPlus, Check, ExternalLink, Eye, EyeOff, HandCoins, Lock, LockOpen, Paperclip, Pencil, RefreshCw, SquareCheck, Target, Trash2, Trophy } from "lucide-react";
+import {
+  ArrowsClockwiseIcon,
+  ArrowSquareOutIcon,
+  CalendarCheckIcon,
+  CalendarDotsIcon,
+  CalendarMinusIcon,
+  CalendarPlusIcon,
+  CheckIcon,
+  CheckSquareIcon,
+  EyeIcon,
+  EyeSlashIcon,
+  LockSimpleIcon,
+  LockSimpleOpenIcon,
+  PencilSimpleIcon,
+  TrashIcon,
+} from "@/components/ui/icons";
+import { CategoryIcon, fileMark, labelMark, markOf } from "@/components/ui/CategoryIcon";
 import { Modal } from "@/components/ui/Modal";
 import { Chip, CourseChip, DdayChip, StatusBadge } from "@/components/ui/Chip";
 import { Banner } from "@/components/ui/Feedback";
@@ -101,7 +117,9 @@ function DeadlineDetail({ ev }: { ev: CalEvent }) {
     <div className="space-y-4 pt-1">
       <div className="flex flex-wrap items-center gap-2">
         <CourseChip name={`${p.courseShort}${p.courseCode ? ` (${p.courseCode})` : ""}`} color={courseColor(p.courseShort) ?? p.courseColor} />
-        <Chip square>{a?.kindLabel ?? p.type ?? "과제"}</Chip>
+        <Chip square icon={<CategoryIcon of={labelMark(a?.kindLabel ?? p.type, "eclass.assignment")} look="line" />}>
+          {a?.kindLabel ?? p.type ?? "과제"}
+        </Chip>
         {p.isNew && !done && (
           <Chip tone="primary" square>
             새 과제
@@ -135,7 +153,7 @@ function DeadlineDetail({ ev }: { ev: CalEvent }) {
                 {p.promoted && <span className="text-[12px] text-muted">내가 체크한 항목이 e클래스에서 {video ? "시청 완료" : "제출"}로 확인됐습니다</span>}
               </span>
             ) : a?.userDone ? (
-              <Chip tone="ok" dashed icon={<SquareCheck aria-hidden />}>
+              <Chip tone="ok" dashed icon={<CheckSquareIcon aria-hidden />}>
                 내가 체크함
               </Chip>
             ) : daysUntil(deadlineDay(due)) < 0 ? (
@@ -151,12 +169,12 @@ function DeadlineDetail({ ev }: { ev: CalEvent }) {
                   "첨부",
                   <span key="a" className="flex flex-col gap-0.5">
                     {(p.attachments ?? []).map((f) => (
-                      <span key={f.path} className="inline-flex min-w-0 items-center gap-1.5" title={`F6_Eclass_agent/${f.path.replace(/\\/g, "/")}`}>
-                        <Paperclip className="size-3.5 flex-none text-faint" aria-hidden />
+                      <span key={f.path} className="inline-flex min-w-0 items-center gap-1.5" title={f.path.replace(/\\/g, "/")}>
+                        <CategoryIcon of={fileMark(f.name)} className="size-[18px]" />
                         <span className="truncate">{f.name}</span>
                       </span>
                     ))}
-                    <span className="text-[12px] text-faint">이 PC 의 F6_Eclass_agent/data 에 받아 두었습니다 (공유 금지)</span>
+                    <span className="text-[12px] text-faint">이 PC 에만 받아 두었습니다 (공유 금지)</span>
                   </span>,
                 ] as [string, React.ReactNode],
               ]
@@ -227,7 +245,7 @@ function DeadlineDetail({ ev }: { ev: CalEvent }) {
         {p.url && (
           <a className="btn btn-primary" href={p.url} target="_blank" rel="noopener noreferrer">
             e클래스에서 열기
-            <ExternalLink aria-hidden />
+            <ArrowSquareOutIcon aria-hidden />
           </a>
         )}
       </div>
@@ -311,6 +329,7 @@ function AcademicDetail({ ev, onClose, mine, onAdd }: { ev: AcademicEvent; onClo
     <div className="space-y-4 pt-1">
       <div className="flex flex-wrap items-center gap-2">
         <span className="chip chip-square text-white" style={{ background: meta.color }}>
+          <CategoryIcon of={markOf("academic", ev.type, "academic.etc")} look="solid" />
           {meta.label}
         </span>
         {ev.status === "review" && <Chip tone="warn">확인 필요</Chip>}
@@ -320,19 +339,27 @@ function AcademicDetail({ ev, onClose, mine, onAdd }: { ev: AcademicEvent; onClo
         {ev.removed && <Chip tone="danger" square>원문 삭제됨</Chip>}
         {ev.pinned && <Chip tone="primary" square>학사 캘린더에 담음</Chip>}
         {mine && (
-          <Chip tone="ok" square icon={<Check aria-hidden />}>
+          <Chip tone="ok" square icon={<CheckIcon aria-hidden />}>
             내 일정에 있음
           </Chip>
         )}
       </div>
-      <p className="num text-[15px] font-semibold">
-        {academicPeriod(ev)}
-        {before?.start && (
-          <span className="ml-2 text-[13px] font-normal text-faint line-through" title="바뀌기 전 날짜">
-            {academicPeriod(before)}
-          </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="num text-[15px] font-semibold">
+          {academicPeriod(ev)}
+          {before?.start && (
+            <span className="ml-2 text-[13px] font-normal text-faint line-through" title="바뀌기 전 날짜">
+              {academicPeriod(before)}
+            </span>
+          )}
+        </p>
+        {ev.start && ev.onCalendar && (
+          <Link href={`/?date=${ev.start.slice(0, 7)}&filter=academic`} className="btn btn-ghost btn-sm" onClick={onClose}>
+            <CalendarDotsIcon aria-hidden />
+            학사 캘린더
+          </Link>
         )}
-      </p>
+      </div>
       {ev.status === "review" && (
         <Banner tone="warn" action={<Link href="/academic?tab=review" className="btn btn-sm" onClick={onClose}>확인하러 가기</Link>}>
           {ev.needsOcr
@@ -385,7 +412,7 @@ function AcademicDetail({ ev, onClose, mine, onAdd }: { ev: AcademicEvent; onClo
                   <a href={s.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
                     {s.name}
                     {s.postedAt && <span className="num font-normal text-faint">({s.postedAt.slice(5).replace("-", "/")})</span>}
-                    <ExternalLink className="size-3.5" aria-hidden />
+                    <ArrowSquareOutIcon className="size-3.5" aria-hidden />
                   </a>
                   {s.removed && <span className="text-[12px] font-medium text-danger-text">원문 삭제됨</span>}
                   {s.title && <span className="basis-full text-[13px] text-muted">{s.title}</span>}
@@ -407,7 +434,7 @@ function AcademicDetail({ ev, onClose, mine, onAdd }: { ev: AcademicEvent; onClo
                 className={`btn btn-sm ${r.enabled ? "border-primary bg-primary-soft text-primary hover:bg-primary-soft" : ""}`}
                 onClick={() => void update(ev.id, { reminders: { [r.code]: !r.enabled } })}
               >
-                {r.enabled && <Check aria-hidden />}
+                {r.enabled && <CheckIcon aria-hidden />}
                 {r.label}
               </button>
             ))}
@@ -438,12 +465,12 @@ function AcademicDetail({ ev, onClose, mine, onAdd }: { ev: AcademicEvent; onClo
         <div className="flex flex-wrap gap-2">
           {ev.status === "hidden" ? (
             <button type="button" className="btn btn-ghost" onClick={() => void update(ev.id, { status: "restore" })}>
-              <Eye aria-hidden />
+              <EyeIcon aria-hidden />
               다시 보이기
             </button>
           ) : (
             <button type="button" className="btn btn-ghost" onClick={hide}>
-              <EyeOff aria-hidden />
+              <EyeSlashIcon aria-hidden />
               숨기기
             </button>
           )}
@@ -457,7 +484,7 @@ function AcademicDetail({ ev, onClose, mine, onAdd }: { ev: AcademicEvent; onClo
                 toast("학사 캘린더에서 뺐습니다");
               }}
             >
-              <CalendarMinus aria-hidden />
+              <CalendarMinusIcon aria-hidden />
               학사 캘린더에서 빼기
             </button>
           )}
@@ -466,25 +493,19 @@ function AcademicDetail({ ev, onClose, mine, onAdd }: { ev: AcademicEvent; onClo
           {ev.actionUrl && (
             <a href={ev.actionUrl} target="_blank" rel="noopener noreferrer" className="btn">
               {ev.actionLabel ?? "바로가기"}
-              <ExternalLink aria-hidden />
+              <ArrowSquareOutIcon aria-hidden />
             </a>
-          )}
-          {ev.start && ev.onCalendar && (
-            <Link href={`/?date=${ev.start.slice(0, 7)}&filter=academic`} className="btn" onClick={onClose}>
-              <CalendarDays aria-hidden />
-              학사 캘린더
-            </Link>
           )}
           {mine ? (
             <button type="button" className="btn" onClick={() => navigateQuery({ event: mine.id }, "replace")}>
-              <CalendarCheck aria-hidden />
+              <CalendarCheckIcon aria-hidden />
               내 일정 보기
             </button>
           ) : (
             ev.start &&
             ev.status !== "hidden" && (
               <button type="button" className="btn btn-primary" onClick={onAdd}>
-                <CalendarPlus aria-hidden />
+                <CalendarPlusIcon aria-hidden />
                 내 일정에 넣기
               </button>
             )
@@ -508,7 +529,7 @@ function ExamDetailBody({ ev }: { ev: CalEvent }) {
     <div className="space-y-4 pt-1">
       <div className="flex flex-wrap items-center gap-2">
         <CourseChip name={p.course} color={courseColor(p.course) ?? p.courseColor} />
-        <Chip tone="danger" square>
+        <Chip tone="danger" square icon={<CategoryIcon of={markOf("exam", p.type, "exam.etc")} look="line" />}>
           {p.typeLabel}
         </Chip>
         {p.needsReview && <StatusBadge tone="warn">확인 필요</StatusBadge>}
@@ -557,12 +578,12 @@ function ExamDetailBody({ ev }: { ev: CalEvent }) {
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
         {p.noticeUrl && (
           <a href={p.noticeUrl} target="_blank" rel="noopener noreferrer" className="btn mr-auto">
-            <ExternalLink aria-hidden />
+            <ArrowSquareOutIcon aria-hidden />
             공지 원문 보기
           </a>
         )}
         <Link href={`/exams?exam=${encodeURIComponent(p.examId)}`} className="btn btn-primary">
-          <Target aria-hidden />
+          <CategoryIcon of="feature.exams" look="line" />
           {p.needsReview ? "확인하기" : "공부 계획"}
         </Link>
       </div>
@@ -599,7 +620,7 @@ function StudyDetail({ ev, onClose }: { ev: CalEvent; onClose: () => void }) {
     <div className="space-y-4 pt-1">
       <div className="flex flex-wrap items-center gap-2">
         {p.course && <CourseChip name={p.course} color={p.color} />}
-        <Chip tone="study" square icon={<BookOpen aria-hidden />}>
+        <Chip tone="study" square icon={<CategoryIcon of="day.study" look="line" />}>
           {TASK_LABEL[p.taskType] ?? "학습"}
         </Chip>
         {p.auto ? (
@@ -607,7 +628,7 @@ function StudyDetail({ ev, onClose }: { ev: CalEvent; onClose: () => void }) {
             자동
           </Chip>
         ) : (
-          <Chip square icon={<Lock aria-hidden />}>
+          <Chip square icon={<LockSimpleIcon aria-hidden />}>
             고정
           </Chip>
         )}
@@ -634,18 +655,18 @@ function StudyDetail({ ev, onClose }: { ev: CalEvent; onClose: () => void }) {
           disabled={busy}
           onClick={() => act(() => api.deleteStudyBlock(ev.id), "학습 블록을 지웠습니다", true)}
         >
-          <Trash2 aria-hidden />
+          <TrashIcon aria-hidden />
           지우기
         </button>
         {p.conflict && !p.done && (
           <Link href="/?place=preview" className="btn">
-            <RefreshCw aria-hidden />
+            <ArrowsClockwiseIcon aria-hidden />
             재배치 제안 보기
           </Link>
         )}
         {!p.auto && !p.done && (
           <button type="button" className="btn" disabled={busy} onClick={() => act(() => api.patchStudyBlock(ev.id, { fixed: false }), "고정을 풀었습니다 — 다시 배치하면 바뀔 수 있습니다")}>
-            <LockOpen aria-hidden />
+            <LockSimpleOpenIcon aria-hidden />
             고정 풀기
           </button>
         )}
@@ -660,7 +681,7 @@ function StudyDetail({ ev, onClose }: { ev: CalEvent; onClose: () => void }) {
           disabled={busy}
           onClick={() => act(() => api.patchStudyBlock(ev.id, { done: !p.done }), p.done ? "완료를 풀었습니다" : "완료로 표시했습니다")}
         >
-          <Check aria-hidden />
+          <CheckIcon aria-hidden />
           {p.done ? "완료 풀기" : "완료"}
         </button>
       </div>
@@ -709,7 +730,7 @@ function ClassDetail({ ev, onClose }: { ev: CalEvent; onClose: () => void }) {
           {p.autoCancel.url ? (
             <a href={p.autoCancel.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 font-semibold text-primary hover:underline">
               {autoCancelText(p.autoCancel)}
-              <ExternalLink className="size-3.5" aria-hidden />
+              <ArrowSquareOutIcon className="size-3.5" aria-hidden />
             </a>
           ) : (
             autoCancelText(p.autoCancel)
@@ -801,7 +822,7 @@ function UserDetail({ ev, open, onClose }: { ev: CalEvent; open: boolean; onClos
       <div className="space-y-4 pt-1">
         <div className="flex flex-wrap items-center gap-2">
           <Chip square>
-            <span className="size-2 rounded-full" style={{ background: p.color }} aria-hidden />
+            <CategoryIcon of={markOf("event", p.category, "event.etc")} look="line" style={{ color: p.color }} />
             {p.categoryLabel}
           </Chip>
           <Chip tone={p.isTodo ? "accent" : "primary"} square>
@@ -809,7 +830,7 @@ function UserDetail({ ev, open, onClose }: { ev: CalEvent; open: boolean; onClos
           </Chip>
           {p.origin?.startsWith("ac:") && (
             <button type="button" className="inline-flex items-center gap-1 text-[13px] font-semibold text-primary hover:underline" onClick={() => navigateQuery({ event: p.origin }, "replace")}>
-              <CalendarDays className="size-3.5" aria-hidden />
+              <CategoryIcon of="feature.academic" look="line" className="size-3.5" />
               학사 일정에서 가져옴
             </button>
           )}
@@ -818,7 +839,7 @@ function UserDetail({ ev, open, onClose }: { ev: CalEvent; open: boolean; onClos
               href={`/scholarships?item=${encodeURIComponent(p.origin.slice(4).replace(/:doc\d+$/, ""))}`}
               className="inline-flex items-center gap-1 text-[13px] font-semibold text-primary hover:underline"
             >
-              <HandCoins className="size-3.5" aria-hidden />
+              <CategoryIcon of="feature.scholarships" look="line" className="size-3.5" />
               장학 공지에서 가져옴
             </Link>
           )}
@@ -827,7 +848,7 @@ function UserDetail({ ev, open, onClose }: { ev: CalEvent; open: boolean; onClos
               href={`/opportunities?item=${encodeURIComponent(p.origin.slice(4).replace(/:doc\d+$/, ""))}`}
               className="inline-flex items-center gap-1 text-[13px] font-semibold text-primary hover:underline"
             >
-              <Trophy className="size-3.5" aria-hidden />
+              <CategoryIcon of="feature.opportunities" look="line" className="size-3.5" />
               대외활동 공지에서 가져옴
             </Link>
           )}
@@ -869,12 +890,12 @@ function UserDetail({ ev, open, onClose }: { ev: CalEvent; open: boolean; onClos
             </div>
           ) : (
             <button type="button" className="btn btn-ghost btn-danger" onClick={() => setConfirm(true)}>
-              <Trash2 aria-hidden />
+              <TrashIcon aria-hidden />
               삭제
             </button>
           )}
           <button type="button" className="btn btn-primary" onClick={() => setEditing(true)}>
-            <Pencil aria-hidden />
+            <PencilSimpleIcon aria-hidden />
             수정
           </button>
         </div>

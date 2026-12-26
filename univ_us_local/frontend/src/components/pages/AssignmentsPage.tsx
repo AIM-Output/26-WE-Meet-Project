@@ -3,14 +3,15 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CircleCheck, ClipboardList, ExternalLink, RefreshCw, SlidersHorizontal, Sparkles, SquareCheck } from "lucide-react";
+import { ArrowSquareOutIcon, CheckSquareIcon, SlidersHorizontalIcon } from "@/components/ui/icons";
+import { CategoryIcon, labelMark } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader, Group } from "@/components/ui/Layout";
 import { Tabs } from "@/components/ui/Tabs";
 import { Banner, EmptyState, ErrorPanel, SkeletonList } from "@/components/ui/Feedback";
 import { Chip, CourseChip, DdayChip, StatusBadge } from "@/components/ui/Chip";
 import { ProgressBar } from "@/components/ui/Progress";
 import { EventDetailHost } from "@/components/events/EventDetailHost";
-import { EclassSyncBanner, useEclassSyncTone } from "@/components/assignments/EclassSyncBanner";
+import { EclassSyncBanner, SyncedAt } from "@/components/assignments/EclassSyncBanner";
 import { EclassNav } from "@/components/assignments/EclassNav";
 import { PrioritySettingsModal } from "@/components/assignments/PrioritySettingsModal";
 import { CarryChip, CarryNote, PastTermBanner, TermEmpty, TermSelect } from "@/components/term/TermParts";
@@ -19,7 +20,7 @@ import { useAssignments, useTermAssignments } from "@/lib/useAssignments";
 import { useTerm, useTermLine, useTermParam } from "@/lib/useTerm";
 import { closeQuery, navigateQuery, useQueryParam, useQueryValue } from "@/lib/useQueryState";
 import { ESTIMATE_OPTIONS, GROUP_META, GROUP_ORDER, isOpen, isOverdue, sortByPriority, type Assignment, type PriorityGroup, type TodayBudget } from "@/lib/priority";
-import { daysUntil, deadlineDay, fmtDeadline, fmtHours, fmtRelative, parseLocal } from "@/lib/dates";
+import { daysUntil, deadlineDay, fmtDeadline, fmtHours, parseLocal } from "@/lib/dates";
 
 // /assignments — 과제·동영상 (F6) + 우선순위 그룹 (F7). Frontend-Route 11-3 · 12-1.
 // 그룹·순서·이유 한 줄·오늘 남은 시간은 서버(F7, GET /api/priority)가 계산한 값을 그대로 그린다.
@@ -114,6 +115,7 @@ function AssignmentRow({
   setEstimate: (id: string, h: number | null) => void;
 }) {
   const dueText = a.due ? fmtDeadline(a.due, now) : "마감 없음";
+  const why = isOpen(a) ? a.reason : ""; // 이유를 적는 줄에서만 마감을 오른쪽에 따로 둔다 — 아니면 같은 날짜가 두 번 나온다
   const title = (
     <>
       <span className="flex min-w-0 items-center gap-2">
@@ -137,40 +139,44 @@ function AssignmentRow({
         <CourseChip name={a.p.courseShort} color={color ?? a.p.courseColor} />
         <span className="text-faint">·</span>
         {/* 이유 한 줄 — 왜 이 자리에 있는지를 항상 적는다 (F7-S03) */}
-        {isOpen(a) && a.reason ? <span className="text-muted">{a.reason}</span> : <span className="num text-muted">{dueText}</span>}
+        {why ? <span className="text-muted">{why}</span> : <span className="num text-muted">{dueText}</span>}
       </span>
     </>
   );
   return (
     <motion.li layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="border-b border-border last:border-b-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 transition-colors hover:bg-surface-2 md:flex-nowrap md:px-4">
-        <span className="w-12 flex-none">
-          {a.due ? (
-            <DdayChip date={deadlineDay(a.due)} done={!isOpen(a)} now={now} />
-          ) : (
-            <Chip square title="마감이 없는 과제 — 순위 계산에서 빠집니다">
-              없음
-            </Chip>
-          )}
-        </span>
+        {/* 끝낸 과제에는 D-day 가 없다 — 끝낸 표시는 오른쪽 '제출 완료'·'내가 체크함' 하나로 */}
+        {isOpen(a) && (
+          <span className="w-12 flex-none">
+            {a.due ? (
+              <DdayChip date={deadlineDay(a.due)} now={now} />
+            ) : (
+              <Chip square title="마감이 없는 과제 — 순위 계산에서 빠집니다">
+                없음
+              </Chip>
+            )}
+          </span>
+        )}
+        <CategoryIcon of={labelMark(a.kindLabel, "eclass.assignment")} quiet={!isOpen(a)} className="size-7" />
         {a.due ? (
-          <button type="button" className="min-w-0 flex-1 basis-[60%] text-left" onClick={() => navigateQuery({ event: a.id }, "push")}>
+          <button type="button" className="min-w-0 flex-1 basis-[50%] text-left" onClick={() => navigateQuery({ event: a.id }, "push")}>
             {title}
           </button>
         ) : (
           // 마감 없는 과제는 캘린더에 없어 상세 모달이 없다 — e클래스로 바로 간다
-          <a href={a.p.url || undefined} target="_blank" rel="noreferrer" className="min-w-0 flex-1 basis-[60%] text-left">
+          <a href={a.p.url || undefined} target="_blank" rel="noreferrer" className="min-w-0 flex-1 basis-[50%] text-left">
             {title}
           </a>
         )}
         <span className="flex flex-none items-center gap-2 max-md:w-full max-md:justify-end">
-          <span className="num hidden text-[13px] text-muted lg:inline">{dueText}</span>
-          {!a.due && a.p.url && <ExternalLink className="size-3.5 text-faint" aria-hidden />}
+          {why && <span className="num hidden text-[13px] text-muted lg:inline">{dueText}</span>}
+          {!a.due && a.p.url && <ArrowSquareOutIcon className="size-3.5 text-faint" aria-hidden />}
           {a.submitted ? (
             <StatusBadge tone="ok">{a.p.status || (a.kindLabel === "동영상" ? "시청 완료" : "제출 완료")}</StatusBadge>
           ) : a.userDone ? (
             <button type="button" onClick={() => setUserDone(a.id, false)} title="누르면 체크를 풉니다" className="rounded-full">
-              <Chip tone="ok" dashed icon={<SquareCheck aria-hidden />}>
+              <Chip tone="ok" dashed icon={<CheckSquareIcon aria-hidden />}>
                 내가 체크함
               </Chip>
             </button>
@@ -204,7 +210,7 @@ function TodayBar({ today, need }: { today: TodayBudget; need: number }) {
           {over && " — 오늘 다 하기는 빠듯합니다"}
         </span>
         <Link href="/?place=preview" className="btn btn-ghost btn-sm ml-auto text-study">
-          <Sparkles aria-hidden />
+          <CategoryIcon of="day.fill" look="line" />
           공강에 넣기
         </Link>
       </div>
@@ -221,7 +227,6 @@ export default function AssignmentsPage() {
   const thisTerm = useTerm()?.id;
   const termLine = useTermLine(semester);
   const past = useTermAssignments(semester, list);
-  const syncState = useEclassSyncTone();
   const [tab, setTab] = useQueryParam<Tab>("tab", "open", TABS);
   const [sortParam, setSort] = useQueryParam<Sort>("sort", "priority", SORTS);
   const sort: Sort = semester && sortParam === "priority" ? "due" : sortParam; // 급한 순은 지금 학기에만 있다
@@ -315,21 +320,15 @@ export default function AssignmentsPage() {
   };
 
   const courseNames = [...new Set(items.map((a) => a.p.courseShort))].sort((a, b) => a.localeCompare(b, "ko"));
-  const syncedAt = status?.eclass?.lastOkAt ?? status?.updated_at;
   const oldest = pastList[pastList.length - 1]?.due;
 
   return (
     <Page>
       <PageHeader
-        icon={<ClipboardList />}
+        icon={<CategoryIcon of="feature.assignments" />}
         title="E클래스"
         subtitle={termLine}
-        meta={
-          <Link href="/settings/sources" className="num inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-surface-3">
-            {syncState === "ok" ? <CircleCheck className="size-3.5 text-ok" aria-hidden /> : <RefreshCw className="size-3.5 text-warn" aria-hidden />}
-            수집: {fmtRelative(syncedAt)}
-          </Link>
-        }
+        meta={<SyncedAt />}
         actions={
           <>
             <TermSelect options={status?.eclass?.semesters} value={semester} onChange={pickTerm} />
@@ -357,12 +356,6 @@ export default function AssignmentsPage() {
                 </option>
               ))}
             </select>
-            {!semester && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigateQuery({ setup: "priority" }, "push")} title="안전계수 · 유형별 기본 시간 · 취침 시각">
-                <SlidersHorizontal aria-hidden />
-                <span className="max-sm:sr-only">우선순위 설정</span>
-              </button>
-            )}
           </>
         }
       />
@@ -374,28 +367,37 @@ export default function AssignmentsPage() {
         <CarryNote count={items.length} />
       </div>
 
-      <Tabs
-        className="mb-5"
-        label="과제 상태"
-        value={tab}
-        onChange={(t) => setTab(t)}
-        items={[
-          { key: "open", label: "진행 중", count: openList.length },
-          { key: "done", label: "완료", count: doneList.length },
-          { key: "past", label: "지난 마감", count: pastList.length || undefined },
-        ]}
-      />
+      {/* 급한 순을 정하는 설정은 그 목록 바로 위에 — 제목 줄에 두면 1280px 창에서 두 줄로 접힌다 */}
+      <div className="-mt-6 mb-5 flex min-h-16 items-center gap-2 border-b border-border">
+        <Tabs
+          className="min-w-0 flex-1 self-end border-b-0!"
+          label="과제 상태"
+          value={tab}
+          onChange={(t) => setTab(t)}
+          items={[
+            { key: "open", label: "진행 중", count: openList.length },
+            { key: "done", label: "완료", count: doneList.length },
+            { key: "past", label: "지난 마감", count: pastList.length || undefined },
+          ]}
+        />
+        {!semester && (
+          <button type="button" className="btn btn-ghost btn-sm flex-none" onClick={() => navigateQuery({ setup: "priority" }, "push")} title="안전계수 · 유형별 기본 시간 · 취침 시각">
+            <SlidersHorizontalIcon aria-hidden />
+            <span className="max-sm:sr-only">우선순위 설정</span>
+          </button>
+        )}
+      </div>
 
       {past.error ? (
         <ErrorPanel message={`지난 학기 과제를 불러오지 못했습니다: ${past.error}`} onRetry={past.reload} />
       ) : loading || past.loading ? (
         <SkeletonList />
       ) : items.length === 0 ? (
-        <TermEmpty icon={<ClipboardList />} noun="과제" options={status?.eclass?.semesters} semester={semester} onTerm={pickTerm} />
+        <TermEmpty icon={<CategoryIcon of="eclass.assignment" />} noun="과제" options={status?.eclass?.semesters} semester={semester} onTerm={pickTerm} />
       ) : tab === "open" ? (
         openList.length === 0 && (semester || pastList.length === 0) ? (
           <EmptyState
-            icon={<CircleCheck />}
+            icon={<CategoryIcon of="eclass.assignment" />}
             title="마감이 남은 과제가 없습니다"
             action={
               doneList.length > 0 && (
@@ -419,7 +421,7 @@ export default function AssignmentsPage() {
           renderList(doneList)
         )
       ) : pastList.length === 0 ? (
-        <EmptyState compact icon={<CircleCheck />} title="놓친 마감이 없습니다" />
+        <EmptyState compact icon={<CategoryIcon of="day.deadline" />} title="놓친 마감이 없습니다" />
       ) : (
         <>
           <p className="mb-3 text-[13px] text-muted">

@@ -3,10 +3,19 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Copy, Download, ExternalLink, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
+import {
+  ArrowCounterClockwiseIcon,
+  ArrowSquareOutIcon,
+  CopyIcon,
+  DownloadSimpleIcon,
+  FloppyDiskIcon,
+  PlusIcon,
+  TrashIcon,
+  XIcon,
+} from "@/components/ui/icons";
 import { Section, Toggle } from "@/components/ui/Layout";
 import { Banner, ErrorPanel, SkeletonCards } from "@/components/ui/Feedback";
-import { Chip } from "@/components/ui/Chip";
+import { Chip, StatusBadge } from "@/components/ui/Chip";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { useAppData } from "@/components/app/AppData";
@@ -177,7 +186,7 @@ export function RequirementsEditor() {
             </>
           )}
           <Link href="/settings/profile" className="ml-auto text-[13px] font-semibold text-primary hover:underline">
-            학과 바꾸기 →
+            학과 바꾸기
           </Link>
         </div>
         <p className="mt-2 text-[13px] text-muted">
@@ -206,7 +215,7 @@ export function RequirementsEditor() {
               tone="warn"
               action={
                 <button type="button" className="btn btn-sm" onClick={() => navigateQuery({ copy: "1" }, "push")}>
-                  <Copy aria-hidden />
+                  <CopyIcon aria-hidden />
                   다른 학과에서 복사
                 </button>
               }
@@ -352,7 +361,6 @@ export function RequirementsEditor() {
                       초과분으로 채움
                     </Chip>
                   )}
-                  <code className="ml-auto text-[11px] text-faint">{a.key}</code>
                 </div>
                 <input className="field field-sm" aria-label={`${a.label} 근거`} placeholder="근거" value={a.evidence} onChange={(e) => edit((d) => (d.areas[i].evidence = e.target.value))} maxLength={400} />
                 {list !== null && <CourseListEditor area={a} list={list} onChange={(l) => setCourses(i, l)} year={view.ruleset?.curriculum?.year ?? null} />}
@@ -376,7 +384,7 @@ export function RequirementsEditor() {
               })
             }
           >
-            <Plus aria-hidden />
+            <PlusIcon aria-hidden />
             인증 추가
           </button>
         }
@@ -392,7 +400,7 @@ export function RequirementsEditor() {
                   <Toggle checked={c.required} label={`${c.label} 필수`} onChange={(v) => edit((d) => (d.certifications[i].required = v))} />
                 </span>
                 <button type="button" className="btn btn-ghost btn-icon btn-sm ml-auto" aria-label={`${c.label} 삭제`} onClick={() => edit((d) => d.certifications.splice(i, 1))}>
-                  <Trash2 aria-hidden />
+                  <TrashIcon aria-hidden />
                 </button>
               </div>
               <textarea className="field min-h-[60px] text-[13px]" aria-label={`${c.label} 설명`} placeholder="기준 (예: TOEIC 600 이상)" value={c.detail} onChange={(e) => edit((d) => (d.certifications[i].detail = e.target.value))} maxLength={300} />
@@ -414,7 +422,7 @@ export function RequirementsEditor() {
           {view.ruleset.commonSources?.map((s) => (
             <a key={s.id} href={s.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-[12px] text-primary hover:underline">
               {s.docName}
-              <ExternalLink className="size-3" aria-hidden />
+              <ArrowSquareOutIcon className="size-3" aria-hidden />
             </a>
           ))}
         </Section>
@@ -426,7 +434,7 @@ export function RequirementsEditor() {
             <p className="text-[13px]">
               <a href={draft.source.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
                 {draft.source.docName}
-                <ExternalLink className="size-3" aria-hidden />
+                <ArrowSquareOutIcon className="size-3" aria-hidden />
               </a>
               {draft.source.checkedAt && <span className="text-faint"> · {draft.source.checkedAt} 확인</span>}
             </p>
@@ -447,11 +455,11 @@ export function RequirementsEditor() {
           </button>
         )}
         <button type="button" className="btn btn-sm" disabled={!view.edited} onClick={() => setConfirmReset(true)}>
-          <RotateCcw aria-hidden />
+          <ArrowCounterClockwiseIcon aria-hidden />
           기본값으로 되돌리기
         </button>
         <button type="button" className="btn btn-primary btn-sm" disabled={!dirty || saving || noProfile} onClick={() => void save()}>
-          <Save aria-hidden />
+          <FloppyDiskIcon aria-hidden />
           {view.edited ? "저장" : "내 수정본으로 저장"}
         </button>
       </div>
@@ -513,14 +521,14 @@ function CourseListEditor({ area, list, onChange, year }: { area: RulesetArea; l
             {c.name}
             <span className="text-faint">{num(c.credits)}</span>
             <button type="button" className="text-faint hover:text-danger" aria-label={`${c.name} 빼기`} onClick={() => onChange(list.filter((_, j) => j !== i))}>
-              <X className="size-3" aria-hidden />
+              <XIcon className="size-3" aria-hidden />
             </button>
           </li>
         ))}
         {list.length === 0 && <li className="text-[12px] text-faint">{fromCurriculum ? "교육과정을 아직 받지 않았습니다 — 아래 '교육과정'에서 받으세요" : "없음"}</li>}
         <li>
           <button type="button" className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[12px] font-semibold text-primary hover:bg-primary-soft" onClick={() => setAdding((x) => !x)}>
-            <Plus className="size-3" aria-hidden />
+            <PlusIcon className="size-3" aria-hidden />
             과목
           </button>
         </li>
@@ -671,7 +679,7 @@ function CurriculumPanel({ onDone }: { onDone: () => Promise<void> }) {
       title="교육과정 (과목 목록)"
       action={
         <button type="button" className="btn btn-sm" disabled={running} onClick={() => void start()}>
-          {running ? <span className="spin spin-dark" aria-hidden /> : <Download aria-hidden />}
+          {running ? <span className="spin spin-dark" aria-hidden /> : <DownloadSimpleIcon aria-hidden />}
           {st.missing.length ? "교육과정 받기" : "다시 받기"}
         </button>
       }
@@ -679,15 +687,11 @@ function CurriculumPanel({ onDone }: { onDone: () => Promise<void> }) {
       <p className="text-[13px] text-muted">
         {st.year}학년도 교육과정검색에서 학부·전공 과목 목록을 받아 전공필수·교양필수 &lsquo;남은 과목&rsquo;을 셉니다. 공개 페이지라 로그인이 필요 없습니다.
       </p>
-      <ul className="mt-2 flex flex-wrap gap-2 text-[13px]">
-        {st.codes.map((c) => (
-          <li key={c}>
-            <Chip tone={st.have.includes(c) ? "ok" : "warn"} square>
-              {c} · {st.have.includes(c) ? "있음" : "없음"}
-            </Chip>
-          </li>
-        ))}
-      </ul>
+      <p className="mt-2" title={st.codes.map((c) => `${c} ${st.have.includes(c) ? "있음" : "없음"}`).join(" · ")}>
+        <StatusBadge tone={st.missing.length ? "warn" : "ok"}>
+          {st.missing.length ? `목록 ${st.codes.length}개 가운데 ${st.missing.length}개를 아직 받지 않았습니다` : `목록 ${st.codes.length}개를 모두 받아 두었습니다`}
+        </StatusBadge>
+      </p>
     </Section>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { CalendarClock, KeyRound, RefreshCw } from "lucide-react";
+import { ArrowsClockwiseIcon, LockKeyIcon } from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Section } from "@/components/ui/Layout";
 import { Chip, StatusBadge } from "@/components/ui/Chip";
 import { Banner } from "@/components/ui/Feedback";
@@ -100,9 +101,10 @@ export function EclassSourceSection() {
   return (
     <Section
       title="e클래스 (과제·동영상·공지·강의자료)"
+      icon={<CategoryIcon of="feature.assignments" />}
       action={
         <button type="button" className="btn btn-primary btn-sm" onClick={() => void startSync()} disabled={syncing || !!login?.problem}>
-          <RefreshCw className={syncing ? "animate-spin" : ""} aria-hidden />
+          <ArrowsClockwiseIcon className={syncing ? "animate-spin" : ""} aria-hidden />
           {syncing ? (status?.sync.source === "external" ? "예약 동기화 진행 중…" : "진행 중…") : "지금 수집"}
         </button>
       }
@@ -143,7 +145,6 @@ export function EclassSourceSection() {
       <Row
         label={
           <span className="inline-flex items-center gap-1.5">
-            <CalendarClock className="size-4 text-faint" aria-hidden />
             예약 실행
           </span>
         }
@@ -186,8 +187,8 @@ export function EclassSourceSection() {
       <Row
         label={
           <span className="inline-flex items-center gap-1.5">
-            <KeyRound className="size-4 text-faint" aria-hidden />
-            학교 로그인 (C3)
+            <LockKeyIcon className="size-4 text-faint" aria-hidden />
+            학교 로그인
           </span>
         }
         hint={
@@ -221,7 +222,7 @@ export function EclassSourceSection() {
         )}
         {src && src.log.length > 0 && (
           <details className="mt-3">
-            <summary className="cursor-pointer text-[13px] font-semibold text-muted">자세히 — sync.log 끝부분</summary>
+            <summary className="cursor-pointer text-[13px] font-semibold text-muted">자세히 — 실행 기록 끝부분</summary>
             <pre className="thin-scroll mt-2 max-h-48 overflow-auto rounded-lg bg-surface-2 p-3 text-[12px] leading-relaxed whitespace-pre-wrap">{src.log.map(redactSyncDetails).join("\n")}</pre>
           </details>
         )}

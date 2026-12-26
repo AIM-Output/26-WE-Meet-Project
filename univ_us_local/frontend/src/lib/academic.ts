@@ -7,15 +7,15 @@ export type AcademicType = "registration" | "tuition" | "course_reg" | "grade" |
 
 // 색은 요구사항정의서 F1 '색·아이콘' 표 — 과목 색·내 일정 색과 겹치지 않는 어두운 톤 (백엔드 TYPE_META 와 같은 값)
 export const ACADEMIC_TYPE_META: Record<AcademicType, { label: string; color: string }> = {
-  registration: { label: "학적", color: "#334155" },
-  tuition: { label: "등록·납부", color: "#b45309" },
-  course_reg: { label: "수강신청·정정", color: "#4338ca" },
-  grade: { label: "성적", color: "#0f766e" },
-  exam: { label: "시험", color: "#9a3412" },
-  vacation: { label: "개강·방학", color: "#64748b" },
-  holiday: { label: "휴업일", color: "#9f1239" },
-  event: { label: "행사", color: "#7e22ce" },
-  etc: { label: "기타", color: "#475569" },
+  registration: { label: "학적", color: "#3f5468" },
+  tuition: { label: "등록·납부", color: "#8a5f12" },
+  course_reg: { label: "수강신청·정정", color: "#46598c" },
+  grade: { label: "성적", color: "#2f6f66" },
+  exam: { label: "시험", color: "#9c441f" },
+  vacation: { label: "개강·방학", color: "#66705f" },
+  holiday: { label: "휴업일", color: "#93394f" },
+  event: { label: "행사", color: "#74508c" },
+  etc: { label: "기타", color: "#5b625d" },
 };
 
 export const typeMeta = (t: string) => ACADEMIC_TYPE_META[t as AcademicType] ?? ACADEMIC_TYPE_META.etc;

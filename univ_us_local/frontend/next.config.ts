@@ -16,8 +16,9 @@ const nextConfig: NextConfig = isExport
         return [
           { source: "/api/:path*", destination: `${backend}/api/:path*` },
           { source: "/desktop/:path*", destination: `${backend}/desktop/:path*` },
-          // 공부 캘린더는 F5_Test_agent/web 의 페이지를 백엔드가 준다 (2026-10-01)
+          // 공부 캘린더는 F5_Test_agent/web 의 페이지를 백엔드가 준다 (2026-10-01). 그 화면이 쓰는 앱 글꼴도 (2026-12-27)
           { source: "/study-calendar", destination: `${backend}/study-calendar` },
+          { source: "/fonts/pretendard.woff2", destination: `${backend}/fonts/pretendard.woff2` },
         ];
       },
     };

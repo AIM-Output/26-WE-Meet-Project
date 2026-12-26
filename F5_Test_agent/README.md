@@ -29,8 +29,9 @@ F5_Test_agent/
 │   ├── service.py           목록 · 미리보기 · 등록 · 진도 · 재조정 · 캘린더 연동
 │   ├── api.py               FastAPI 라우터 (univ_us_local 이 include)
 │   └── __main__.py          명령줄
-├── tests/                   pytest 254개 (실측 공지 6건 · 계산식 · 시간 배치 · 진도·재조정 · 캘린더·저녁 배치 · 임의 일정 ·
-│                            기말 범위(test_range) · 시험이 없는 과목의 발표(test_no_exam))
+├── tests/                   pytest 257개 (실측 공지 6건 · 계산식 · 시간 배치 · 진도·재조정 · 캘린더·저녁 배치 · 임의 일정 ·
+│                            기말 범위(test_range) · 시험이 없는 과목의 발표(test_no_exam) ·
+│                            공부 캘린더의 색이 앱과 같은지 · 쓰는 그림이 파일 안에 다 있는지(test_web_page))
 ├── web/study_calendar.html  공부 캘린더 화면 — 백엔드가 /study-calendar 로 준다 (과목·시간·분량)
 └── data/                    (gitignore) — 내 시험·계획·진도
     └── exams.db
@@ -68,16 +69,19 @@ F5_Test_agent/
 시험 공부만 보는 캘린더 — `/exams` 의 **공부 캘린더** 버튼, 또는 대시보드 서버의 `/study-calendar`.
 화면 파일은 이 폴더의 `web/study_calendar.html` 한 장이고(바깥 라이브러리 없음), 데이터는 `GET /api/study-calendar?start=&end=`.
 
+- **모양 (2026-12-27)**: 앱 화면과 같은 디자인이다. 색 값은 `univ_us_local/frontend/src/app/globals.css` 에서 복사해 두었고 아이콘(Phosphor)은 파일 안에 들어 있다.
+  앱의 색을 고치고 여기를 빠뜨리면 `tests/test_web_page.py` 가 잡는다. 그림이 앱과 같은지는 견주지 않으니, 앱의 그림을 바꾸면 여기도 손으로 바꾼다. 글꼴은 백엔드가 주는 `/fonts/pretendard.woff2`(없으면 시스템 글꼴)
+
 - 날짜마다 **과목 · 시각 · 쪽 · 시간**(`운영체제 19:00 59쪽 · 2시간 28분`)과 그날 합계, 그날의 시험
 - **시각 (2026-10-07)**: 계획 분량은 **저녁 시간대(기본 19:00~24:00) — 시험 공부 계획 전용**에 시험이 가까운 과목부터 이어 놓인다
   (같은 날 두 과목이 19:00 에 겹치지 않는다). 저녁 끝을 넘는 몫은 24:00 에서 끊어 보이고 경고하지 않는다.
   시간대는 대시보드 `설정 › 가용 시간`의 '저녁 — 시험 공부 계획'에서 바꾼다(`GET·PUT /api/exams/settings {evening}`, `meta.evening`).
-- **공강 공부 (2026-10-07)**: F8(공강 배치)이 낮 09~18시 남는 공강에 넣은 공부 블록이 **청록 `공강` 표시**로 같은 날 칸에 시각 순으로 섞인다.
+- **공강 공부 (2026-10-07)**: F8(공강 배치)이 낮 09~18시 남는 공강에 넣은 공부 블록이 **초록 퍼즐 조각 그림**으로 같은 날 칸에 시각 순으로 섞인다.
   체크·삭제는 F8 API(`/api/placement/blocks/{pb:n}`) — 백엔드가 `build_router(extra_blocks=placement.study_source(…))` 로 넘겨준다.
-  이 블록도 **전체 캘린더에는 넣지 않는다** — 공부 계획처럼 공부 캘린더에만 있다(두 캘린더는 따로다). 겹치면 블록에 `⚠ …` 한 줄
+  이 블록도 **전체 캘린더에는 넣지 않는다** — 공부 계획처럼 공부 캘린더에만 있다(두 캘린더는 따로다). 겹치면 블록에 경고 그림이 붙고 그날 목록에 까닭이 한 줄 나온다
 - 날짜가 확정되지 않은 시험(임의 일정·확인 필요)도 **점선·?** 로 보인다 — 전체 캘린더에는 안 들어간다
 - **공부 계획(학습 블록)은 이 캘린더에만 나온다** — 전체 캘린더(대시보드)에는 날짜가 확정된 시험만 들어간다 (2026-10-01)
-- 날짜를 누르면 위 '오늘 공부' 패널이 그날로 바뀌고, 체크하면 완료로 저장된다 — **체크를 풀 수도, `삭제`로 지울 수도** 있다(완료한 것도, 2026-10-02)
+- 날짜를 누르면 위 '오늘 공부' 패널이 그날로 바뀌고(패널이 화면 밖이면 그리로 올라간다), 체크하면 완료로 저장된다 — **체크를 풀 수도, `삭제`로 지울 수도** 있다(완료한 것도, 2026-10-02)
 - 좁은 화면(720px 밑)은 목록으로 연다 · 1분마다 다시 읽는다
 
 ## 계획 옵션 — 날짜가 주 옵션 (F5-R15, 2026-10-01)
@@ -275,7 +279,7 @@ python desktop/cli.py exams add 소프트웨어공학론 midterm 2026-10-22 --ti
 | 공지에서 다시 찾기 | `POST /api/exams/sync` |
 | 오늘 분량 (C4·F9) | `GET /api/exams/today` |
 | 과목별 시험 유무 | `GET /api/exams/courses` · `PATCH /api/exams/courses/{courseId}` `{midterm?, final?}` — 응답 `moved`: 끈 시험의 공지 날짜 → 발표 / 다시 켠 시험 ← 발표 (F5-R07a) |
-| 공부 캘린더 | `GET /api/study-calendar?start=&end=` · 화면 `GET /study-calendar` |
+| 공부 캘린더 | `GET /api/study-calendar?start=&end=` · 화면 `GET /study-calendar` · 글꼴 `GET /fonts/pretendard.woff2` |
 | 난이도 시간 설정 | `GET·PUT /api/exams/settings` `{difficulty: {easy, normal, hard}}` (분/쪽, null = 기본값) |
 | 학습 블록 지우기 | `DELETE /api/study-plans/{id}/days/{date}` (완료한 것도, 마지막이면 계획도) |
 | 자료 공부 완료 체크 | `GET·PATCH /api/exams/{id}/materials` `{ids, done}` (과목 단위) |

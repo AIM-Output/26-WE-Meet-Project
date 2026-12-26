@@ -1,7 +1,15 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleCheck, CloudUpload, Eye, EyeOff, Info, ListRestart, ShieldCheck } from "lucide-react";
+import {
+  ArrowCounterClockwiseIcon,
+  CheckCircleIcon,
+  CloudArrowUpIcon,
+  EyeIcon,
+  EyeSlashIcon,
+  InfoIcon,
+  ShieldCheckIcon,
+} from "@/components/ui/icons";
 import { Modal } from "@/components/ui/Modal";
 import { Banner } from "@/components/ui/Feedback";
 import { useToast } from "@/components/ui/Toast";
@@ -139,16 +147,16 @@ function Setup({
           켜면 내가 넣은 API 키로 그 회사의 AI 가 답합니다. 더 빠르고 정확하지만, 아래 내용이 그 회사 서버로 전송됩니다.
         </p>
         <div className="space-y-2.5">
-          <Block icon={<CloudUpload aria-hidden />} title="보내는 것" tone="send">
+          <Block icon={<CloudArrowUpIcon aria-hidden />} title="보내는 것" tone="send">
             <li>내가 쓴 질문 — 맥락을 잇기 위해 외부 AI 로 주고받은 최근 대화도 함께</li>
             <li>답에 필요할 때만: 캘린더 일정의 제목 · 시간 · 과목 이름, 과제 · 시험의 이름과 마감 · 장소, 출결 횟수, 졸업 학점(이수 · 남은 학점)</li>
           </Block>
-          <Block icon={<ShieldCheck aria-hidden />} title="보내지 않는 것" tone="keep">
+          <Block icon={<ShieldCheckIcon aria-hidden />} title="보내지 않는 것" tone="keep">
             <li>이름 · 학번 · 연락처 · 학교 로그인 정보</li>
             <li>성적(평점 · 과목별 성적) · 일정 메모 · 강의자료 · 장학 / 대외활동 · 프로필</li>
             <li>&apos;이 PC 안에서&apos;로 나눈 대화</li>
           </Block>
-          <Block icon={<Info aria-hidden />} title="알아 둘 것" tone="note">
+          <Block icon={<InfoIcon aria-hidden />} title="알아 둘 것" tone="note">
             <li>질문에 직접 적은 내용은 그대로 전송됩니다. 학번 · 비밀번호처럼 보이는 글이 있으면 보내기 전에 한 번 더 묻습니다.</li>
             <li>API 키는 이 PC 에만 저장합니다({where}). 요금은 내 키에 청구됩니다.</li>
             <li>보낸 내용을 그 회사가 어떻게 보관 · 활용하는지는 그 회사의 약관을 따릅니다.</li>
@@ -354,7 +362,7 @@ function Setup({
           placeholder={keyUsable ? "바꾸려면 새 키를 넣으세요" : localAddr ? "내 PC 주소는 키가 필요 없습니다" : "키를 붙여 넣으세요"}
         />
         <button type="button" className="btn btn-ghost btn-sm" aria-label={show ? "API 키 숨기기" : "API 키 보기"} aria-pressed={show} onClick={() => setShow((v) => !v)}>
-          {show ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+          {show ? <EyeSlashIcon aria-hidden /> : <EyeIcon aria-hidden />}
         </button>
       </div>
       {view.hasKey && !keyUsable && !localAddr && <p className="hint">주소를 바꾸면 그 주소의 키를 다시 넣어야 합니다 — 저장된 키는 다른 주소로 보내지 않습니다.</p>}
@@ -377,7 +385,7 @@ function Setup({
           }}
         />
         <button type="button" className="btn" disabled={off || !url || !haveKey} onClick={() => void loadModels()}>
-          {busy === "models" ? <span className="spin spin-dark" aria-hidden /> : <ListRestart aria-hidden />}
+          {busy === "models" ? <span className="spin spin-dark" aria-hidden /> : <ArrowCounterClockwiseIcon aria-hidden />}
           모델 목록 불러오기
         </button>
       </div>
@@ -406,7 +414,7 @@ function Setup({
         <div role="status" className="mt-4">
           <Banner
             tone={result.tone === "ok" ? "primary" : result.tone}
-            icon={result.tone === "ok" ? <CircleCheck aria-hidden /> : undefined}
+            icon={result.tone === "ok" ? <CheckCircleIcon aria-hidden /> : undefined}
             action={
               result.tone === "ok" && engine !== "external" ? (
                 <button type="button" className="btn btn-primary btn-sm" disabled={off} onClick={() => void switchNow()}>

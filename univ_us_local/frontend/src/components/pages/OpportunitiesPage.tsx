@@ -3,23 +3,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  Bookmark,
-  BookmarkCheck,
-  CalendarCheck,
-  CalendarPlus,
-  Check,
-  ChevronDown,
-  ExternalLink,
-  FileText,
-  HandCoins,
-  ListTodo,
-  RefreshCw,
-  Settings2,
-  ShieldAlert,
-  Trophy,
-  Undo2,
-  X,
-} from "lucide-react";
+  ArrowsClockwiseIcon,
+  ArrowSquareOutIcon,
+  ArrowUUpLeftIcon,
+  BookmarkSimpleIcon,
+  CalendarCheckIcon,
+  CalendarPlusIcon,
+  CaretDownIcon,
+  CheckIcon,
+  ListChecksIcon,
+  ListPlusIcon,
+  ShieldWarningIcon,
+  SlidersHorizontalIcon,
+  XIcon,
+} from "@/components/ui/icons";
+import { CategoryIcon, labelMark, markOf } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader, Section, Group, Toggle } from "@/components/ui/Layout";
 import { Tabs } from "@/components/ui/Tabs";
 import { Banner, EmptyState, ErrorPanel, SkeletonList, SyncBanner } from "@/components/ui/Feedback";
@@ -98,18 +96,18 @@ export default function OpportunitiesPage() {
   return (
     <Page wide>
       <PageHeader
-        icon={<Trophy />}
+        icon={<CategoryIcon of="feature.opportunities" />}
         title="대외활동"
         subtitle="교내 프로그램 · 공모전 · 취업 · 기자재·공간 대여 · 연구 · 행사 — 장학 외 공지를 내 관심사로 골라 드립니다"
         meta={meta}
         actions={
           <>
             <button type="button" className="btn btn-sm" onClick={() => setInterestsOpen(true)}>
-              <Settings2 aria-hidden />
+              <SlidersHorizontalIcon aria-hidden />
               관심사 설정
             </button>
             <button type="button" className="btn btn-primary btn-sm" disabled={!!sync?.running} onClick={() => void a.sync()}>
-              <RefreshCw className={sync?.running ? "animate-spin" : ""} aria-hidden />
+              <ArrowsClockwiseIcon className={sync?.running ? "animate-spin" : ""} aria-hidden />
               {sync?.running ? "모으는 중" : "지금 수집"}
             </button>
           </>
@@ -142,7 +140,7 @@ export default function OpportunitiesPage() {
         )}
         <Banner
           tone="neutral"
-          icon={<HandCoins aria-hidden />}
+          icon={<CategoryIcon of="feature.scholarships" look="line" />}
           action={
             <Link href="/scholarships" className="btn btn-sm">
               장학 보기
@@ -176,11 +174,11 @@ export default function OpportunitiesPage() {
         <SkeletonList />
       ) : data.items.length === 0 ? (
         <EmptyState
-          icon={<Trophy />}
+          icon={<CategoryIcon of="feature.opportunities" />}
           title="아직 수집한 공지가 없습니다"
           action={
             <button type="button" className="btn btn-primary btn-sm" disabled={!!sync?.running} onClick={() => void a.sync()}>
-              <RefreshCw aria-hidden />
+              <ArrowsClockwiseIcon aria-hidden />
               지금 수집
             </button>
           }
@@ -197,12 +195,13 @@ export default function OpportunitiesPage() {
               </button>
               {catCounts.map(([k, n]) => (
                 <button key={k} type="button" aria-pressed={cat === k} className={`btn btn-sm flex-none whitespace-nowrap ${cat === k ? "border-primary bg-primary-soft text-primary" : ""}`} onClick={() => navigateQuery({ cat: cat === k ? null : k }, "replace")}>
+                  <CategoryIcon of={markOf("activity", k, "activity.other")} look="line" />
                   {data.categories[k] ?? k} <span className="num text-faint">{n}</span>
                 </button>
               ))}
             </div>
             <button type="button" aria-pressed={!!saved} className={`btn btn-sm flex-none ${saved ? "border-primary bg-primary-soft text-primary" : ""}`} onClick={() => setSaved(saved ? null : "1")}>
-              <Bookmark aria-hidden />
+              <BookmarkSimpleIcon weight={saved ? "fill" : "bold"} aria-hidden />
               담은 것만 {data.counts.saved ? <span className="num">{data.counts.saved}</span> : null}
             </button>
           </div>
@@ -215,7 +214,7 @@ export default function OpportunitiesPage() {
                   g.items.length > 0 && (
                     <button key={g.key} type="button" className="btn btn-ghost btn-sm mb-4" onClick={() => setShow("all")}>
                       + {g.key} {g.items.length}건 더보기
-                      <ChevronDown aria-hidden />
+                      <CaretDownIcon aria-hidden />
                     </button>
                   )
                 ) : g.items.length === 0 && g.hideEmpty ? null : (
@@ -272,7 +271,8 @@ function ItemRow({ o, active }: { o: ActItem; active: boolean }) {
         onClick={() => navigateQuery({ item: o.id, view: null }, "push")}
         className={`flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 text-left transition-colors hover:bg-surface-2 ${active ? "bg-primary-soft" : ""} ${dim ? "opacity-75" : ""}`}
       >
-        <span className="min-w-0 flex-1 basis-[55%]">
+        <CategoryIcon of={markOf("activity", o.category, "activity.other")} quiet={dim} className="size-7" />
+        <span className="min-w-0 flex-1 basis-[50%]">
           <span className={`block truncate text-[15px] font-semibold ${o.status === "expired" ? "line-through" : ""}`}>{o.title}</span>
           <span className="block truncate text-[13px] text-muted">
             {o.categoryLabel}
@@ -289,7 +289,7 @@ function ItemRow({ o, active }: { o: ActItem; active: boolean }) {
           ))}
           {o.flipped && <Chip tone="accent">내가 바꿈</Chip>}
           {o.progress && o.progress !== "saved" && <Chip tone={PROGRESS_TONE[o.progress]}>{o.progressLabel}</Chip>}
-          {o.saved && <BookmarkCheck className="size-4 text-primary" aria-label="담음" />}
+          {o.saved && <BookmarkSimpleIcon weight="fill" className="size-4 text-primary" aria-label="담음" />}
           {o.isNew && <Chip tone="primary" square>새 글</Chip>}
           {o.deadline && isOpen(o) && <DdayChip date={deadlineDate(o.deadline)} />}
         </span>
@@ -306,7 +306,11 @@ function Detail({ d, a, bare }: { d: ActDetail; a: Act; bare?: boolean }) {
     <div className="space-y-4">
       <p className="flex flex-wrap items-center gap-2 text-[14px] text-muted">
         <span>{d.org || d.sourceName}</span>
-        {d.categoryLabel && <Chip square>{d.categoryLabel}</Chip>}
+        {d.categoryLabel && (
+          <Chip square icon={<CategoryIcon of={markOf("activity", d.category, "activity.other")} look="line" />}>
+            {d.categoryLabel}
+          </Chip>
+        )}
         <span>· 신청 ~{fmtDl(d.deadline)}</span>
         {d.deadline && isOpen(d) && <DdayChip date={deadlineDate(d.deadline)} />}
         {d.grade ? <StatusBadge tone={GRADE_TONE[d.grade]}>{d.gradeLabel}</StatusBadge> : null}
@@ -314,7 +318,7 @@ function Detail({ d, a, bare }: { d: ActDetail; a: Act; bare?: boolean }) {
         {d.flipped && <Chip tone="accent">내가 바꿈</Chip>}
         <a href={d.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
           원문
-          <ExternalLink className="size-3.5" aria-hidden />
+          <ArrowSquareOutIcon className="size-3.5" aria-hidden />
         </a>
       </p>
       <Tabs
@@ -338,7 +342,7 @@ function Detail({ d, a, bare }: { d: ActDetail; a: Act; bare?: boolean }) {
       title={d.title}
       action={
         <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label="상세 닫기" onClick={() => closeQuery(["item", "view"])}>
-          <X aria-hidden />
+          <XIcon aria-hidden />
         </button>
       }
     >
@@ -444,7 +448,7 @@ function InfoView({ d, a, onApply }: { d: ActDetail; a: Act; onApply: () => void
         </button>
         {d.flipped ? (
           <button type="button" className="btn btn-sm" onClick={() => flip(null)}>
-            <Undo2 aria-hidden />
+            <ArrowUUpLeftIcon aria-hidden />
             등급 되돌리기
           </button>
         ) : d.grade === "match" ? (
@@ -458,7 +462,7 @@ function InfoView({ d, a, onApply }: { d: ActDetail; a: Act; onApply: () => void
         )}
         <SaveButton d={d} a={a} />
         <button type="button" className="btn btn-primary btn-sm" onClick={onApply}>
-          <FileText aria-hidden />
+          <ListChecksIcon aria-hidden />
           제출 준비
         </button>
       </div>
@@ -469,7 +473,7 @@ function InfoView({ d, a, onApply }: { d: ActDetail; a: Act; onApply: () => void
 function SaveButton({ d, a }: { d: ActDetail; a: Act }) {
   if (d.progress && d.progress !== "saved")
     return (
-      <Chip tone={PROGRESS_TONE[d.progress]} icon={<BookmarkCheck aria-hidden />}>
+      <Chip tone={PROGRESS_TONE[d.progress]} icon={<BookmarkSimpleIcon weight="fill" aria-hidden />}>
         {d.progressLabel}
       </Chip>
     );
@@ -485,7 +489,7 @@ function SaveButton({ d, a }: { d: ActDetail; a: Act }) {
         )
       }
     >
-      {d.saved ? <BookmarkCheck aria-hidden /> : <Bookmark aria-hidden />}
+      <BookmarkSimpleIcon weight={d.saved ? "fill" : "bold"} aria-hidden />
       {d.saved ? "담음" : "담기"}
     </button>
   );
@@ -495,7 +499,7 @@ function ApplyView({ d, a }: { d: ActDetail; a: Act }) {
   const progress = (p: ActDetail["progress"], ok: string) => void a.run(() => api.patchOpportunity(d.id, { progress: p }), ok);
   return (
     <div className="space-y-3 text-[14px]">
-      <Banner tone="danger" icon={<ShieldAlert aria-hidden />}>
+      <Banner tone="danger" icon={<ShieldWarningIcon aria-hidden />}>
         제출은 시스템이 하지 않습니다. 확인 후 본인이 직접 신청하세요.
       </Banner>
       <dl className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-3">
@@ -504,7 +508,7 @@ function ApplyView({ d, a }: { d: ActDetail; a: Act }) {
           <span className="min-w-0">{d.applyMethod ?? "원문 확인"}</span>
           <a href={d.applyUrl ?? d.url} target="_blank" rel="noopener noreferrer" className="btn btn-sm">
             {d.applyUrl ? "신청 링크" : "원문"}
-            <ExternalLink aria-hidden />
+            <ArrowSquareOutIcon aria-hidden />
           </a>
         </dd>
         <dt className="text-muted">마감</dt>
@@ -512,12 +516,12 @@ function ApplyView({ d, a }: { d: ActDetail; a: Act }) {
           <span className="num">{d.deadline ? d.deadline.replace("T", " ") : "기간 미정 — 원문 확인"}</span>
           {d.deadline &&
             (d.onCalendar ? (
-              <Chip tone="ok" icon={<CalendarCheck aria-hidden />}>
+              <Chip tone="ok" icon={<CalendarCheckIcon aria-hidden />}>
                 캘린더에 있음
               </Chip>
             ) : (
               <button type="button" className="btn btn-sm" disabled={a.busy} onClick={() => void a.run(() => api.opportunityToCalendar(d.id), "캘린더에 넣었습니다")}>
-                <CalendarPlus aria-hidden />
+                <CalendarPlusIcon aria-hidden />
                 캘린더에 넣기
               </button>
             ))}
@@ -544,7 +548,7 @@ function ApplyView({ d, a }: { d: ActDetail; a: Act }) {
                     <Chip tone="ok">할 일에 있음</Chip>
                   ) : (
                     <button type="button" className="btn btn-ghost btn-sm" disabled={a.busy} onClick={() => void a.run(() => api.opportunityToTodo(d.id, i), `'${doc.slice(0, 20)}' 할 일을 마감 하루 전으로 만들었습니다`)}>
-                      <ListTodo aria-hidden />
+                      <ListPlusIcon aria-hidden />
                       할 일로 보내기
                     </button>
                   )}
@@ -654,7 +658,7 @@ function InterestsModal({ open, onClose, data }: { open: boolean; onClose: () =>
       <span key={k} className="chip bg-surface-3 text-text">
         {k}
         <button type="button" aria-label={`${k} 삭제`} onClick={() => set(list.filter((x) => x !== k))}>
-          <X aria-hidden />
+          <XIcon aria-hidden />
         </button>
       </span>
     ));
@@ -680,7 +684,7 @@ function InterestsModal({ open, onClose, data }: { open: boolean; onClose: () =>
               const on = tags.includes(t.key);
               return (
                 <button key={t.key} type="button" title={`${t.words.join(", ")} …`} aria-pressed={on} onClick={() => setTags((cur) => (cur.includes(t.key) ? cur.filter((x) => x !== t.key) : [...cur, t.key]))} className={`btn btn-sm ${on ? "border-primary bg-primary-soft font-semibold text-primary" : ""}`}>
-                  {on && <Check aria-hidden />}
+                  {on ? <CheckIcon aria-hidden /> : <CategoryIcon of={labelMark(t.key, "activity.other")} look="line" />}
                   {t.key}
                 </button>
               );
@@ -725,7 +729,7 @@ function HistoryTab({ onChanged }: { onChanged: () => void }) {
   if (!h) return <SkeletonList rows={4} />;
   if (h.semesters.length === 0)
     return (
-      <EmptyState icon={<Trophy />} title="아직 기록이 없습니다">
+      <EmptyState icon={<CategoryIcon of="feature.opportunities" />} title="아직 기록이 없습니다">
         담거나 지원·선정을 표시하면 학기별로 여기 남습니다. 관심 없음으로 숨긴 공지도 여기서 되돌립니다.
       </EmptyState>
     );
@@ -736,6 +740,7 @@ function HistoryTab({ onChanged }: { onChanged: () => void }) {
           <ul className="divide-y divide-border">
             {g.items.map((it) => (
               <li key={it.id} className="flex flex-wrap items-center gap-3 py-3 text-[14px]">
+                <CategoryIcon of={labelMark(it.categoryLabel, "activity.other")} quiet={it.progress === "skipped"} className="size-6" />
                 <button type="button" className="min-w-0 flex-1 text-left font-medium hover:text-primary" onClick={() => navigateQuery({ tab: null, item: it.id }, "push")}>
                   {it.title}
                 </button>
@@ -783,7 +788,7 @@ function SourcesTab({ onSync }: { onSync: () => void }) {
         tone="neutral"
         action={
           <button type="button" className="btn btn-sm" disabled={d.sync.running} onClick={onSync}>
-            <RefreshCw className={d.sync.running ? "animate-spin" : ""} aria-hidden />
+            <ArrowsClockwiseIcon className={d.sync.running ? "animate-spin" : ""} aria-hidden />
             지금 수집
           </button>
         }

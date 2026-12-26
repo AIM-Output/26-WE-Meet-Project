@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { X } from "lucide-react";
+import { XIcon } from "@/components/ui/icons";
 
 // 모달 — PC 는 가운데(최대 폭 540), 768px 미만은 바텀 시트(Frontend-Route 6-11).
 // 열리면 제목에 포커스·포커스 트랩·ESC·배경 스크롤 잠금·role=dialog (6-12). 닫힌 뒤 트리거로 포커스를 돌려준다.
@@ -146,7 +146,7 @@ function ModalBody({
             )}
             {!hideClose && (
               <button type="button" className="btn btn-ghost btn-icon btn-sm -mr-2 ml-auto" onClick={onClose} aria-label="닫기">
-                <X aria-hidden />
+                <XIcon aria-hidden />
               </button>
             )}
           </div>

@@ -29,8 +29,8 @@ univ_us_local/
 │   ├── app/terms.py    오늘의 학기 · 이번 학기 과목 수 · 과목이 없는 까닭 — C1 `calendar_core.terms`·`empty` 를 `/api/status` 의 `term` 으로 (전역 G8)
 │   ├── app/config.py   기능 폴더 경로·포트·허용 Origin·과목 색·세션 쿠키
 │   └── tests/          사이드카 세션(실행 코드·쿠키·앱 데이터 폴더) — 개발 venv 로 pytest
-├── frontend/           Next.js 16 + Tailwind 4 + FullCalendar 7 + motion + lucide-react
-│   ├── DESIGN.md       디자인 시스템 v3 Paper & Pine (토큰·글자·치수·공용 부품 — 라이트만)
+├── frontend/           Next.js 16 + Tailwind 4 + FullCalendar 7 + motion + @phosphor-icons/react
+│   ├── DESIGN.md       디자인 시스템 v3 Paper & Pine (토큰·글자·치수·아이콘·공용 부품 — 라이트만)
 │   ├── src/app/        라우트 18개 (Frontend-Route 2-1) — 각 page.tsx 는 Suspense 로 감싼 클라이언트 화면
 │   ├── src/components/ app(헤더·공용 데이터) · ui(공용 부품) · dashboard · events(상세·새 일정 모달) · pages(기능 화면)
 │   └── src/lib/        api · useQueryState(모달=push/탭=replace) · priority·usePriority(F7, 서버 순위를 여러 부품이 나눠 씀) · briefing·useBriefing(C4 스냅샷) · demo/(예시 데이터)
@@ -118,7 +118,7 @@ univ_us_local/
 과제 마감(F6)은 `extendedProps.kind = "deadline"`, id `dl:<e클래스 활동 번호>` 로 온다 — 제출 상태·내가 체크함·변경 이력(`changed`)·첨부 이름이 같이 실린다.
 
 시험(F5)은 `extendedProps.kind = "exam"`, id `ex:<과목>:<해시8>` 로 온다 — **날짜가 확정된 시험만**(임의 일정·확인 필요는 빠진다).
-공부 계획(학습 블록)은 `/api/events` 에 넣지 않는다 — F5 의 공부 캘린더(`/study-calendar`, 데이터 `GET /api/study-calendar`)에만 있다 (2026-10-01).
+공부 계획(학습 블록)은 `/api/events` 에 넣지 않는다 — F5 의 공부 캘린더(`/study-calendar`, 데이터 `GET /api/study-calendar`)에만 있다 (2026-10-01). 그 화면이 앱과 같은 글꼴을 쓰도록 `app/main.py` 가 `/fonts/pretendard.woff2` 를 준다 (2026-12-27).
 
 `sync` = `{running, started_at, finished_at, exit_code, source, runSource, attempt, retry, error, counts, ledger, pid}`. `source` 는 `button`(대시보드에서 누름) 또는
 `external`(작업 스케줄러 예약 실행·명령줄 — `F6_Eclass_agent/state/sync.lock` 의 pid 가 살아 있으면 실행 중으로 본다). `runSource` 는 이력의 원래 값(schedule·catchup·retry·button·manual).

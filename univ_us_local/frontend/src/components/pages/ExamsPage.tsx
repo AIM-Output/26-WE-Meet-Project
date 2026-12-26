@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { BookOpen, CalendarDays, Gauge, Plus, RefreshCw, Target, X } from "lucide-react";
+import { ArrowsClockwiseIcon, CalendarDotsIcon, CaretLeftIcon, GaugeIcon, PencilSimpleIcon, PlusIcon, XIcon } from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader, Section } from "@/components/ui/Layout";
 import { Banner, EmptyState, ErrorPanel, SkeletonCards } from "@/components/ui/Feedback";
 import { CarryNote, PastTermBanner, TermEmpty, TermSelect } from "@/components/term/TermParts";
@@ -109,7 +110,7 @@ export default function ExamsPage() {
   return (
     <Page wide>
       <PageHeader
-        icon={<Target />}
+        icon={<CategoryIcon of="feature.exams" />}
         title="시험·발표"
         subtitle={data ? (semester ? `지난 시험·발표 ${data.counts.past}건` : ((!data.counts.upcoming && termLine) || `다가오는 시험·발표 ${data.counts.upcoming}건`)) : undefined}
         meta={<TermSelect options={data?.semesters} value={semester} onChange={pickTerm} />}
@@ -117,19 +118,19 @@ export default function ExamsPage() {
           <>
             {/* 공부만 보는 캘린더 — F5_Test_agent/web 에 있는 페이지를 이 서버가 /study-calendar 로 준다 */}
             <a className="btn btn-sm" href="/study-calendar">
-              <CalendarDays aria-hidden />
+              <CalendarDotsIcon aria-hidden />
               공부 캘린더
             </a>
             <button type="button" className="btn btn-sm" onClick={() => navigateQuery({ setup: "difficulty" }, "push")}>
-              <Gauge aria-hidden />
+              <GaugeIcon aria-hidden />
               난이도 시간 설정
             </button>
             <button type="button" className="btn btn-sm" onClick={() => void ex.sync()} disabled={busy}>
-              <RefreshCw aria-hidden />
+              <ArrowsClockwiseIcon aria-hidden />
               공지에서 찾기
             </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => navigateQuery({ new: "exam" }, "push")}>
-              <Plus aria-hidden />
+              <PlusIcon aria-hidden />
               시험·발표 추가
             </button>
           </>
@@ -178,7 +179,8 @@ export default function ExamsPage() {
         )}
         {review === "1" && (
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReview("0")}>
-            ← 전체 시험으로
+            <CaretLeftIcon aria-hidden />
+            전체 시험으로
           </button>
         )}
         {!semester && data && data.today.blocks.length > 0 && <TodayStrip today={data.today} />}
@@ -192,13 +194,13 @@ export default function ExamsPage() {
             {loading ? (
               <SkeletonCards count={3} />
             ) : list.length === 0 && review === "1" ? (
-              <EmptyState icon={<Target />} title="확인이 필요한 시험이 없습니다">
+              <EmptyState icon={<CategoryIcon of="feature.exams" />} title="확인이 필요한 시험이 없습니다">
                 공지에서 찾은 시험을 모두 확인했습니다
               </EmptyState>
             ) : all.length === 0 ? (
-              <TermEmpty icon={<Target />} noun="시험·발표" options={data?.semesters} semester={semester} onTerm={pickTerm} />
+              <TermEmpty icon={<CategoryIcon of="feature.exams" />} noun="시험·발표" options={data?.semesters} semester={semester} onTerm={pickTerm} />
             ) : list.length === 0 ? (
-              !semester && <EmptyState compact icon={<Target />} title="다가오는 시험·발표가 없습니다" />
+              !semester && <EmptyState compact icon={<CategoryIcon of="feature.exams" />} title="다가오는 시험·발표가 없습니다" />
             ) : (
               list.map((e) => (
                 <ExamCard
@@ -328,7 +330,8 @@ export default function ExamsPage() {
             {pendingDelete.isAuto && (
               <p className="text-muted">
                 임의로 잡아 둔 일정입니다 — 지우면 이 과목은 {pendingDelete.typeLabel}을(를) 안 보는 것으로 둡니다(과목별 시험에서 다시 켤 수 있습니다).
-                날짜만 틀렸다면 지우지 말고 ✏로 고치세요.
+                날짜만 틀렸다면 지우지 말고 카드의 수정 버튼(
+                <PencilSimpleIcon aria-hidden className="inline h-3.5 w-3.5 align-[-2px]" />)으로 고치세요.
               </p>
             )}
           </div>
@@ -343,7 +346,7 @@ function TodayStrip({ today }: { today: ExamsOverview["today"] }) {
   return (
     <div className="card flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
       <span className="flex items-center gap-1.5 text-[13px] font-bold text-study">
-        <BookOpen className="size-4" aria-hidden />
+        <CategoryIcon of="day.study" className="size-5" />
         오늘 공부
       </span>
       {today.blocks.map((b) => (
@@ -431,7 +434,7 @@ function PlanPanel({
       title={`${exam.course} ${exam.typeLabel}`}
       action={
         <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label="패널 닫기" onClick={() => closeQuery(["exam", "step"])}>
-          <X aria-hidden />
+          <XIcon aria-hidden />
         </button>
       }
     >

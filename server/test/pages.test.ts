@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
 // public/ 의 웹 페이지 — Cloudflare 가 코드보다 먼저 내주는 파일이라 env.ASSETS 로 직접 읽어 확인한다.
-// 여기서 지키는 것: 깨진 링크가 없다 · 스케치북의 쪽 구조가 맞다 · CSP(_headers)가 막을 인라인 코드가 없다.
+// 여기서 지키는 것: 깨진 링크가 없다 · 스케치북의 쪽 구조가 맞다(쪽마다 아이콘) · CSP(_headers)가 막을 인라인 코드가 없다.
 
 const ORIGIN = 'https://server.test';
 
@@ -90,5 +90,18 @@ describe('스케치북', () => {
     const pages = [...html.matchAll(/<article class="page [^>]*>/g)].map((m) => m[0]);
     expect(pages.length).toBeGreaterThan(8);
     for (const tag of pages) expect(tag).toMatch(/data-title="[^"]+"/);
+  });
+
+  it('기능 쪽마다 제목 옆에 아이콘이 있다 — 책 아래 색인표가 이 그림을 베껴 쓴다', async () => {
+    const html = await read('/');
+    const css = await read('/styles.css');
+    const plates = html.split('<article class="page plate').slice(1);
+    expect(plates.length).toBeGreaterThan(8);
+    for (const plate of plates) {
+      const id = plate.match(/\sid="([^"]+)"/)?.[1];
+      const crayon = plate.match(/<div class="plate__head">\s*<svg class="mark mark--([a-z]+)"/)?.[1];
+      expect(crayon, `#${id} 의 제목 옆 아이콘`).toBeTruthy();
+      expect(css, `#${id} 의 색 ${crayon}`).toContain(`.mark--${crayon} {`);
+    }
   });
 });

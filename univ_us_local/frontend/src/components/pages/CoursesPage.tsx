@@ -3,19 +3,18 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDownAZ,
-  BookOpen,
-  Clock,
-  Download,
-  ExternalLink,
-  FileText,
-  LayoutDashboard,
-  Lock,
-  RefreshCw,
-  Search,
-  Trash2,
-  Upload,
-} from "lucide-react";
+  ArrowsClockwiseIcon,
+  ArrowSquareOutIcon,
+  ClockIcon,
+  DownloadSimpleIcon,
+  LockSimpleIcon,
+  MagnifyingGlassIcon,
+  SortAscendingIcon,
+  SquaresFourIcon,
+  TrashIcon,
+  UploadSimpleIcon,
+} from "@/components/ui/icons";
+import { CategoryIcon, fileMark } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader } from "@/components/ui/Layout";
 import { Tabs } from "@/components/ui/Tabs";
 import { Banner, EmptyState, ErrorPanel, SkeletonList } from "@/components/ui/Feedback";
@@ -74,7 +73,7 @@ function CourseList() {
   return (
     <>
       <PageHeader
-        icon={<BookOpen />}
+        icon={<CategoryIcon of="feature.courses" />}
         title="강의자료"
         subtitle={
           data?.totals.files
@@ -85,11 +84,11 @@ function CourseList() {
           <>
             <TermSelect options={data?.semesters} value={semester} onChange={setSemester} />
             <button type="button" className="btn btn-sm" onClick={() => rescan()} disabled={busy}>
-              <RefreshCw aria-hidden />
+              <ArrowsClockwiseIcon aria-hidden />
               다시 훑기
             </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => void startSync()} disabled={syncing}>
-              <Download aria-hidden />
+              <DownloadSimpleIcon aria-hidden />
               {syncing ? "가져오는 중…" : "e클래스에서 가져오기"}
             </button>
           </>
@@ -112,7 +111,7 @@ function CourseList() {
             </Banner>
           )}
           {withFiles.length === 0 && (
-            <TermEmpty icon={<BookOpen />} noun="강의자료" options={data?.semesters} semester={semester} onTerm={setSemester} />
+            <TermEmpty icon={<CategoryIcon of="feature.courses" />} noun="강의자료" options={data?.semesters} semester={semester} onTerm={setSemester} />
           )}
           {/* 자료가 아직 없는 과목도 카드는 둔다 — 과목 화면에서 파일을 직접 추가할 수 있다 */}
           {courses.length > 0 && (
@@ -130,7 +129,7 @@ function CourseList() {
                       <span className="ml-auto text-[12px] text-faint">{c.code}</span>
                     </span>
                     <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
-                      <FileText className="size-4" aria-hidden />
+                      <CategoryIcon of="eclass.material" className="size-5" />
                       자료 <b className="num text-text">{c.files}</b>
                       {c.pages > 0 && <span className="num text-faint">· {c.pages}쪽</span>}
                       {c.attention > 0 && (
@@ -175,12 +174,12 @@ function CourseDetail({ id }: { id: string }) {
         // `←` 는 과목 목록으로 — 목록에서 push 로 들어왔으면 뒤로가기, 주소로 바로 들어왔으면 course 를 지운다.
         // 예전 탭 주소(?tab=summary 등)가 남아 있어도 같이 지운다.
         back={{ label: "과목 목록", onClick: () => closeQuery(["course", "tab"]) }}
-        icon={<BookOpen />}
+        icon={<CategoryIcon of="feature.courses" />}
         title={title}
         subtitle={mine ? `${mine.files}개 자료 · ${mine.pages}쪽${mine.code ? ` · ${mine.code}` : ""}` : course?.code}
         actions={
           <Link href="/" className="btn btn-sm">
-            <LayoutDashboard aria-hidden />
+            <SquaresFourIcon aria-hidden />
             대시보드
           </Link>
         }
@@ -192,9 +191,9 @@ function CourseDetail({ id }: { id: string }) {
 
 /* ---------------------------------------------------------------- 자료 목록 (F4-S02 · R50·R51) */
 
-const SORT_ITEMS: { key: MaterialSort; label: string; hint: string; icon: typeof Clock }[] = [
-  { key: "time", label: "시간순", hint: "e클래스에 올라온 순서 — 먼저 올라온 자료가 위", icon: Clock },
-  { key: "name", label: "이름순", hint: "파일 이름순 — 숫자는 크기대로(2강 → 10강)", icon: ArrowDownAZ },
+const SORT_ITEMS: { key: MaterialSort; label: string; hint: string; icon: typeof ClockIcon }[] = [
+  { key: "time", label: "시간순", hint: "e클래스에 올라온 순서 — 먼저 올라온 자료가 위", icon: ClockIcon },
+  { key: "name", label: "이름순", hint: "파일 이름순 — 숫자는 크기대로(2강 → 10강)", icon: SortAscendingIcon },
 ];
 
 function MaterialList({ courseId, m }: { courseId: string; m: ReturnType<typeof useMaterials> }) {
@@ -270,15 +269,15 @@ function MaterialList({ courseId, m }: { courseId: string; m: ReturnType<typeof 
         />
         <label className="relative ml-auto">
           <span className="sr-only">자료 검색</span>
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
+          <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
           <input className="field field-sm w-44 pl-8" placeholder="파일 이름" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         <button type="button" className="btn btn-sm" onClick={() => void m.rescan()} disabled={m.busy} title="수집 폴더를 다시 훑습니다">
-          <RefreshCw aria-hidden />
+          <ArrowsClockwiseIcon aria-hidden />
           다시 훑기
         </button>
         <label className="btn btn-primary btn-sm cursor-pointer">
-          <Upload aria-hidden />
+          <UploadSimpleIcon aria-hidden />
           파일 추가
           <input
             type="file"
@@ -295,7 +294,7 @@ function MaterialList({ courseId, m }: { courseId: string; m: ReturnType<typeof 
 
       {files.length === 0 ? (
         <EmptyState
-          icon={<FileText />}
+          icon={<CategoryIcon of="feature.courses" />}
           title="이 과목의 강의자료가 없습니다"
           action={
             <button type="button" className="btn btn-primary btn-sm" onClick={() => void startSync()} disabled={syncing}>
@@ -306,7 +305,7 @@ function MaterialList({ courseId, m }: { courseId: string; m: ReturnType<typeof 
           e클래스 동기화로 자료를 받아오거나, 파일을 이 영역에 끌어다 놓아 직접 추가하세요
         </EmptyState>
       ) : shown.length === 0 ? (
-        <EmptyState compact icon={<Search />} title="조건에 맞는 자료가 없습니다" />
+        <EmptyState compact icon={<CategoryIcon of="feature.courses" />} title="조건에 맞는 자료가 없습니다" />
       ) : (
         <ul className="overflow-hidden rounded-xl border border-border bg-surface">
           {shown.map((f) => (
@@ -336,7 +335,7 @@ function MaterialRow({ m, onDelete, busy }: { m: MaterialItem; onDelete: () => v
   const origin = m.post || m.activity;
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3 last:border-b-0">
-      <FileText className="size-5 flex-none text-faint" aria-hidden />
+      <CategoryIcon of={fileMark(m.ext)} className="size-7" aria-label={m.ext} />
       <button
         type="button"
         className="min-w-0 flex-1 text-left"
@@ -365,7 +364,7 @@ function MaterialRow({ m, onDelete, busy }: { m: MaterialItem; onDelete: () => v
           aria-label={`${m.title} 내려받기`}
           title="내려받기"
         >
-          <Download aria-hidden />
+          <DownloadSimpleIcon aria-hidden />
         </a>
         {m.eclassUrl && (
           <a
@@ -376,7 +375,7 @@ function MaterialRow({ m, onDelete, busy }: { m: MaterialItem; onDelete: () => v
             aria-label={`${m.title} e클래스에서 보기`}
             title="e클래스에서 보기"
           >
-            <ExternalLink aria-hidden />
+            <ArrowSquareOutIcon aria-hidden />
           </a>
         )}
         {m.canDelete ? (
@@ -389,11 +388,11 @@ function MaterialRow({ m, onDelete, busy }: { m: MaterialItem; onDelete: () => v
             onClick={() => (confirm ? onDelete() : setConfirm(true))}
             onBlur={() => setConfirm(false)}
           >
-            <Trash2 aria-hidden />
+            <TrashIcon aria-hidden />
           </button>
         ) : (
           <span className="grid size-8 place-items-center" title="e클래스 수집분은 원본이 그쪽이라 지울 수 없습니다">
-            <Lock className="size-3.5 text-faint" aria-label="삭제 잠김" />
+            <LockSimpleIcon className="size-3.5 text-faint" aria-label="삭제 잠김" />
           </span>
         )}
       </span>
@@ -440,12 +439,12 @@ function SourceViewer() {
             </span>
             {m.eclassUrl && (
               <a className="btn" href={m.eclassUrl} target="_blank" rel="noopener noreferrer">
-                <ExternalLink aria-hidden />
+                <ArrowSquareOutIcon aria-hidden />
                 e클래스에서 보기
               </a>
             )}
             <a className="btn btn-primary" href={m.downloadUrl} download={m.title}>
-              <Download aria-hidden />
+              <DownloadSimpleIcon aria-hidden />
               내려받기
             </a>
           </>
@@ -455,7 +454,7 @@ function SourceViewer() {
       {error ? (
         <div className="grid place-items-center rounded-lg border border-border bg-surface-2 p-8 text-center text-[14px] text-muted">
           <div>
-            <FileText className="mx-auto mb-2 size-8 text-faint" aria-hidden />
+            <CategoryIcon of="file.etc" className="mx-auto mb-2 size-10" />
             원문을 열지 못했습니다 — {error}
           </div>
         </div>
@@ -466,7 +465,7 @@ function SourceViewer() {
       ) : (
         <div className="grid place-items-center rounded-lg border border-border bg-surface-2 p-10 text-center text-[14px] text-muted">
           <div>
-            <FileText className="mx-auto mb-2 size-8 text-faint" aria-hidden />
+            <CategoryIcon of={fileMark(m.ext)} className="mx-auto mb-2 size-10" />
             <b className="text-text">{m.ext}</b> 는 앱 안에서 바로 열 수 없습니다 — 내려받아서 보세요.
             <p className="mt-1 text-[13px]">
               {pagesText(m)} · {sizeText(m)}

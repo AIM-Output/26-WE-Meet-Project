@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronDown, ChevronLeft } from "lucide-react";
+import { CaretDownIcon, CaretLeftIcon } from "@/components/ui/icons";
 
 // 페이지 뼈대. 모든 기능 페이지 제목 왼쪽 위에 `← 대시보드` (Frontend-Route 3-1) — GNB 가 없으므로 이게 되돌아가는 길이다.
 // 기능 안의 한 단계 아래 화면(강의자료 › 과목)은 `←` 가 그 기능의 목록으로 간다 — back 에 { label, onClick } 을 준다.
@@ -48,19 +48,20 @@ export function PageHeader({
       {to &&
         (to.onClick ? (
           <button type="button" onClick={to.onClick} className={BACK_CLASS}>
-            <ChevronLeft className="size-4" aria-hidden />
+            <CaretLeftIcon className="size-4" aria-hidden />
             {to.label}
           </button>
         ) : (
           <Link href={to.href ?? "/"} className={BACK_CLASS}>
-            <ChevronLeft className="size-4" aria-hidden />
+            <CaretLeftIcon className="size-4" aria-hidden />
             {to.label}
           </Link>
         ))}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="flex min-w-0 items-center gap-3">
+          {/* 그림은 상자에 담지 않는다 — 대시보드 기능 판의 그림이 그대로 커져 '어디로 들어왔는지'가 이어진다 */}
           {icon && (
-            <span className="grid size-10 flex-none place-items-center rounded-xl bg-primary-soft text-primary [&>svg]:size-5" aria-hidden>
+            <span className="flex-none text-primary [&>svg]:size-10 md:[&>svg]:size-11" aria-hidden>
               {icon}
             </span>
           )}
@@ -99,7 +100,7 @@ export function Section({
     <section className={`card min-w-0 ${padded ? "p-4 md:p-5" : ""} ${className}`}>
       {(title || action) && (
         <div className={`mb-3 flex flex-wrap items-center gap-2 ${padded ? "" : "px-4 pt-4 md:px-5"}`}>
-          {icon && <span className="text-primary [&>svg]:size-[18px]" aria-hidden>{icon}</span>}
+          {icon && <span className="text-primary [&>svg]:size-5" aria-hidden>{icon}</span>}
           {title && <h2 className="text-[15px] font-bold tracking-tight">{title}</h2>}
           {action && <div className="ml-auto flex items-center gap-2">{action}</div>}
         </div>
@@ -135,7 +136,7 @@ export function Group({
       {count !== undefined && <span className="num text-[14px] font-bold text-faint">{count}</span>}
       {extra && <span className="text-[13px] font-medium text-muted">{extra}</span>}
       {collapsible && (
-        <ChevronDown className={`ml-auto size-4 text-faint transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        <CaretDownIcon className={`ml-auto size-4 text-faint transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       )}
     </>
   );

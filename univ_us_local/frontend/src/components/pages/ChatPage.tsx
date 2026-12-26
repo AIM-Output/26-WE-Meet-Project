@@ -3,7 +3,16 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, CalendarCheck, Cloud, Download, MessageCircle, Send, Trash2, TriangleAlert } from "lucide-react";
+import {
+  ArrowRightIcon,
+  CalendarCheckIcon,
+  CloudIcon,
+  DownloadSimpleIcon,
+  PaperPlaneTiltIcon,
+  TrashIcon,
+  WarningIcon,
+} from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader } from "@/components/ui/Layout";
 import { Banner } from "@/components/ui/Feedback";
 import { Chip } from "@/components/ui/Chip";
@@ -332,11 +341,11 @@ export default function ChatPage() {
   return (
     <Page>
       <PageHeader
-        icon={<MessageCircle />}
+        icon={<CategoryIcon of="feature.chat" />}
         title="대화"
         actions={
           <button type="button" className="btn btn-ghost btn-sm" onClick={clear}>
-            <Trash2 aria-hidden />
+            <TrashIcon aria-hidden />
             대화 지우기
           </button>
         }
@@ -446,7 +455,7 @@ export default function ChatPage() {
               }}
             />
             <button type="submit" className="btn btn-primary btn-icon" aria-label="보내기" disabled={locked || !text.trim()}>
-              <Send aria-hidden />
+              <PaperPlaneTiltIcon aria-hidden />
             </button>
           </form>
         </div>
@@ -503,7 +512,7 @@ function ModelSetup({ m, onDownload, onStop }: { m: ChatLocalModel; onDownload: 
       tone="primary"
       action={
         <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => run(onDownload)}>
-          <Download aria-hidden />
+          <DownloadSimpleIcon aria-hidden />
           모델 내려받기{m.model?.bytes ? ` (${fmtGB(m.model.bytes)})` : ""}
         </button>
       }
@@ -520,7 +529,7 @@ function PiiHold({ text, warn, onBack, onSend }: { text: string; warn: string; o
   return (
     <div role="group" aria-label="보내기 전 확인" className="ml-auto w-full max-w-[460px] rounded-2xl border border-warn-line bg-warn-soft p-4 text-[14px]">
       <p className="mb-1 flex items-center gap-2 font-bold text-warn-text">
-        <TriangleAlert className="size-4 flex-none" aria-hidden />
+        <WarningIcon className="size-4 flex-none" aria-hidden />
         보내기 전에 확인해 주세요
       </p>
       <p className="text-warn-text">{warn}</p>
@@ -575,7 +584,7 @@ function Message({ m }: { m: Exclude<ChatMsg, ChatPreview> }) {
         {/* 밖으로 나간 질문은 표시해 둔다 — 한 대화에 두 엔진이 섞여도 어느 글이 나갔는지 알 수 있게 */}
         {m.engine === "external" && (
           <p className="mt-1 flex items-center justify-end gap-1 text-[12px] text-faint">
-            <Cloud className="size-3" aria-hidden />
+            <CloudIcon className="size-3" aria-hidden />
             외부 AI 로 보냄
           </p>
         )}
@@ -585,12 +594,12 @@ function Message({ m }: { m: Exclude<ChatMsg, ChatPreview> }) {
     return m.failed ? (
       // 답을 받지 못했다 — 실행 기록(등록했습니다 …)과 헷갈리지 않게 다른 아이콘 · 색으로
       <p className="flex items-center justify-center gap-1.5 text-[12px] text-warn-text">
-        <TriangleAlert className="size-3.5 flex-none" aria-hidden />
+        <WarningIcon className="size-3.5 flex-none" aria-hidden />
         {m.text}
       </p>
     ) : (
       <p className="flex items-center justify-center gap-1.5 text-[12px] text-faint">
-        <CalendarCheck className="size-3.5" aria-hidden />
+        <CalendarCheckIcon className="size-3.5" aria-hidden />
         {m.text}
       </p>
     );
@@ -626,7 +635,7 @@ function Message({ m }: { m: Exclude<ChatMsg, ChatPreview> }) {
       {m.link && (
         <Link href={m.link.href} className="mt-2 inline-flex items-center gap-1 font-semibold text-primary hover:underline">
           {m.link.label}
-          <ArrowRight className="size-3.5" aria-hidden />
+          <ArrowRightIcon className="size-3.5" aria-hidden />
         </Link>
       )}
       {/* 외부 AI 의 답이 읽은 화면들 — 숫자를 원래 화면에서 확인할 수 있게 */}
@@ -635,14 +644,14 @@ function Message({ m }: { m: Exclude<ChatMsg, ChatPreview> }) {
           {m.links.map((l) => (
             <Link key={l.href} href={l.href} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
               {l.label}
-              <ArrowRight className="size-3.5" aria-hidden />
+              <ArrowRightIcon className="size-3.5" aria-hidden />
             </Link>
           ))}
         </p>
       )}
       {ext && (
         <p className="mt-2 flex items-center gap-1 text-[12px] text-faint">
-          <Cloud className="size-3 flex-none" aria-hidden />
+          <CloudIcon className="size-3 flex-none" aria-hidden />
           <span className="min-w-0 break-all">외부 AI{m.model ? ` · ${m.model}` : ""}</span>
         </p>
       )}
@@ -823,12 +832,12 @@ function PreviewCard({
         </dl>
       )}
       {m.conflict && !done && (
-        <Banner tone="warn" className="mt-3" icon={<TriangleAlert aria-hidden />}>
+        <Banner tone="warn" className="mt-3" icon={<WarningIcon aria-hidden />}>
           {m.conflict}
         </Banner>
       )}
       {m.warning && !done && (
-        <Banner tone="warn" className="mt-3" icon={<TriangleAlert aria-hidden />}>
+        <Banner tone="warn" className="mt-3" icon={<WarningIcon aria-hidden />}>
           {m.warning}
         </Banner>
       )}

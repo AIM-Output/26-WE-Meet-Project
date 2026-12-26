@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ExternalLink, Plus, Trash2 } from "lucide-react";
+import { ArrowSquareOutIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
 import { Chip } from "@/components/ui/Chip";
 import { AttendanceChips } from "./AttendanceChips";
 import type { AttendanceApi } from "@/lib/useAttendance";
@@ -78,7 +78,7 @@ function SessionRow({ s, course, att }: { s: AttSession; course: AttCourse; att:
         />
         {s.origin === "user" && (
           <button type="button" className="btn btn-ghost btn-icon btn-sm btn-danger" onClick={() => void att.deleteMakeup(s.id)} aria-label="이 보강 지우기">
-            <Trash2 aria-hidden />
+            <TrashIcon aria-hidden />
           </button>
         )}
       </span>
@@ -88,7 +88,7 @@ function SessionRow({ s, course, att }: { s: AttSession; course: AttCourse; att:
           {auto.url ? (
             <a href={auto.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 font-semibold text-primary hover:underline">
               {autoCancelText(auto)}
-              <ExternalLink className="size-3" aria-hidden />
+              <ArrowSquareOutIcon className="size-3" aria-hidden />
             </a>
           ) : (
             autoCancelText(auto)
@@ -127,7 +127,7 @@ function MakeupForm({ course, att, periods }: { course: AttCourse; att: Attendan
   if (!open)
     return (
       <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(true)}>
-        <Plus aria-hidden />
+        <PlusIcon aria-hidden />
         보강 추가
       </button>
     );

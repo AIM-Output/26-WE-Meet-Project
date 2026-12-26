@@ -15,9 +15,9 @@ import traceback
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import academic, activity, attendance, briefing, calendar_events, chat, exams, graduation, materials, placement, priority, scholarship
@@ -265,6 +265,17 @@ def desktop_launch(code: str = "", next_path: str = Query("/", alias="next")):
 
 
 # ---------------------------------------------------------------- 정적 프론트
+
+@app.get("/fonts/pretendard.woff2", include_in_schema=False)
+def app_font() -> FileResponse:
+    """앱 글꼴. 빌드 결과에서는 파일 이름에 해시가 붙으므로, 빌드에 들어가지 않는 화면(F5 공부 캘린더)이 쓸 고정 주소를 둔다.
+    개발 모드에서 아직 빌드한 적이 없으면 node_modules 의 원본을 준다. 둘 다 없으면 그 화면은 시스템 글꼴로 보인다."""
+    for folder in (C.FRONTEND_OUT / "_next" / "static" / "media",
+                   C.FRONTEND_OUT.parent / "node_modules" / "pretendard" / "dist" / "web" / "variable" / "woff2"):
+        for font in folder.glob("PretendardVariable*.woff2"):
+            return FileResponse(font, media_type="font/woff2", headers={"Cache-Control": "public, max-age=604800"})
+    raise HTTPException(404, "앱 글꼴이 없습니다")
+
 
 if C.FRONTEND_OUT.exists():
     app.mount("/", StaticFiles(directory=str(C.FRONTEND_OUT), html=True), name="frontend")

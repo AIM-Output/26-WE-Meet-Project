@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo } from "react";
-import { ExternalLink, Plus, UserCheck } from "lucide-react";
+import { ArrowSquareOutIcon, PlusIcon } from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { useAppData } from "@/components/app/AppData";
 import { Page, PageHeader } from "@/components/ui/Layout";
 import { Tabs } from "@/components/ui/Tabs";
@@ -56,14 +57,14 @@ export default function AttendancePage() {
   if (att.loading || (stale && !att.error))
     return (
       <Page>
-        <PageHeader icon={<UserCheck />} title="출결" />
+        <PageHeader icon={<CategoryIcon of="feature.attendance" />} title="출결" />
         <SkeletonCards count={4} />
       </Page>
     );
   if (!d || stale)
     return (
       <Page>
-        <PageHeader icon={<UserCheck />} title="출결" />
+        <PageHeader icon={<CategoryIcon of="feature.attendance" />} title="출결" />
         <ErrorPanel message={`불러오지 못했습니다 — ${att.error ?? ""}`} onRetry={() => void att.reload()} />
       </Page>
     );
@@ -78,7 +79,7 @@ export default function AttendancePage() {
   return (
     <Page>
       <PageHeader
-        icon={<UserCheck />}
+        icon={<CategoryIcon of="feature.attendance" />}
         title="출결"
         subtitle={
           sem.start && sem.end
@@ -95,7 +96,7 @@ export default function AttendancePage() {
             {/* 공결 신청 바로가기 (F3-R28) — 여기 적는 '공결'은 내 기록일 뿐이고, 인정은 학교에 신청해야 받는다. 앱은 링크만 연다 */}
             <a href={d.excusedApply.url} target="_blank" rel="noopener noreferrer" className="btn btn-sm" title={excusedApplyHint(d.excusedApply)}>
               공결 신청
-              <ExternalLink aria-hidden />
+              <ArrowSquareOutIcon aria-hidden />
             </a>
           </>
         }
@@ -147,14 +148,14 @@ export default function AttendancePage() {
 
       {tab !== "timetable" && d.courses.length === 0 && (
         <TermEmpty
-          icon={<UserCheck />}
+          icon={<CategoryIcon of="feature.attendance" />}
           noun="출결 기록"
           options={d.semesters}
           semester={semester}
           onTerm={pickTerm}
           extra={
             <button type="button" className="btn btn-sm" onClick={() => setTab("timetable")}>
-              <Plus aria-hidden />
+              <PlusIcon aria-hidden />
               과목 직접 넣기
             </button>
           }

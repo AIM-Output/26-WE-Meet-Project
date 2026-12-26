@@ -3,24 +3,9 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import {
-  Bell,
-  CalendarClock,
-  ChevronRight,
-  Gift,
-  HandCoins,
-  Landmark,
-  Megaphone,
-  Plus,
-  RefreshCw,
-  Settings,
-  Sun,
-  Target,
-  TriangleAlert,
-  UserCheck,
-  WifiOff,
-} from "lucide-react";
+import { motion } from "motion/react";
+import { ArrowsClockwiseIcon, BellIcon, CaretRightIcon, GearSixIcon, PlusIcon, WarningIcon, WifiSlashIcon } from "@/components/ui/icons";
+import { CategoryIcon, type MarkPath } from "@/components/ui/CategoryIcon";
 import { Popover } from "@/components/ui/Layout";
 import { useAppData } from "./AppData";
 import { BrandMark } from "./BrandMark";
@@ -72,7 +57,7 @@ export default function Header() {
               >
                 {syncing ? (
                   <>
-                    <RefreshCw className="size-3.5 animate-spin text-primary" aria-hidden />
+                    <ArrowsClockwiseIcon className="size-3.5 animate-spin text-primary" aria-hidden />
                     {status.sync.source === "external" ? "예약 동기화 진행 중…" : "동기화 중…"}
                   </>
                 ) : (
@@ -88,7 +73,7 @@ export default function Header() {
             )}
             <NotificationButton />
             <button type="button" className="btn btn-primary btn-sm hidden md:inline-flex" onClick={() => openNew("event")}>
-              <Plus aria-hidden />
+              <PlusIcon aria-hidden />
               일정 추가
             </button>
             <SettingsMenu />
@@ -100,7 +85,7 @@ export default function Header() {
             className="mx-auto mt-2 flex max-w-[1560px] items-center justify-center gap-2 rounded-xl border px-4 py-2 text-center text-[13px] font-semibold text-danger-text"
             style={{ background: "var(--danger-soft)", borderColor: "color-mix(in oklab, var(--danger) 35%, transparent)" }}
           >
-            <WifiOff className="size-4 flex-none" aria-hidden />
+            <WifiSlashIcon className="size-4 flex-none" aria-hidden />
             로컬 서버에 연결할 수 없습니다 — 트레이에서 유니버스를 종료한 뒤 다시 실행하세요.
           </div>
         )}
@@ -116,24 +101,30 @@ export default function Header() {
         style={{ boxShadow: "var(--shadow-pop)" }}
         aria-label="일정 추가"
       >
-        <Plus className="size-6" aria-hidden />
+        <PlusIcon className="size-6" aria-hidden />
       </motion.button>
     </>
   );
 }
 
-const KIND_ICON: Record<AppNotification["kind"], React.ReactNode> = {
-  academic: <Landmark aria-hidden />,
-  deadline: <CalendarClock aria-hidden />,
-  change: <RefreshCw aria-hidden />,
-  briefing: <Sun aria-hidden />,
-  opportunity: <Gift aria-hidden />,
-  scholarship: <HandCoins aria-hidden />,
-  attendance: <UserCheck aria-hidden />,
-  exam: <Target aria-hidden />,
-  eclass: <Megaphone aria-hidden />,
-  system: <TriangleAlert aria-hidden />,
+/** 알림 종류 → 그림과 이름. 그림은 그 알림이 데려가는 화면의 것과 같다 */
+type Kind = { mark: MarkPath; label: string };
+const KIND: Record<AppNotification["kind"], Kind> = {
+  academic: { mark: "feature.academic", label: "학사일정" },
+  deadline: { mark: "day.deadline", label: "마감" },
+  change: { mark: "alert.change", label: "바뀐 일정" },
+  briefing: { mark: "feature.briefing", label: "브리핑" },
+  opportunity: { mark: "feature.opportunities", label: "대외활동" },
+  scholarship: { mark: "feature.scholarships", label: "장학" },
+  attendance: { mark: "feature.attendance", label: "출결" },
+  exam: { mark: "feature.exams", label: "시험" },
+  eclass: { mark: "feature.assignments", label: "E클래스" },
+  system: { mark: "alert.system", label: "시스템" },
 };
+const ANY_KIND: Kind = { mark: "alert.other", label: "알림" };
+const kindOf = (n: AppNotification): Kind => KIND[n.kind] ?? ANY_KIND;
+/** 묶음의 그림 — 종류가 한 가지면 그것, 섞였으면 그냥 알림 */
+const kindOfGroup = (items: AppNotification[]): Kind => (items.every((n) => n.kind === items[0].kind) ? kindOf(items[0]) : ANY_KIND);
 
 /** 같은 시각에 알림이 많으면 한 줄로 묶는다 (F1 9절 '같은 시각에 알림 20건') */
 type Group = { key: string; items: AppNotification[] };
@@ -202,9 +193,7 @@ function NotificationButton() {
           if (n.href) router.push(n.href);
         }}
       >
-        <span className={`mt-0.5 grid size-7 flex-none place-items-center rounded-lg [&>svg]:size-3.5 ${n.read ? "bg-surface-3 text-faint" : "bg-primary-soft text-primary"}`}>
-          {KIND_ICON[n.kind] ?? <Bell aria-hidden />}
-        </span>
+        <CategoryIcon of={kindOf(n).mark} quiet={n.read} className="mt-0.5 size-6" aria-label={kindOf(n).label} />
         <span className="min-w-0 flex-1">
           <span className={`block text-[14px] leading-snug ${n.read ? "text-muted" : "font-semibold text-text"}`}>{n.title}</span>
           {n.body && <span className="block truncate text-[12px] text-muted">{n.body}</span>}
@@ -228,14 +217,14 @@ function NotificationButton() {
               className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-surface-2"
               onClick={() => setOpenGroups((m) => ({ ...m, [g.key]: !m[g.key] }))}
             >
-              <span className="mt-0.5 grid size-7 flex-none place-items-center rounded-lg bg-primary-soft text-primary [&>svg]:size-3.5">
-                <Landmark aria-hidden />
-              </span>
+              <CategoryIcon of={kindOfGroup(g.items).mark} className="mt-0.5 size-6" />
               <span className="min-w-0 flex-1">
-                <span className="block text-[14px] font-semibold leading-snug">학사 일정 {g.items.length}건</span>
+                <span className="block text-[14px] font-semibold leading-snug">
+                  {kindOfGroup(g.items).label} <span className="num">{g.items.length}</span>건
+                </span>
                 <span className="block truncate text-[12px] text-muted">{g.items[0].title} 외</span>
               </span>
-              <ChevronRight className={`mt-1.5 size-4 flex-none text-faint transition-transform ${openGroups[g.key] ? "rotate-90" : ""}`} aria-hidden />
+              <CaretRightIcon className={`mt-1.5 size-4 flex-none text-faint transition-transform ${openGroups[g.key] ? "rotate-90" : ""}`} aria-hidden />
             </button>
             {openGroups[g.key] && (
               <ul className="ml-6 border-l border-border pl-1">
@@ -258,25 +247,18 @@ function NotificationButton() {
         <button
           ref={ref}
           type="button"
-          className="btn btn-ghost btn-icon relative"
+          className={`btn btn-ghost ${unread > 0 ? "gap-1.5 px-2.5" : "btn-icon"}`}
           aria-label={`알림${unread ? ` ${unread}건 안 읽음` : ""}`}
           aria-expanded={open}
           onClick={toggle}
         >
-          <Bell className="size-[18px]" aria-hidden />
-          <AnimatePresence>
-            {unread > 0 && (
-              <motion.span
-                key={unread}
-                initial={{ scale: 0.5, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.5, opacity: 0 }}
-                className="num absolute top-1 right-1 grid min-w-[18px] place-items-center rounded-full bg-accent-text px-1 text-[11px] leading-[18px] font-bold text-on-accent"
-              >
-                {unread}
-              </motion.span>
-            )}
-          </AnimatePresence>
+          <BellIcon className="size-[18px]" aria-hidden />
+          {/* 숫자는 종 옆에 둔다 — 위에 얹으면 세 자리가 종을 다 가린다 */}
+          {unread > 0 && (
+            <span className="num grid h-5 min-w-5 place-items-center rounded-full bg-accent-text px-1.5 text-[11px] leading-none font-bold text-on-accent">
+              {unread > 99 ? "99+" : unread}
+            </span>
+          )}
         </button>
       )}
     >
@@ -284,7 +266,7 @@ function NotificationButton() {
         <div className="py-2">
           <div className="flex items-center justify-between px-4 pt-1 pb-2">
             <span className="text-[15px] font-bold">알림</span>
-            <span className="text-[11px] font-semibold text-faint">학사일정</span>
+            {unread > 0 && <span className="num text-[12px] font-semibold text-muted">안 읽음 {unread}</span>}
           </div>
           {failed && !data ? (
             <p className="px-4 py-8 text-center text-[14px] text-danger-text">알림을 불러오지 못했습니다</p>
@@ -295,7 +277,7 @@ function NotificationButton() {
               {missed.length > 0 && (
                 <>
                   <p className="flex items-center gap-1.5 px-3 pt-1 pb-1 text-[12px] font-bold text-warn-text">
-                    <TriangleAlert className="size-3.5" aria-hidden />
+                    <WarningIcon className="size-3.5" aria-hidden />
                     놓친 알림 {missed.reduce((s, g) => s + g.items.length, 0)} <span className="font-medium text-faint">· PC 가 꺼져 있던 동안</span>
                   </p>
                   <GroupRows groups={missed} close={close} />
@@ -315,7 +297,7 @@ function NotificationButton() {
             </button>
             <Link href="/settings/notifications" className="btn btn-ghost btn-sm" onClick={close}>
               알림 설정
-              <ChevronRight aria-hidden />
+              <CaretRightIcon aria-hidden />
             </Link>
           </div>
         </div>
@@ -331,7 +313,7 @@ function SettingsMenu() {
       width={220}
       trigger={({ open, toggle, ref }) => (
         <button ref={ref} type="button" className="btn btn-ghost btn-icon" aria-label="설정" aria-expanded={open} onClick={toggle}>
-          <Settings className="size-[18px]" aria-hidden />
+          <GearSixIcon className="size-[18px]" aria-hidden />
         </button>
       )}
     >
@@ -342,8 +324,9 @@ function SettingsMenu() {
               key={s.href}
               href={s.href}
               onClick={close}
-              className="flex h-10 items-center rounded-lg px-3 text-[14px] font-medium text-text transition-colors hover:bg-surface-2"
+              className="flex h-10 items-center gap-2.5 rounded-lg px-3 text-[14px] font-medium text-text transition-colors hover:bg-surface-2"
             >
+              <CategoryIcon of={`setting.${s.key}`} className="size-5" />
               {s.label}
             </Link>
           ))}

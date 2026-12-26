@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarX2, Settings2, X } from "lucide-react";
+import { SlidersHorizontalIcon, XIcon } from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Modal } from "@/components/ui/Modal";
 import { Banner, EmptyState, ErrorPanel, Spinner } from "@/components/ui/Feedback";
 import { useToast } from "@/components/ui/Toast";
@@ -143,7 +144,7 @@ function PreviewBody({ range, onClose }: { range?: number; onClose: () => void }
           {data.settings.fillStudy ? " · 남는 공강은 공부" : ""}
         </span>
         <Link href="/settings/availability" className="btn btn-ghost btn-sm ml-auto">
-          <Settings2 aria-hidden />
+          <SlidersHorizontalIcon aria-hidden />
           가용 시간 설정
         </Link>
         {loading && <Spinner />}
@@ -166,7 +167,7 @@ function PreviewBody({ range, onClose }: { range?: number; onClose: () => void }
       )}
 
       {s.tasks === 0 && data.blocks.length === 0 && data.kept.length === 0 ? (
-        <EmptyState icon={<CalendarX2 />} title="지금 배치할 과제·할 일·공부가 없습니다">
+        <EmptyState icon={<CategoryIcon of="day.fill" />} title="지금 배치할 과제·할 일·공부가 없습니다">
           e클래스 과제나 할 일이 생기거나, 30일 안에 시험이 잡히면(시험·발표 화면) 여기서 공강에 넣을 수 있습니다.
         </EmptyState>
       ) : (
@@ -397,7 +398,7 @@ function DropButton({ block, onDrop }: { block: PlannedBlock; onDrop: (key: stri
       title="이 블록 빼기"
       onClick={() => onDrop(block.key)}
     >
-      <X className="size-3" aria-hidden />
+      <XIcon className="size-3" aria-hidden />
     </button>
   );
 }

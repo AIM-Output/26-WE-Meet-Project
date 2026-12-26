@@ -3,21 +3,22 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { BookOpen, CheckCheck, ExternalLink, FileText, Megaphone, MonitorPlay, Paperclip } from "lucide-react";
+import { ArrowSquareOutIcon, ChecksIcon, PaperclipIcon } from "@/components/ui/icons";
+import { CategoryIcon, fileMark, type MarkPath } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader, KV } from "@/components/ui/Layout";
 import { Tabs } from "@/components/ui/Tabs";
 import { EmptyState, ErrorPanel, SkeletonList } from "@/components/ui/Feedback";
 import { Chip, CourseChip, type Tone } from "@/components/ui/Chip";
 import { Modal } from "@/components/ui/Modal";
 import { EclassNav } from "@/components/assignments/EclassNav";
-import { EclassSyncBanner } from "@/components/assignments/EclassSyncBanner";
+import { EclassSyncBanner, SyncedAt } from "@/components/assignments/EclassSyncBanner";
 import { CarryChip, CarryNote, PastTermBanner, TermEmpty, TermSelect } from "@/components/term/TermParts";
 import { useAppData } from "@/components/app/AppData";
 import { useEclassFeed } from "@/lib/useEclassFeed";
 import { useTermLine, useTermParam } from "@/lib/useTerm";
 import { closeQuery, navigateQuery, useQueryParam, useQueryValue } from "@/lib/useQueryState";
 import { FEED_KIND_LABEL, type FeedItem, type FeedKind } from "@/lib/assignments";
-import { daysUntil, fmtDateTime, fmtRelative, fmtTime, parseLocal, WEEKDAY_KO } from "@/lib/dates";
+import { daysUntil, fmtDateTime, fmtTime, parseLocal, WEEKDAY_KO } from "@/lib/dates";
 
 // /eclass/posts — E클래스 공지·자료: 수집기가 받아 둔 공지 게시판 글 · 자료실 글 · 강의자료 파일을 '새로 올라왔다'는 소식으로.
 // 탭 = ?filter= (replace) · 과목 = ?course= (replace) · 학기 = ?semester= (replace, 비우면 지금 학기) · 글 상세 = ?post= (push, 모달). 열면 읽음.
@@ -26,11 +27,7 @@ const FILTERS = ["all", "unread", "notice", "board", "material"] as const;
 type Filter = (typeof FILTERS)[number];
 
 const KIND_TONE: Record<FeedKind, Tone> = { notice: "accent", board: "primary", material: "study" };
-const KIND_ICON: Record<FeedKind, React.ReactNode> = {
-  notice: <Megaphone aria-hidden />,
-  board: <FileText aria-hidden />,
-  material: <MonitorPlay aria-hidden />,
-};
+const KIND_MARK: Record<FeedKind, MarkPath> = { notice: "eclass.notice", board: "eclass.board", material: "eclass.material" };
 
 /** 올라온 시각 — e클래스에 올라온 시각(글은 작성일, 파일은 올린 시각). 모르면 받은 시각 */
 const whenOf = (it: FeedItem) => parseLocal(it.postedAt ?? it.fetchedAt ?? it.firstSeen);
@@ -49,15 +46,21 @@ function fmtSize(b: number | null): string {
 
 function FeedRow({ it, color, onOpen }: { it: FeedItem; color?: string; onOpen: () => void }) {
   const when = whenOf(it);
+  const about = it.kind === "material" ? `${it.board}${it.size ? ` · ${fmtSize(it.size)}` : ""}` : it.excerpt || it.board;
   return (
     <motion.li layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="border-b border-border last:border-b-0">
       <button type="button" onClick={onOpen} className="flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-surface-2 md:px-4">
-        <span className="mt-1.5 flex size-2 flex-none items-center justify-center" aria-hidden>
-          {!it.read && <span className="size-2 rounded-full bg-accent" />}
+        <span className="relative mt-1 flex-none">
+          <CategoryIcon of={KIND_MARK[it.kind]} quiet={it.read} className="size-7" />
+          {!it.read && (
+            <span className="absolute -top-1 -right-1 size-2 rounded-full bg-accent">
+              <span className="sr-only">안 읽음</span>
+            </span>
+          )}
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
-            <Chip tone={KIND_TONE[it.kind]} square icon={KIND_ICON[it.kind]} className="flex-none">
+            <Chip tone={KIND_TONE[it.kind]} square className="flex-none">
               {FEED_KIND_LABEL[it.kind]}
             </Chip>
             <CarryChip p={it} />
@@ -68,13 +71,13 @@ function FeedRow({ it, color, onOpen }: { it: FeedItem; color?: string; onOpen: 
               </Chip>
             )}
           </span>
-          <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-[13px]">
-            <CourseChip name={it.courseShort} color={color} />
-            <span className="text-faint">·</span>
-            <span className="truncate text-muted">{it.kind === "material" ? `${it.board}${it.size ? ` · ${fmtSize(it.size)}` : ""}` : it.excerpt || it.board}</span>
+          <span className="mt-0.5 flex min-w-0 items-center gap-x-2 text-[13px]">
+            <CourseChip name={it.courseShort} color={color} className="max-w-[50%] flex-none" />
+            {about && <span className="text-faint">·</span>}
+            <span className="min-w-0 truncate text-muted">{about}</span>
             {it.attachments.length > 0 && (
-              <span className="inline-flex items-center gap-1 text-faint">
-                <Paperclip className="size-3.5" aria-hidden />
+              <span className="inline-flex flex-none items-center gap-1 text-faint">
+                <PaperclipIcon className="size-3.5" aria-hidden />
                 {it.attachments.length}
               </span>
             )}
@@ -106,7 +109,7 @@ function FeedDetail({ id, items, onRead, load }: { id: string; items: FeedItem[]
     <div className="space-y-4 pt-1">
       <div className="flex flex-wrap items-center gap-2">
         <CourseChip name={it.courseShort} color={courseColor(it.courseShort)} />
-        <Chip tone={KIND_TONE[it.kind]} square icon={KIND_ICON[it.kind]}>
+        <Chip tone={KIND_TONE[it.kind]} square icon={<CategoryIcon of={KIND_MARK[it.kind]} look="line" />}>
           {FEED_KIND_LABEL[it.kind]}
         </Chip>
       </div>
@@ -122,7 +125,7 @@ function FeedDetail({ id, items, onRead, load }: { id: string; items: FeedItem[]
                   <span key="a" className="flex flex-col gap-0.5">
                     {it.attachments.map((f) => (
                       <span key={f} className="inline-flex min-w-0 items-center gap-1.5">
-                        <Paperclip className="size-3.5 flex-none text-faint" aria-hidden />
+                        <CategoryIcon of={fileMark(f)} className="size-[18px]" />
                         <span className="truncate">{f}</span>
                       </span>
                     ))}
@@ -148,7 +151,7 @@ function FeedDetail({ id, items, onRead, load }: { id: string; items: FeedItem[]
         {it.url && (
           <a className="btn btn-primary" href={it.url} target="_blank" rel="noopener noreferrer">
             e클래스에서 열기
-            <ExternalLink aria-hidden />
+            <ArrowSquareOutIcon aria-hidden />
           </a>
         )}
       </div>
@@ -157,7 +160,7 @@ function FeedDetail({ id, items, onRead, load }: { id: string; items: FeedItem[]
 }
 
 export default function EclassFeedPage() {
-  const { status, courseColor } = useAppData();
+  const { courseColor } = useAppData();
   const [semester, setSemester] = useTermParam();
   const termLine = useTermLine(semester);
   const { data, error, loading, reload, setRead, detail } = useEclassFeed(semester);
@@ -206,10 +209,10 @@ export default function EclassFeedPage() {
   return (
     <Page>
       <PageHeader
-        icon={<Megaphone />}
+        icon={<CategoryIcon of="feature.assignments" />}
         title="E클래스"
         subtitle={termLine}
-        meta={<span className="num text-[13px] text-muted">수집: {fmtRelative(status?.eclass?.lastOkAt ?? status?.updated_at)}</span>}
+        meta={<SyncedAt />}
         actions={
           <>
             <TermSelect options={data?.semesters} value={semester} onChange={pickTerm} />
@@ -230,7 +233,7 @@ export default function EclassFeedPage() {
               ))}
             </select>
             <button type="button" className="btn btn-sm" disabled={!unread} onClick={() => void setRead("all")}>
-              <CheckCheck aria-hidden />
+              <ChecksIcon aria-hidden />
               모두 읽음
             </button>
           </>
@@ -254,8 +257,8 @@ export default function EclassFeedPage() {
             { key: "material", label: "강의자료", count: count("material") },
           ]}
         />
-        <Link href="/courses" className="btn btn-sm flex-none" title="강의자료 화면(F4)으로 — 받아 둔 자료 열기·내려받기">
-          <BookOpen aria-hidden />
+        <Link href="/courses" className="btn btn-sm flex-none" title="받아 둔 자료 열기·내려받기">
+          <CategoryIcon of="feature.courses" look="line" />
           강의자료
         </Link>
       </div>
@@ -271,7 +274,7 @@ export default function EclassFeedPage() {
       ) : loading ? (
         <SkeletonList />
       ) : (data?.counts.all ?? 0) === 0 ? (
-        <TermEmpty icon={<Megaphone />} noun="공지·자료" options={data?.semesters} semester={semester} onTerm={pickTerm} />
+        <TermEmpty icon={<CategoryIcon of="eclass.notice" />} noun="공지·자료" options={data?.semesters} semester={semester} onTerm={pickTerm} />
       ) : visible.length === 0 ? (
         <EmptyState compact title={filter === "unread" ? "새로 올라온 글·자료를 다 봤습니다" : "해당하는 글·자료가 없습니다"} />
       ) : (

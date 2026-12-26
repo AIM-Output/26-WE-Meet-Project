@@ -1,7 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarRange, Clock, Download, ExternalLink, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, X } from "lucide-react";
+import {
+  ArrowCounterClockwiseIcon,
+  ArrowSquareOutIcon,
+  DownloadSimpleIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+  WarningIcon,
+  XIcon,
+} from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Banner } from "@/components/ui/Feedback";
 import { Chip } from "@/components/ui/Chip";
 import { Section, Toggle } from "@/components/ui/Layout";
@@ -59,7 +69,7 @@ export function TimetableEditor({ data, att }: { data: AttendanceOverview; att: 
           disabled={imp.running || courses.length === 0}
           onClick={() => void imp.start(data.semester.id)}
         >
-          <Download aria-hidden />
+          <DownloadSimpleIcon aria-hidden />
           {imp.running ? (p?.total ? `찾는 중… ${p.done}/${p.total}` : "찾는 중…") : "시간표 자동으로 가져오기"}
         </button>
       </div>
@@ -141,11 +151,11 @@ function CourseRow({ c, att, periods }: { c: AttCourse; att: AttendanceApi; peri
               </Chip>
               {tt.versions.length > 1 && <span className="text-[12px] text-faint">{fmtMD(parseLocal(tt.versions[tt.versions.length - 1].validFrom))}부터 바뀜</span>}
               <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setEditing((v) => !v)} aria-label={`${c.short} 요일·교시 고치기`}>
-                <Pencil aria-hidden />
+                <PencilSimpleIcon aria-hidden />
               </button>
               {tt.filledBy === "user" && tt.auto && tt.auto.length > 0 && (
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => void att.revertTimetable(c.id)} title={`학교 시간표: ${tt.autoText}`}>
-                  <RotateCcw aria-hidden />
+                  <ArrowCounterClockwiseIcon aria-hidden />
                   자동값으로
                 </button>
               )}
@@ -154,14 +164,14 @@ function CourseRow({ c, att, periods }: { c: AttCourse; att: AttendanceApi; peri
             <span className="flex flex-wrap items-center gap-2 text-[13px]">
               {status ? (
                 <span className="inline-flex items-center gap-1 text-warn-text" title={tt.message ?? undefined}>
-                  <TriangleAlert className="size-3.5" aria-hidden />
+                  <WarningIcon className="size-3.5" aria-hidden />
                   {STATUS_MSG[status] ?? "못 찾음"}
                 </span>
               ) : (
                 <span className="text-faint">아직 없음</span>
               )}
               <button type="button" className="btn btn-sm" onClick={() => setEditing(true)}>
-                <Plus aria-hidden />
+                <PlusIcon aria-hidden />
                 요일·교시 입력
               </button>
             </span>
@@ -206,7 +216,7 @@ function CourseRow({ c, att, periods }: { c: AttCourse; att: AttendanceApi; peri
             <Toggle checked={!c.excluded} onChange={(v) => void att.patchCourse(c.id, { excluded: !v })} label={`${c.short} 계산에 넣기 (끄면 수강 취소로 보고 제외)`} />
             {c.source === "manual" && (
               <button type="button" className="btn btn-ghost btn-icon btn-sm btn-danger" onClick={() => void att.deleteCourse(c.id)} aria-label={`${c.short} 지우기`}>
-                <Trash2 aria-hidden />
+                <TrashIcon aria-hidden />
               </button>
             )}
           </span>
@@ -297,14 +307,14 @@ function MeetingEditor({ course: c, att, periods, onDone }: { course: AttCourse;
               <span className="num w-[92px] text-[12px] text-faint">{t0 && t1 ? `${t0[0]}~${t1[1]}` : ""}</span>
               <input className="field field-sm w-[120px]" value={r.room} onChange={(e) => set(i, { room: e.target.value })} placeholder="강의실" aria-label="강의실" />
               <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} aria-label="이 줄 지우기" disabled={rows.length === 1}>
-                <X aria-hidden />
+                <XIcon aria-hidden />
               </button>
             </li>
           );
         })}
       </ul>
       <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRows((rs) => [...rs, { weekday: 2, from: 1, to: 1, room: "" }])}>
-        <Plus aria-hidden />
+        <PlusIcon aria-hidden />
         요일 추가
       </button>
       {hasRecords && (
@@ -343,7 +353,7 @@ function ManualCourse({ att }: { att: AttendanceApi }) {
     return (
       <div className="flex justify-end">
         <button type="button" className="btn btn-sm" onClick={() => setOpen(true)}>
-          <Plus aria-hidden />
+          <PlusIcon aria-hidden />
           수기 과목 추가
         </button>
       </div>
@@ -397,7 +407,7 @@ function SemesterPanel({ data, att }: { data: AttendanceOverview; att: Attendanc
   const missing = !sem.start || !sem.end;
 
   return (
-    <Section title={`학기 — ${sem.label}`} icon={<CalendarRange />}>
+    <Section title={`학기 — ${sem.label}`} icon={<CategoryIcon of="day.schedule" />}>
       {sem.warnings.map((w) => (
         <Banner key={w} tone="warn" className="mb-3">
           {w}
@@ -466,7 +476,7 @@ function SemesterPanel({ data, att }: { data: AttendanceOverview; att: Attendanc
                         aria-label={`${h.name} 빼기`}
                         onClick={() => void att.setSemester({ holidays: sem.userHolidays.filter((x) => x.date !== h.date) })}
                       >
-                        <X aria-hidden />
+                        <XIcon aria-hidden />
                       </button>
                     )}
                   </Chip>
@@ -487,7 +497,7 @@ function SemesterPanel({ data, att }: { data: AttendanceOverview; att: Attendanc
               <input type="date" className="field field-sm w-[150px]" value={hDate} onChange={(e) => setHDate(e.target.value)} aria-label="휴업일 날짜" />
               <input className="field field-sm w-[140px]" value={hName} onChange={(e) => setHName(e.target.value)} placeholder="이름 (개교기념일)" aria-label="휴업일 이름" />
               <button type="submit" className="btn btn-sm" disabled={!hDate}>
-                <Plus aria-hidden />
+                <PlusIcon aria-hidden />
                 휴업일 추가
               </button>
             </form>
@@ -540,7 +550,7 @@ function PeriodPanel({ periods, att }: { periods: PeriodView; att: AttendanceApi
   return (
     <Section
       title="교시 ↔ 시각"
-      icon={<Clock />}
+      icon={<CategoryIcon of="setting.availability" />}
       action={
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
           {open ? "접기" : "보기·고치기"}
@@ -552,7 +562,7 @@ function PeriodPanel({ periods, att }: { periods: PeriodView; att: AttendanceApi
         기본값은{" "}
         <a href={periods.sourceUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 font-semibold text-primary hover:underline">
           {periods.source}
-          <ExternalLink className="size-3" aria-hidden />
+          <ArrowSquareOutIcon className="size-3" aria-hidden />
         </a>
         {periods.edited && <Chip tone="accent" className="ml-2">내가 고침</Chip>}
       </p>
@@ -592,7 +602,7 @@ function PeriodPanel({ periods, att }: { periods: PeriodView; att: AttendanceApi
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             {periods.edited && (
               <button type="button" className="btn btn-ghost btn-sm" onClick={async () => (await att.savePeriods(null)) && setDraft(null)}>
-                <RotateCcw aria-hidden />
+                <ArrowCounterClockwiseIcon aria-hidden />
                 학교 기본값으로
               </button>
             )}

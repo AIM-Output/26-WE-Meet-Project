@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { motion } from "motion/react";
-import { FEATURES } from "@/lib/features";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
+import { FEATURE_GROUPS } from "@/lib/features";
 import { useAssignments } from "@/lib/useAssignments";
 import { useAcademic } from "@/lib/useAcademic";
 import { useTerm } from "@/lib/useTerm";
@@ -11,14 +11,14 @@ import { isOpen } from "@/lib/priority";
 import { useAppData } from "@/components/app/AppData";
 import { hm } from "@/lib/exams";
 
-// 기능 타일 = 메뉴(GNB 대신). 단순 링크가 아니라 숫자가 살아 있는 타일이다(Frontend-Route 3절).
+// 기능 판 = 메뉴(GNB 대신). 단순 링크가 아니라 숫자가 살아 있는 칸이다(Frontend-Route 3절).
+// 하루에도 몇 번씩 보는 판이라 나타나는 움직임은 두지 않는다.
 
 type Tone = "default" | "warn" | "danger" | "ok";
 interface TileData {
   value: string;
   sub: string;
   tone?: Tone;
-  demo?: boolean;
 }
 
 const VALUE_TONE: Record<Tone, string> = { default: "text-text", warn: "text-warn-text", danger: "text-danger-text", ok: "text-ok-text" };
@@ -158,41 +158,41 @@ export default function FeatureTiles() {
 
   return (
     <section aria-labelledby="features-title">
-      <h2 id="features-title" className="mb-3 text-[13px] font-bold tracking-wide text-muted">
+      <h2 id="features-title" className="sr-only">
         기능
       </h2>
-      <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        {FEATURES.map((f, i) => {
-          const d = data[f.key];
-          const Icon = f.icon;
+      {/* 종이 한 장을 네 묶음으로 나눈다 — 묶음 사이 선은 1px 틈으로 비치는 바탕색이다 */}
+      <div className="card grid gap-px overflow-hidden bg-border md:grid-cols-3 xl:grid-cols-5">
+        {FEATURE_GROUPS.map((g) => {
+          const wide = g.items.length > 2;
           return (
-            <motion.li
-              key={f.key}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.03, type: "spring", bounce: 0, visualDuration: 0.3 }}
-            >
-              <Link
-                href={f.href}
-                className="group card card-hover flex h-full flex-col gap-3 p-4 hover:bg-surface-2"
-                aria-label={`${f.label} — ${d.value}, ${d.sub}`}
-              >
-                <span className="flex items-center gap-2">
-                  <span className="grid size-8 flex-none place-items-center rounded-lg bg-primary-soft text-primary transition-colors group-hover:bg-primary group-hover:text-on-primary">
-                    <Icon className="size-4" aria-hidden />
-                  </span>
-                  <span className="text-[14px] font-bold">{f.label}</span>
-                  {d.demo && <span className="ml-auto rounded bg-surface-3 px-1.5 text-[11px] font-semibold text-faint">예시</span>}
-                </span>
-                <span>
-                  <span className={`num block text-[20px] font-bold tracking-tight ${VALUE_TONE[d.tone ?? "default"]}`}>{d.value}</span>
-                  <span className="block truncate text-[12px] text-muted">{d.sub}</span>
-                </span>
-              </Link>
-            </motion.li>
+            <div key={g.label} className={`bg-surface p-2 ${wide ? "md:col-span-3 xl:col-span-2" : ""}`}>
+              <h3 className="px-3 pt-2 pb-1 text-[13px] font-semibold text-muted">{g.label}</h3>
+              <ul className={`grid grid-cols-2 ${wide ? "md:grid-cols-4 xl:grid-cols-2" : "md:grid-cols-1"}`}>
+                {g.items.map((f) => {
+                  const d = data[f.key];
+                  return (
+                    <li key={f.key}>
+                      <Link
+                        href={f.href}
+                        className="flex h-full items-start gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-surface-2"
+                        aria-label={`${f.label} — ${d.value}, ${d.sub}`}
+                      >
+                        <CategoryIcon of={`feature.${f.key}`} className="mt-0.5 size-8" />
+                        <span className="min-w-0">
+                          <span className="block text-[14px] font-bold">{f.label}</span>
+                          <span className={`num block truncate text-[17px] leading-snug font-bold tracking-tight ${VALUE_TONE[d.tone ?? "default"]}`}>{d.value}</span>
+                          <span className="block truncate text-[12px] text-muted">{d.sub}</span>
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           );
         })}
-      </ul>
+      </div>
     </section>
   );
 }

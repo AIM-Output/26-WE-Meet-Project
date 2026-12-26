@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { FlaskConical, Info, LoaderCircle, OctagonAlert, RefreshCw, TriangleAlert } from "lucide-react";
+import { ArrowsClockwiseIcon, CircleNotchIcon, InfoIcon, WarningIcon, WarningOctagonIcon } from "@/components/ui/icons";
 
 // 상태 부품 — 배너 · 동기화 상태 띠 · 빈 화면 · 스켈레톤 · 패널 에러.
 // 원칙: 실패를 숨기지 않는다(③), 모르는 것은 모른다고 쓴다(⑤) — Frontend-Screens 5절.
@@ -9,11 +9,11 @@ import { FlaskConical, Info, LoaderCircle, OctagonAlert, RefreshCw, TriangleAler
 type BannerTone = "info" | "warn" | "danger" | "neutral" | "primary";
 
 const BANNER: Record<BannerTone, { cls: string; icon: ReactNode }> = {
-  info: { cls: "bg-info-soft text-info-text border-info-line", icon: <Info aria-hidden /> },
-  warn: { cls: "bg-warn-soft text-warn-text border-warn-line", icon: <TriangleAlert aria-hidden /> },
-  danger: { cls: "bg-danger-soft text-danger-text border-danger-line", icon: <OctagonAlert aria-hidden /> },
-  neutral: { cls: "bg-surface-2 text-muted border-border", icon: <Info aria-hidden /> },
-  primary: { cls: "bg-primary-soft text-primary border-primary-soft-2", icon: <Info aria-hidden /> },
+  info: { cls: "bg-info-soft text-info-text border-info-line", icon: <InfoIcon aria-hidden /> },
+  warn: { cls: "bg-warn-soft text-warn-text border-warn-line", icon: <WarningIcon aria-hidden /> },
+  danger: { cls: "bg-danger-soft text-danger-text border-danger-line", icon: <WarningOctagonIcon aria-hidden /> },
+  neutral: { cls: "bg-surface-2 text-muted border-border", icon: <InfoIcon aria-hidden /> },
+  primary: { cls: "bg-primary-soft text-primary border-primary-soft-2", icon: <InfoIcon aria-hidden /> },
 };
 
 export function Banner({
@@ -48,7 +48,7 @@ export function Banner({
 export function DemoNotice({ what = "이 화면" }: { what?: string }) {
   return (
     <p className="flex items-center gap-2 rounded-lg border border-dashed border-border-strong px-3 py-2 text-[13px] text-muted">
-      <FlaskConical className="size-4 flex-none text-faint" aria-hidden />
+      <InfoIcon className="size-4 flex-none text-faint" aria-hidden />
       <span>
         <b className="font-semibold text-text">예시 데이터</b> — {what}의 백엔드 API 가 아직 없어 화면 확인용 값으로 보여 줍니다.
       </span>
@@ -63,7 +63,7 @@ export function SyncBanner({ state, children, action }: { state: SyncTone; child
   if (state === "ok") return null;
   if (state === "running" || state === "retry")
     return (
-      <Banner tone="neutral" icon={<LoaderCircle className="animate-spin" aria-hidden />} action={action}>
+      <Banner tone="neutral" icon={<CircleNotchIcon className="animate-spin" aria-hidden />} action={action}>
         {children}
       </Banner>
     );
@@ -93,11 +93,7 @@ export function EmptyState({
         compact ? "gap-2 px-4 py-6" : "gap-3 px-6 py-12"
       }`}
     >
-      {icon && (
-        <span className={`grid place-items-center rounded-full bg-surface-3 text-faint ${compact ? "size-9 [&>svg]:size-4" : "size-12 [&>svg]:size-5"}`}>
-          {icon}
-        </span>
-      )}
+      {icon && <span className={`text-faint ${compact ? "[&>svg]:size-7" : "[&>svg]:size-10"}`}>{icon}</span>}
       <p className={`font-semibold text-text ${compact ? "text-[14px]" : "text-[15px]"}`}>{title}</p>
       {children && <p className="max-w-md text-[13px] text-muted">{children}</p>}
       {action && <div className="mt-1 flex flex-wrap justify-center gap-2">{action}</div>}
@@ -109,11 +105,11 @@ export function EmptyState({
 export function ErrorPanel({ message = "불러오지 못했습니다", onRetry }: { message?: string; onRetry?: () => void }) {
   return (
     <div className="flex flex-col items-center gap-3 rounded-xl border border-danger-line bg-danger-soft px-6 py-8 text-center">
-      <OctagonAlert className="size-5 text-danger-text" aria-hidden />
+      <WarningOctagonIcon className="size-5 text-danger-text" aria-hidden />
       <p className="text-[14px] font-semibold text-danger-text">{message}</p>
       {onRetry && (
         <button type="button" className="btn btn-sm" onClick={onRetry}>
-          <RefreshCw aria-hidden />
+          <ArrowsClockwiseIcon aria-hidden />
           다시 시도
         </button>
       )}

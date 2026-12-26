@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo } from "react";
-import { PanelLeftOpen } from "lucide-react";
+import { SidebarSimpleIcon } from "@/components/ui/icons";
 import { useAppData } from "@/components/app/AppData";
 import { useToast } from "@/components/ui/Toast";
 import { Tabs } from "@/components/ui/Tabs";
@@ -157,11 +157,8 @@ export default function Dashboard() {
       {/* 오늘 — 큰 날짜(잉크) + 모래빛 쟁반 위 숫자 세 개 */}
       <div className="mb-6 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <div>
-          <p translate="no" className="text-[13px] font-semibold tracking-wide text-sand-text" style={{ fontFamily: "var(--font-display)" }}>
-            Univ-Us Planner
-          </p>
-          <h1 className="mt-1 text-[30px] leading-[1.1] font-extrabold tracking-[-0.03em] md:text-[40px]">
-            {today.getMonth() + 1}월 {today.getDate()}일 <span className="text-primary">{WEEKDAY_KO[today.getDay()]}요일</span>
+          <h1 className="text-[30px] leading-[1.1] font-extrabold tracking-[-0.03em] md:text-[40px]">
+            {today.getMonth() + 1}월 {today.getDate()}일 {WEEKDAY_KO[today.getDay()]}요일
           </h1>
           {term && <p className="mt-2 text-[14px] text-muted">{term.text}</p>}
         </div>
@@ -199,7 +196,7 @@ export default function Dashboard() {
               <Tabs items={FILTER_ITEMS} value={filter} onChange={(f) => setFilter(f)} label="캘린더 필터" variant="line" size="sm" className="flex-1" />
               {semester && (
                 <button type="button" className="btn btn-sm" onClick={() => setView("month")}>
-                  <PanelLeftOpen aria-hidden />
+                  <SidebarSimpleIcon aria-hidden />
                   패널 펼치기
                 </button>
               )}
@@ -278,7 +275,8 @@ export default function Dashboard() {
         </section>
 
         {!semester && (
-          <aside className="order-3 flex flex-col gap-4" aria-label="할 일">
+          // 캘린더보다 짧은 단이라, 캘린더를 내려 보는 동안 할 일이 따라온다
+          <aside className="order-3 flex flex-col gap-4 xl:sticky xl:top-[var(--header-h)] xl:self-start" aria-label="할 일">
             <TopPriority />
             <TodoPanel onNewTodo={() => openNew("todo")} />
           </aside>
@@ -290,7 +288,7 @@ export default function Dashboard() {
       </div>
 
       <footer className="mt-10 border-t border-border pt-5 text-[12px] text-faint">
-        Univ-Us Local — 자격증명·강의자료는 이 PC 밖으로 나가지 않습니다. 단축키 <kbd className="rounded border border-border px-1">?</kbd>
+        로그인 정보와 강의자료는 이 PC 밖으로 나가지 않습니다. 단축키 <kbd className="rounded border border-border px-1">?</kbd>
       </footer>
 
       <EventDetailHost />

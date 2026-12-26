@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { Building2, CalendarDays, Clock, ExternalLink, GraduationCap, Link2, Megaphone, RefreshCw, TriangleAlert, UserRound } from "lucide-react";
+import { ArrowsClockwiseIcon, ArrowSquareOutIcon, ClockIcon, LinkSimpleIcon, WarningIcon } from "@/components/ui/icons";
+import { CategoryIcon, type MarkPath } from "@/components/ui/CategoryIcon";
 import { Section, Toggle } from "@/components/ui/Layout";
 import { Banner } from "@/components/ui/Feedback";
 import { Chip, StatusBadge, type Tone } from "@/components/ui/Chip";
@@ -21,13 +22,13 @@ import { useToast } from "@/components/ui/Toast";
 //   AcademicSourceStrip    — /academic 머리: 4개 알약 스위치(누르면 바로 켜고 끔)
 // 게시판 직접 지정 모달은 ?board=my_dept (모달 = 쿼리 + push).
 
-const META: Record<string, { icon: ReactNode; short: string; desc: string }> = {
-  jnu_calendar: { icon: <CalendarDays />, short: "학사일정 표", desc: "전남대 학사일정 표 — 개강·등록·수강신청·시험처럼 학교 전체 일정" },
-  jnu_notice: { icon: <Megaphone />, short: "학사안내", desc: "전남대 홈페이지 공지사항 › 학사안내 — 표에 없는 신청 기간과 시각" },
-  my_dept: { icon: <GraduationCap />, short: "내 학부", desc: "프로필의 학과(학부) 홈페이지 학사 공지 — 졸업논문·전공 신청처럼 학과에서만 알리는 일정" },
-  my_college: { icon: <Building2 />, short: "내 단과대학", desc: "프로필의 단과대학 홈페이지 학사 공지 — 단과대학 단위 신청·행사 일정" },
+const META: Record<string, { mark: MarkPath; short: string; desc: string }> = {
+  jnu_calendar: { mark: "academicSource.calendar", short: "학사일정 표", desc: "전남대 학사일정 표 — 개강·등록·수강신청·시험처럼 학교 전체 일정" },
+  jnu_notice: { mark: "academicSource.notice", short: "학사안내", desc: "전남대 홈페이지 공지사항 › 학사안내 — 표에 없는 신청 기간과 시각" },
+  my_dept: { mark: "academicSource.dept", short: "내 학부", desc: "프로필의 학과(학부) 홈페이지 학사 공지 — 졸업논문·전공 신청처럼 학과에서만 알리는 일정" },
+  my_college: { mark: "academicSource.college", short: "내 단과대학", desc: "프로필의 단과대학 홈페이지 학사 공지 — 단과대학 단위 신청·행사 일정" },
 };
-const meta = (key: string) => META[key] ?? { icon: <CalendarDays />, short: key, desc: "" };
+const meta = (key: string) => META[key] ?? { mark: "academicSource.calendar" as const, short: key, desc: "" };
 /** '프로필에 ○○ 없어' 의 주어 (조사까지) */
 const scopeSubject = (r: SourceRowApi) => (r.scope === "college" ? "단과대학이" : "학과가");
 const host = (url: string | null) => (url ? url.replace(/^https?:\/\//, "").replace(/\/.*$/, "") : "");
@@ -77,10 +78,11 @@ export function AcademicSourcesSection() {
 
   return (
     <Section
-      title="학사일정 (F1)"
+      icon={<CategoryIcon of="feature.academic" />}
+      title="학사일정"
       action={
         <button type="button" className="btn btn-primary btn-sm" disabled={src.syncing} onClick={() => void src.sync()}>
-          <RefreshCw className={src.syncing ? "animate-spin" : ""} aria-hidden />
+          <ArrowsClockwiseIcon className={src.syncing ? "animate-spin" : ""} aria-hidden />
           {src.syncing ? "수집 중…" : "켜진 곳 전부 수집"}
         </button>
       }
@@ -131,7 +133,7 @@ export function AcademicSourcesSection() {
       </div>
       {src.data && src.data.log.length > 0 && (
         <details className="mt-3">
-          <summary className="cursor-pointer text-[13px] font-semibold text-muted">sync.log 끝부분</summary>
+          <summary className="cursor-pointer text-[13px] font-semibold text-muted">자세히 — 실행 기록 끝부분</summary>
           <pre className="thin-scroll mt-2 max-h-48 overflow-auto rounded-lg bg-surface-2 p-3 text-[12px] leading-relaxed whitespace-pre-wrap">{src.data.log.join("\n")}</pre>
         </details>
       )}
@@ -162,7 +164,7 @@ function ScheduleRow({ schedule, retry, onChange }: { schedule: AcademicSchedule
   return (
     <div className={`mt-4 rounded-xl border px-3 py-3 md:px-4 ${on ? "border-border" : "border-warn-line bg-warn-soft"}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Clock className={`size-4 flex-none ${on ? "text-primary" : "text-warn-text"}`} aria-hidden />
+        <ClockIcon className={`size-4 flex-none ${on ? "text-primary" : "text-warn-text"}`} aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="text-[14px] font-semibold">
             예약 수집 · 매일 {schedule.at}
@@ -207,17 +209,12 @@ function SourceCard({ r, running, src }: { r: SourceRowApi; running: boolean; sr
   return (
     <li className={`rounded-xl border px-3 py-3 transition-colors md:px-4 ${r.enabled ? "border-border bg-surface" : "border-dashed border-border-strong bg-surface-2"}`}>
       <div className="flex items-start gap-3">
-        <span
-          className={`mt-0.5 grid size-9 flex-none place-items-center rounded-lg [&>svg]:size-[18px] ${r.enabled ? "bg-primary-soft text-primary" : "bg-surface-3 text-faint"}`}
-          aria-hidden
-        >
-          {m.icon}
-        </span>
+        <CategoryIcon of={m.mark} quiet={!r.enabled} className="mt-0.5 size-9" />
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className={`text-[15px] font-bold ${r.enabled ? "" : "text-muted"}`}>{r.name}</span>
             {r.scope && r.target && (
-              <Chip tone="primary" square icon={<UserRound className="size-3" aria-hidden />}>
+              <Chip tone="primary" square icon={<CategoryIcon of="setting.profile" look="line" />}>
                 {r.target}
               </Chip>
             )}
@@ -293,18 +290,18 @@ function SourceCard({ r, running, src }: { r: SourceRowApi; running: boolean; sr
 
       <div className="mt-3 flex flex-wrap items-center gap-2 pl-12">
         <button type="button" className="btn btn-sm" disabled={!canSync} onClick={() => void src.sync(r.key)}>
-          <RefreshCw className={running ? "animate-spin" : ""} aria-hidden />
+          <ArrowsClockwiseIcon className={running ? "animate-spin" : ""} aria-hidden />
           {r.state === "failed" || r.state === "format_changed" ? "다시 시도" : "지금 수집"}
         </button>
         {r.url && (
           <a href={r.url} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm">
-            <ExternalLink aria-hidden />
+            <ArrowSquareOutIcon aria-hidden />
             원문 보기
           </a>
         )}
         {r.scope && problem !== "needs_profile" && (
           <button type="button" className="btn btn-ghost btn-sm" onClick={openBoard}>
-            <Link2 aria-hidden />
+            <LinkSimpleIcon aria-hidden />
             {r.overrideUrl ? "지정한 게시판 바꾸기" : "게시판 직접 지정"}
           </button>
         )}
@@ -393,7 +390,7 @@ function BoardForm({ r, src }: { r: SourceRowApi; src: Src }) {
       />
       {v.length > 0 && !valid ? (
         <p className="hint text-danger-text">
-          <TriangleAlert className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />
+          <WarningIcon className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />
           읽을 수 있는 게시판 주소가 아닙니다 — 공지 목록 화면의 주소를 그대로 붙여 넣으세요 (예: …/bbs/…/artclList.do)
         </p>
       ) : (
@@ -459,7 +456,7 @@ export function AcademicSourceStrip() {
               r.enabled ? "border-primary/40 bg-primary-soft text-primary hover:border-primary" : "border-dashed border-border-strong text-faint hover:text-muted"
             }`}
           >
-            {running(r.key) ? <RefreshCw className="animate-spin" aria-hidden /> : problem || failed ? <TriangleAlert className="text-warn-text" aria-hidden /> : m.icon}
+            {running(r.key) ? <ArrowsClockwiseIcon className="animate-spin" aria-hidden /> : problem || failed ? <WarningIcon className="text-warn-text" aria-hidden /> : <CategoryIcon of={m.mark} look="line" />}
             <span className={`truncate ${r.enabled ? "" : "line-through decoration-1"}`}>{label}</span>
             {r.enabled && <span className="num text-[12px] font-medium opacity-75">{r.items}</span>}
           </button>

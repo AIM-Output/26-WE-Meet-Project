@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Eye, EyeOff, KeyRound } from "lucide-react";
+import { EyeIcon, EyeSlashIcon, LockKeyIcon } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/Modal";
 import { Banner } from "@/components/ui/Feedback";
 import { useToast } from "@/components/ui/Toast";
@@ -19,7 +19,7 @@ export function LoginCredsButton({ saved, onChanged }: { saved: boolean; onChang
   return (
     <>
       <button type="button" className="btn btn-sm" onClick={() => navigateQuery({ [KEY]: "1" }, "push")}>
-        <KeyRound aria-hidden />
+        <LockKeyIcon aria-hidden />
         {saved ? "자동 로그인 정보 바꾸기" : "자동 로그인 정보 저장"}
       </button>
       <Modal open={open} onClose={() => closeQuery([KEY])} title="자동 로그인 정보">
@@ -135,7 +135,7 @@ function CredsForm({ onChanged }: { onChanged: () => void }) {
           placeholder={info?.saved ? "바꾸려면 새 비밀번호를 넣으세요" : ""}
         />
         <button type="button" className="btn btn-ghost btn-sm" aria-label={show ? "비밀번호 숨기기" : "비밀번호 보기"} aria-pressed={show} onClick={() => setShow((v) => !v)}>
-          {show ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+          {show ? <EyeSlashIcon aria-hidden /> : <EyeIcon aria-hidden />}
         </button>
       </div>
       <p className="hint">비밀번호는 화면·로그에 다시 나오지 않습니다. 학교 비밀번호를 바꾸면 여기서도 바꿔 주세요.</p>

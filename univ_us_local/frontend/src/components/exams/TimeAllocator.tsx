@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Minus, Plus, RotateCcw, TriangleAlert } from "lucide-react";
+import { ArrowCounterClockwiseIcon, CheckIcon, MinusIcon, PlusIcon, WarningIcon } from "@/components/ui/icons";
 import { clock, hm, parseClock, type PlanAdjustment, type PlanOptionsInput, type PlanPreview } from "@/lib/exams";
 
 // 시간 배치 (2026-10-06 사용자 요청) — 분량·난이도로 나온 **총 공부 시간**을 학습일에 자유롭게 나눈다.
@@ -128,17 +128,17 @@ export function TimeAllocator({
         <p className={`num mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] ${state === "ok" ? "text-muted" : "font-semibold text-warn-text"}`}>
           {state === "ok" ? (
             <>
-              <Check className="size-3.5 text-ok-text" aria-hidden />
+              <CheckIcon className="size-3.5 text-ok-text" aria-hidden />
               배치 {hm(assigned)} / 총 {hm(need)}
             </>
           ) : state === "short" ? (
             <>
-              <TriangleAlert className="size-3.5" aria-hidden />
+              <WarningIcon className="size-3.5" aria-hidden />
               {hm(synced ? al.unassignedMinutes : gap)}이 남았습니다 — 어느 날에 더하거나 고르게 나누세요
             </>
           ) : (
             <>
-              <TriangleAlert className="size-3.5" aria-hidden />
+              <WarningIcon className="size-3.5" aria-hidden />
               총 {hm(need)}보다 {hm(synced ? al.overMinutes : -gap)} 많습니다 — 분량이 다 찬 뒤의 시간은 비워 둡니다
             </>
           )}
@@ -170,7 +170,7 @@ export function TimeAllocator({
                     onClick={() => unpin(r.date)}
                   >
                     직접
-                    <RotateCcw className="size-3" aria-hidden />
+                    <ArrowCounterClockwiseIcon className="size-3" aria-hidden />
                   </button>
                 ) : (
                   <span className="text-[12px] text-faint">자동</span>
@@ -197,7 +197,7 @@ export function TimeAllocator({
                   disabled={r.minutes <= 0}
                   onClick={() => set(r, down(r.minutes))}
                 >
-                  <Minus aria-hidden />
+                  <MinusIcon aria-hidden />
                 </button>
                 <ClockField key={`${r.date}:${r.minutes}`} label={r.label} minutes={r.minutes} pinned={r.pinned} onCommit={(m) => set(r, m)} />
                 <button
@@ -207,7 +207,7 @@ export function TimeAllocator({
                   disabled={r.minutes >= r.max}
                   onClick={() => set(r, up(r.minutes))}
                 >
-                  <Plus aria-hidden />
+                  <PlusIcon aria-hidden />
                 </button>
               </span>
             </div>

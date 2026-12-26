@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { History, RefreshCw, UserRound } from "lucide-react";
+import { ArrowsClockwiseIcon, ClockCounterClockwiseIcon } from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { useAppData } from "@/components/app/AppData";
 import { LoginButton } from "@/components/assignments/EclassSyncBanner";
 import { Chip } from "@/components/ui/Chip";
@@ -52,7 +53,7 @@ export function PastTermBanner({ semester, onBack, children }: { semester: strin
   return (
     <Banner
       tone="info"
-      icon={<History aria-hidden />}
+      icon={<ClockCounterClockwiseIcon aria-hidden />}
       action={
         <button type="button" className="btn btn-sm" onClick={onBack}>
           이번 학기로
@@ -84,14 +85,14 @@ export function ReasonAction({ reason, className = "btn btn-sm" }: { reason: Ter
   if (action === "profile")
     return (
       <Link href="/settings/profile" className={className}>
-        <UserRound aria-hidden />
+        <CategoryIcon of="setting.profile" look="line" />
         프로필 고치기
       </Link>
     );
   if (action === "sync")
     return (
       <button type="button" className={className} disabled={syncing} onClick={() => void startSync()}>
-        <RefreshCw className={syncing ? "animate-spin" : ""} aria-hidden />
+        <ArrowsClockwiseIcon className={syncing ? "animate-spin" : ""} aria-hidden />
         {syncing ? "수집 중…" : "지금 수집"}
       </button>
     );

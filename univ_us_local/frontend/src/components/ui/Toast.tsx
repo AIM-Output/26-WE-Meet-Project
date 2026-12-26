@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, OctagonAlert, X } from "lucide-react";
+import { CheckIcon, WarningOctagonIcon, XIcon } from "@/components/ui/icons";
 
 // 토스트 — 아래 가운데, 5초. `되돌리기` 같은 행동 버튼은 Tab 으로 닿아야 한다(Frontend-Route 6-12).
 
@@ -56,8 +56,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               className="pointer-events-auto flex max-w-[min(560px,100%)] items-center gap-3 rounded-xl py-2.5 pr-2 pl-4 text-[14px] font-semibold"
               style={{ boxShadow: "var(--shadow-pop)", background: "var(--toast-bg)", color: "var(--toast-fg)" }}
             >
-              {t.tone === "success" && <Check className="size-4 flex-none" style={{ color: "var(--toast-ok)" }} aria-hidden />}
-              {t.tone === "error" && <OctagonAlert className="size-4 flex-none" style={{ color: "var(--toast-err)" }} aria-hidden />}
+              {t.tone === "success" && <CheckIcon className="size-4 flex-none" style={{ color: "var(--toast-ok)" }} aria-hidden />}
+              {t.tone === "error" && <WarningOctagonIcon className="size-4 flex-none" style={{ color: "var(--toast-err)" }} aria-hidden />}
               <span className="min-w-0">{t.message}</span>
               {t.action && (
                 <button
@@ -78,7 +78,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 onClick={() => dismiss(t.id)}
                 aria-label="알림 닫기"
               >
-                <X className="size-4" aria-hidden />
+                <XIcon className="size-4" aria-hidden />
               </button>
             </motion.div>
           ))}

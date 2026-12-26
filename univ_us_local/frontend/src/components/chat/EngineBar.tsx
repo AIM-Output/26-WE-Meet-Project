@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import { motion } from "motion/react";
-import { Cloud, Laptop, Settings2 } from "lucide-react";
+import { CloudIcon, DesktopIcon, SlidersHorizontalIcon } from "@/components/ui/icons";
 import type { ChatEngine, ChatStatus } from "@/lib/chat";
 
 // 답하는 곳 고르기 — 입력창 바로 위에 늘 떠 있다(Frontend-Route 14-9). 지금 쓰는 글이 어디로 가는지를 보내기 전에 보여 준다.
@@ -10,9 +10,9 @@ import type { ChatEngine, ChatStatus } from "@/lib/chat";
 //   외부 AI       사용자가 동의하고 자기 API 키를 넣었을 때만. 준비가 안 됐으면 누를 때 동의·연결 창을 연다(고르는 것은 부모가 정한다).
 // 두 칸은 탭이 아니라 '눌린 버튼'이다(aria-pressed) — 외부 AI 는 바로 바뀌지 않고 창이 먼저 뜰 수 있어서다.
 
-const ITEMS: { key: ChatEngine; label: string; icon: typeof Laptop }[] = [
-  { key: "local", label: "이 PC 안에서", icon: Laptop },
-  { key: "external", label: "외부 AI", icon: Cloud },
+const ITEMS: { key: ChatEngine; label: string; icon: typeof DesktopIcon }[] = [
+  { key: "local", label: "이 PC 안에서", icon: DesktopIcon },
+  { key: "external", label: "외부 AI", icon: CloudIcon },
 ];
 
 /** 지금 고른 엔진으로 보내면 글이 어디로 가는지 — 한 줄 */
@@ -92,7 +92,7 @@ export function EngineBar({
       </p>
       {status?.external?.consented && (
         <button type="button" className="btn btn-ghost btn-sm ml-auto flex-none md:ml-0" onClick={onSetup} aria-label="외부 AI 연결 설정">
-          <Settings2 aria-hidden />
+          <SlidersHorizontalIcon aria-hidden />
           <span className="max-md:sr-only">연결 설정</span>
         </button>
       )}
