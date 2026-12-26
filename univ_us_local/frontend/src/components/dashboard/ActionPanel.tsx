@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowRight, CalendarPlus, ListTodo, Maximize2, RefreshCw, Send, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowRight, CalendarPlus, Cloud, ListTodo, Maximize2, RefreshCw, Send, Sparkles, TriangleAlert } from "lucide-react";
 import { useAppData } from "@/components/app/AppData";
 import { fmtRelative } from "@/lib/dates";
 import type { AcademicStatus } from "@/lib/types";
@@ -220,8 +220,11 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
 /** F9 대화 카드 — 모달이 아니라 대시보드에 늘 떠 있다(14-3). 분석 서비스 연결 전이라 입력은 /chat 으로 넘긴다. */
 function ChatCard() {
   const router = useRouter();
+  const { status } = useAppData();
   const [text, setText] = useState("");
   const go = (q: string) => router.push(`/chat${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+  // 외부 AI 를 골라 둔 동안에는 여기서 쓴 글도 그쪽으로 간다 — 보내기 전에 알 수 있게 적어 둔다(내 PC 의 모델 서버면 나가지 않는다)
+  const ext = status?.chat?.engine === "external" && status.chat.external?.ready && !status.chat.external.local ? status.chat.external : null;
   return (
     <section className="card p-4">
       <div className="mb-3 flex items-center gap-2">
@@ -252,6 +255,12 @@ function ChatCard() {
           <Send aria-hidden />
         </button>
       </form>
+      {ext && (
+        <p className="mt-2 flex items-center gap-1 text-[12px] text-muted">
+          <Cloud className="size-3 flex-none" aria-hidden />
+          <span className="min-w-0 truncate">외부 AI({ext.provider || ext.model || "내 API 키"})로 전송됩니다</span>
+        </p>
+      )}
     </section>
   );
 }

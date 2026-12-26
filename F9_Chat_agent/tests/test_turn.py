@@ -2,7 +2,7 @@
 import json
 import urllib.error
 
-from conftest import NOW, Script, call, calls, ev, text
+from conftest import EXT_OFF, NOW, Script, call, calls, ev, text
 
 
 def post(c, t):
@@ -294,7 +294,7 @@ def test_503_when_llm_not_configured(make):
     c = make(None)                                          # Deps.chat 없음 → llm.complete, 슬롯 비어 있음
     r = post(c, "내일 일정")
     assert r.status_code == 503 and r.json()["detail"] == "분석 서비스가 설정되지 않았습니다"
-    assert c.get("/api/chat/status").json() == {"available": True, "llmConfigured": False}
+    assert c.get("/api/chat/status").json() == {"available": True, "llmConfigured": False, **EXT_OFF}
     msgs = c.get("/api/chat/messages").json()["messages"]
     assert [m["text"] for m in msgs] == ["내일 일정"]            # 사용자 메시지는 남는다
 
@@ -317,7 +317,7 @@ def test_502_on_url_error(make, monkeypatch):
     r = post(c, "내일 일정")
     assert r.status_code == 502
     assert r.json()["detail"] == "분석 서비스에 연결할 수 없습니다 — 터널(8600)과 모델 서버를 확인하세요"
-    assert c.get("/api/chat/status").json() == {"available": True, "llmConfigured": True, "model": "univus-f9"}
+    assert c.get("/api/chat/status").json() == {"available": True, "llmConfigured": True, "model": "univus-f9", **EXT_OFF}
 
 
 def test_502_on_auth_failure(make, monkeypatch):

@@ -59,7 +59,7 @@ import type { SchDetail, SchHistory, SchOverview, SchProgress, SchSource, SchSou
 import type { ActDetail, ActGrade, ActHistory, ActOverview, ActProgress, ActSources, ActSync } from "./activities";
 import type { DeptEntry, ImportState, JobState, MasterSummary, ProfileDoc, ProfilePatch } from "./profile";
 import type { AcademicSchedule, AcademicSync, CalEvent, Course, NotificationList, SourceRowApi, SourcesResponse, Status, SyncState, UserEventInput } from "./types";
-import type { ChatLocalModel, ChatMsg, ChatStatus, ChatTurn, PreviewEdits } from "./chat";
+import type { ChatEngine, ChatExternal, ChatLocalModel, ChatMsg, ChatProbe, ChatStatus, ChatTurn, PreviewEdits } from "./chat";
 
 // 개발 모드(npm run dev)에서는 next.config.ts 의 rewrites 가 /api → 127.0.0.1:8020 으로 넘기고,
 // 설치본은 정적 export 를 사이드카(FastAPI)가 서빙해 같은 origin 이라 그대로 /api 가 통한다.
@@ -443,8 +443,9 @@ export const api = {
 
   // F9 자연어 대화 (Frontend-Route 14절) — 쓰기는 preview 카드만 만들고, confirm 해야 서버가 실행한다.
   chatStatus: () => req<ChatStatus>("/chat/status"),
-  /** 이번 턴에 새로 생긴 메시지(사용자 echo 포함)를 돌려준다 */
-  chat: (text: string) => req<ChatTurn>("/chat", json("POST", { text })),
+  /** 이번 턴에 새로 생긴 메시지(사용자 echo 포함)를 돌려준다. engine 을 안 적으면 서버는 이 PC 안에서(local) 답한다.
+   *  외부 AI 로 보낼 때 개인정보처럼 보이는 글이 있으면 warn 만 온다 — 그대로 보내려면 confirmPii 로 다시 부른다 */
+  chat: (text: string, opts?: { engine?: ChatEngine; confirmPii?: boolean }) => req<ChatTurn>("/chat", json("POST", { text, ...opts })),
   /** 오래된 → 최신. 만료된 pending 은 state "expired" 로 온다 */
   chatMessages: (before?: string) => req<{ messages: ChatMsg[] }>("/chat/messages" + (before ? `?before=${enc(before)}` : "")),
   chatClear: () => req<void>("/chat/messages", { method: "DELETE" }),
@@ -457,4 +458,19 @@ export const api = {
   chatModelDownload: () => req<ChatLocalModel>("/chat/model/download", json("POST")),
   /** 받던 것을 멈춘다 — 받은 만큼은 남아 다음에 이어 받는다 */
   chatModelCancel: () => req<ChatLocalModel>("/chat/model/cancel", json("POST")),
+
+  // 외부 AI (F9 D6) — 순서는 동의 → 연결 저장 → 엔진 고르기. API 키는 보내기만 하고 서버는 돌려주지 않는다.
+  chatExternal: () => req<ChatExternal>("/chat/external"),
+  chatExternalConsent: () => req<ChatExternal>("/chat/external/consent", json("PUT", { agree: true })),
+  /** apiKey 를 비우면 저장된 키를 그대로 쓴다(주소가 같을 때만). 값이 틀리면 422 — 아무것도 바뀌지 않는다 */
+  chatExternalSave: (body: { provider: string; baseUrl: string; model: string; apiKey?: string }) =>
+    req<ChatExternal>("/chat/external", json("PUT", body)),
+  /** 키 · 연결 · 동의를 지우고 엔진을 이 PC 로 돌린다 (= 동의 철회) */
+  chatExternalClear: () => req<ChatExternal>("/chat/external", { method: "DELETE" }),
+  /** 그 주소가 주는 모델 이름들 — 저장된 키는 저장된 주소로만 보낸다 */
+  chatExternalModels: (body: { baseUrl?: string; apiKey?: string }) => req<{ models: string[] }>("/chat/external/models", json("POST", body)),
+  /** 저장된 연결로 시험 문장 하나를 보낸다 */
+  chatExternalTest: () => req<ChatProbe>("/chat/external/test", json("POST")),
+  /** 답하는 곳을 고른다 — external 은 동의 + 연결이 있어야 한다(409) */
+  chatEngine: (engine: ChatEngine) => req<ChatStatus>("/chat/engine", json("PUT", { engine })),
 };

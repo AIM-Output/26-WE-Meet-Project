@@ -37,6 +37,7 @@ class Deps:
     exams()                  F5 시험 목록 {exams: [다가오는 것], past: [지난 것]}
     start_sync()             F6 e클래스 수집 시작 {running, already_running?, error?}
     chat(messages, tools)    LLM 한 번 — 테스트가 바꿔 끼운다 (None 이면 llm.complete)
+    external_chat(messages, tools)   외부 AI 한 번 — 테스트가 바꿔 끼운다 (None 이면 external_llm.chat)
     now()                    지금 — 테스트가 바꿔 끼운다
     """
     load_events: Optional[EventsLoader] = None
@@ -49,6 +50,7 @@ class Deps:
     start_sync: Optional[Callable[[], dict]] = None
     sync_state: Optional[Callable[[], dict]] = None
     chat: Optional[Callable[[list[dict], list[dict]], dict]] = None
+    external_chat: Optional[Callable[[list[dict], Optional[list[dict]]], dict]] = None
     now: Optional[Callable[[], datetime]] = None
 
 
@@ -131,7 +133,7 @@ def attendance_courses(deps: Deps, past: bool = False) -> list[dict]:
 
 
 def no_courses(deps: Deps) -> Optional[dict]:
-    """이번 학기 과목이 없는 까닭 {title, text} — 과목이 있거나 모르면 None."""
+    """이번 학기 과목이 없는 까닭 {title, text} — 과목이 있거나 모르면 None. 학적(휴학 …)이 들어 있어 외부 AI 로는 보내지 않는다(F9-R47)."""
     got = safe(deps.no_courses, None)
     return got if isinstance(got, dict) and got.get("title") else None
 

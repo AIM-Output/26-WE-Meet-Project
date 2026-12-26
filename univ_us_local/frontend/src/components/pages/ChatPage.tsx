@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, CalendarCheck, Download, MessageCircle, Send, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowRight, CalendarCheck, Cloud, Download, MessageCircle, Send, Trash2, TriangleAlert } from "lucide-react";
 import { Page, PageHeader } from "@/components/ui/Layout";
 import { Banner } from "@/components/ui/Feedback";
 import { Chip } from "@/components/ui/Chip";
@@ -11,17 +11,24 @@ import { ProgressBar } from "@/components/ui/Progress";
 import { useToast } from "@/components/ui/Toast";
 import { useAppData } from "@/components/app/AppData";
 import { DEFAULT_CATEGORIES } from "@/components/events/EventForm";
-import { useQueryValue } from "@/lib/useQueryState";
+import { EngineBar } from "@/components/chat/EngineBar";
+import { ExternalSetup } from "@/components/chat/ExternalSetup";
+import { closeQuery, navigateQuery, useQueryValue } from "@/lib/useQueryState";
 import { api } from "@/lib/api";
 import { CHAT_EXAMPLES } from "@/lib/demo";
-import type { ChatLocalModel, ChatMsg, ChatPreview, ChatStatus, PreviewEdits } from "@/lib/chat";
+import { canSend, engineOf } from "@/lib/chat";
+import type { ChatEngine, ChatLocalModel, ChatMsg, ChatPreview, ChatStatus, ChatTurn, PreviewEdits } from "@/lib/chat";
 import type { CategoryInfo, CategoryKey } from "@/lib/types";
 import { addDays, fmtDateTime, fmtTime, parseLocal, toDateStr, toInputDateTime } from "@/lib/dates";
 
 // /chat — 날짜 구분선이 있는 전체 내역 + 같은 입력창(14-5). 쓰기는 미리보기 카드를 확인해야만 실행된다(14-4).
 // 메시지는 서버(F9_Chat_agent)가 만들어 저장한다 — 화면은 받은 것을 붙인다. 다만 보낸 말은 답을 기다리는 동안
 // 먼저 내 말풍선으로 그려 두고(그 아래 '답을 만드는 중'), 서버가 저장한 메시지가 오면 그 자리에서 바꿔 끼운다(14-7).
-// 답은 이 PC 안에서 도는 내장 모델이 만든다. 모델 파일은 처음 한 번, 사용자가 눌렀을 때만 내려받는다(ModelSetup).
+//
+// 답하는 곳은 둘이고, 입력창 위 막대(EngineBar)에서 고른다(14-9):
+//   이 PC 안에서  내장 모델 — 기본. 모델 파일은 처음 한 번, 사용자가 눌렀을 때만 내려받는다(ModelSetup).
+//   외부 AI       사용자가 동의하고 자기 API 키를 넣었을 때만(ExternalSetup, ?external=1). 메시지마다 어느 엔진으로 보낼지 적어 보낸다.
+// 한쪽이 실패해도 다른 쪽으로 넘기지 않는다 — 어디로 보낼지는 사용자가 고른 그대로다.
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -69,9 +76,31 @@ export default function ChatPage() {
   const refocus = useRef(false);
   const load = useRef<Promise<ChatStatus> | null>(null);
   const [now, setNow] = useState(0);
+  /** 외부 AI 로 보내기 전 확인(학번 · 비밀번호처럼 보이는 글) — 이 동안은 아무것도 저장 · 전송되지 않았다 */
+  const [hold, setHold] = useState<{ text: string; warn: NonNullable<ChatTurn["warn"]> } | null>(null);
+  const setupOpen = useQueryValue("external") === "1";
+  /** '외부 AI' 칸을 눌러서 연 창인가 — 그러면 연결이 확인되는 대로 외부 AI 로 바꾼다 */
+  const [useAfter, setUseAfter] = useState(false);
 
-  const ready = !!(chatStatus?.available && chatStatus.llmConfigured);
-  const locked = !ready || thinking;
+  const engine = engineOf(chatStatus);
+  /** 보내는 순간의 엔진 — send 가 다시 만들어지지 않게 ref 로 읽는다 */
+  const engineRef = useRef<ChatEngine>("local");
+  const localReady = canSend(chatStatus, "local");
+  const ready = canSend(chatStatus, engine);
+  const locked = !ready || thinking || hold !== null;
+
+  /** 지금 화면의 메시지 — send 가 실패했을 때 서버 이력과 견준다(send 를 다시 만들지 않게 ref 로) */
+  const msgsRef = useRef<Row[]>([]);
+  useEffect(() => {
+    msgsRef.current = msgs;
+  }, [msgs]);
+
+  /** 서버가 준 대화 상태를 화면에 맞춘다 */
+  const applyStatus = useCallback((s: ChatStatus) => {
+    engineRef.current = engineOf(s);
+    setChatStatus(s);
+    setLocal(s.local ?? null);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -82,8 +111,7 @@ export default function ChatPage() {
     });
     load.current = Promise.all([st, hist]).then(([s, h]) => {
       if (alive) {
-        setChatStatus(s);
-        setLocal(s.local ?? null);
+        applyStatus(s);
         setMsgs((xs) => merge(h.messages, xs));
         setLoaded(true);
       }
@@ -92,7 +120,7 @@ export default function ChatPage() {
     return () => {
       alive = false;
     };
-  }, [toast]);
+  }, [toast, applyStatus]);
 
   // 모델을 내려받는 동안 진행 상황을 1.5초마다 다시 받는다. 끝나면 상태를 새로 받아 입력창을 푼다.
   const downloading = local?.state === "downloading";
@@ -107,7 +135,7 @@ export default function ChatPage() {
           setLocal(m);
           if (m.state !== "downloading")
             return api.chatStatus().then((s) => {
-              if (alive) setChatStatus(s);
+              if (alive) applyStatus(s);
             });
         })
         .catch(() => {});
@@ -116,7 +144,7 @@ export default function ChatPage() {
       alive = false;
       window.clearInterval(iv);
     };
-  }, [downloading]);
+  }, [downloading, applyStatus]);
 
   const startDownload = async () => {
     try {
@@ -145,53 +173,116 @@ export default function ChatPage() {
     };
   }, []);
 
-  const send = useCallback(async (t: string) => {
+  /** t 를 보낸다. 어느 엔진으로 보낼지는 보내는 순간에 고른 것(engineRef) — confirmPii 는 '그래도 보내기'를 눌렀을 때만 */
+  const send = useCallback(async (t: string, opts?: { engine?: ChatEngine; confirmPii?: boolean }) => {
     if (busy.current) return;
     busy.current = true;
+    const eng = opts?.engine ?? engineRef.current;
     setText("");
     // 답을 기다리는 동안 보낸 말을 먼저 보여 준다 — 서버가 저장한 메시지(echo)가 오면 이 말풍선 자리에 바꿔 끼운다
     const tempId = `local-u-${Date.now()}`;
-    setMsgs((m) => [...m, { id: tempId, k: tempId, role: "user", text: t, at: toInputDateTime(new Date()) }]);
+    setMsgs((m) => [...m, { id: tempId, k: tempId, role: "user", text: t, at: toInputDateTime(new Date()), engine: eng }]);
     setThinking(true);
     try {
-      const res = await api.chat(t);
+      const res = await api.chat(t, { engine: eng, confirmPii: opts?.confirmPii });
+      if (res.warn) {
+        // 외부 AI 로 보내기 전 확인 — 서버는 아직 저장하지도 보내지도 않았다. 먼저 그린 말풍선을 거두고 확인 카드를 띄운다
+        setMsgs((m) => m.filter((x) => x.id !== tempId));
+        setHold({ text: t, warn: res.warn });
+        return;
+      }
       const echo = res.messages.find((x) => x.role === "user");
       setMsgs((m) =>
         merge(echo ? m.map((x) => (x.id === tempId ? { ...echo, k: tempId } : x)) : m.filter((x) => x.id !== tempId), res.messages),
       );
     } catch (e) {
-      // 보낸 말풍선은 그대로 둔다 — 서버는 모델이 실패해도 사용자 메시지를 남긴다(service.turn)
+      // 외부 AI 가 실패해도 내장 모델로 넘기지 않는다 — 사용자가 고른 곳으로만 보낸다.
+      // 먼저 그린 말풍선은 서버에 남은 것에 맞춘다:
+      //   모델이 답하지 못했다 — 사용자 메시지는 저장돼 있다(service.turn · external_turn.turn). 그 메시지로 바꿔 끼우고 아래에 이유를 적는다.
+      //   저장 전에 막혔다(연결이 지워졌다 · 값이 틀렸다) — 아무것도 남지 않았다. 말풍선을 거두고 글을 입력창에 돌려준다('보냄'으로 보이면 안 된다).
       const msg = errText(e);
-      setMsgs((m) => [...m, { id: `local-${Date.now()}`, role: "system", text: msg, at: toInputDateTime(new Date()) }]);
+      const known = new Set(msgsRef.current.map((x) => x.id));
+      const hist = await api.chatMessages().then(
+        (h) => h.messages,
+        () => null, // 이력도 못 받았다 — 어느 쪽인지 모르니 말풍선을 그대로 둔다
+      );
+      const echo = hist ? [...hist].reverse().find((x) => x.role === "user" && x.text === t && !known.has(x.id)) : undefined;
+      if (hist && !echo) {
+        setMsgs((m) => m.filter((x) => x.id !== tempId));
+        setText((cur) => cur || t);
+        // 답하는 곳의 상태가 화면과 달라졌을 수 있다(다른 곳에서 연결을 지웠다)
+        api.chatStatus().then(applyStatus, () => {});
+      } else {
+        const fail: Row = { id: `local-${Date.now()}`, role: "system", text: msg, at: toInputDateTime(new Date()), failed: true };
+        setMsgs((m) => [...(echo ? m.map((x) => (x.id === tempId ? { ...echo, k: tempId } : x)) : m), fail]);
+      }
       toast(msg, { tone: "error" });
     } finally {
       busy.current = false;
       refocus.current = true;
       setThinking(false);
     }
-  }, [toast]);
+  }, [toast, applyStatus]);
 
   // ?q= (대시보드 대화 카드) — 이력·상태를 받은 뒤 한 번만 보낸다. 쓸 수 없으면 입력창에만 넣어 둔다.
   useEffect(() => {
     if (!q || sentQ.current || !load.current) return;
     sentQ.current = true;
     load.current.then((s) => {
-      if (s.available && s.llmConfigured) send(q);
+      const eng = engineOf(s);
+      if (canSend(s, eng)) send(q, { engine: eng });
       else setText(q);
     });
   }, [q, send]);
 
+  /** 동의 · 연결 · 엔진이 바뀌었다 — 받은 상태로(없으면 다시 받아) 화면을 맞추고, 대시보드 타일이 쓰는 앱 상태도 새로 받는다 */
+  const syncStatus = useCallback(
+    (s?: ChatStatus) => {
+      (s ? Promise.resolve(s) : api.chatStatus()).then(applyStatus).catch(() => {});
+      refresh().catch(() => {});
+    },
+    [applyStatus, refresh],
+  );
+
+  const openSetup = (thenUse: boolean) => {
+    setUseAfter(thenUse);
+    navigateQuery({ external: "1" }, "push");
+  };
+
+  /** 보내기 전 확인을 거둔다 — 쓰던 글은 입력창으로 돌려준다 */
+  const dropHold = () => {
+    if (!hold) return;
+    setText(hold.text);
+    setHold(null);
+    refocus.current = true;
+  };
+
+  /** 답하는 곳 고르기 — 외부 AI 가 아직 준비되지 않았으면(동의 · 연결 전) 그 창부터 연다 */
+  const pickEngine = async (next: ChatEngine) => {
+    if (next === engine || thinking) return;
+    if (next === "external" && !chatStatus?.external?.ready) {
+      openSetup(true);
+      return;
+    }
+    dropHold();
+    try {
+      syncStatus(await api.chatEngine(next));
+    } catch (e) {
+      toast(errText(e), { tone: "error" });
+    }
+  };
+
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [msgs, thinking]);
+  }, [msgs, thinking, hold]);
 
-  // 보내는 동안 잠갔던 입력창으로 포커스를 돌려준다
+  // 보내는 동안(또는 보내기 전 확인을 띄운 동안) 잠갔던 입력창으로 포커스를 돌려준다
   useEffect(() => {
-    if (!thinking && refocus.current) {
+    if (!thinking && !hold && refocus.current) {
       refocus.current = false;
       input.current?.focus();
     }
-  }, [thinking]);
+  }, [thinking, hold]);
 
   const clear = async () => {
     try {
@@ -250,7 +341,8 @@ export default function ChatPage() {
           </button>
         }
       />
-      {chatStatus && !ready && (
+      {/* 내장 모델 준비 — '이 PC 안에서'를 골랐을 때만. 외부 AI 로 답하는 동안에는 모델 파일이 없어도 된다 */}
+      {chatStatus && engine === "local" && !localReady && (
         <div className="mb-4">
           {local && local.state !== "off" ? (
             <ModelSetup m={local} onDownload={startDownload} onStop={stopDownload} />
@@ -301,43 +393,65 @@ export default function ChatPage() {
           </AnimatePresence>
           {thinking && (
             <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
-              <Thinking local={!!chatStatus?.local} />
+              <Thinking engine={engine} local={!!chatStatus?.local} />
             </motion.div>
           )}
-          {/* 아래 고정 입력창(sticky)에 마지막 말풍선이 가리지 않게 — 맨 끝으로 내릴 때 입력창 높이만큼 더 내린다 */}
-          <div ref={end} className="scroll-mb-24" />
+          {hold && (
+            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+              <PiiHold
+                text={hold.text}
+                warn={hold.warn.text}
+                onBack={dropHold}
+                onSend={() => {
+                  // 그 사이 외부 AI 연결을 지웠으면 보내지 않는다 — 글만 입력창으로 돌려준다
+                  if (engineRef.current !== "external") return dropHold();
+                  const t = hold.text;
+                  setHold(null);
+                  send(t, { engine: "external", confirmPii: true });
+                }}
+              />
+            </motion.div>
+          )}
+          {/* 아래 고정 입력 영역(sticky)에 마지막 말풍선이 가리지 않게 — 맨 끝으로 내릴 때 그 높이만큼 더 내린다 */}
+          <div ref={end} className="scroll-mb-44" />
         </div>
-        <form
-          className="sticky bottom-0 flex gap-2 rounded-b-xl border-t border-border bg-surface p-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!locked && text.trim()) send(text.trim());
-          }}
-        >
-          <label htmlFor="chat-in" className="sr-only">
-            메시지
-          </label>
-          <textarea
-            id="chat-in"
-            ref={input}
-            rows={1}
-            className="field min-h-[42px] flex-1 resize-none py-2.5"
-            placeholder="다음 주 목요일 발표 리허설 저녁 8시"
-            value={text}
-            disabled={locked}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                if (!locked && text.trim()) send(text.trim());
-              }
+        <div className="sticky bottom-0 rounded-b-xl border-t border-border bg-surface">
+          <div className="px-3 pt-2.5">
+            <EngineBar status={chatStatus} engine={engine} disabled={thinking} onPick={pickEngine} onSetup={() => openSetup(false)} />
+          </div>
+          <form
+            className="flex gap-2 p-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!locked && text.trim()) send(text.trim());
             }}
-          />
-          <button type="submit" className="btn btn-primary btn-icon" aria-label="보내기" disabled={locked || !text.trim()}>
-            <Send aria-hidden />
-          </button>
-        </form>
+          >
+            <label htmlFor="chat-in" className="sr-only">
+              메시지
+            </label>
+            <textarea
+              id="chat-in"
+              ref={input}
+              rows={1}
+              className="field min-h-[42px] flex-1 resize-none py-2.5"
+              placeholder="다음 주 목요일 발표 리허설 저녁 8시"
+              value={text}
+              disabled={locked}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  if (!locked && text.trim()) send(text.trim());
+                }
+              }}
+            />
+            <button type="submit" className="btn btn-primary btn-icon" aria-label="보내기" disabled={locked || !text.trim()}>
+              <Send aria-hidden />
+            </button>
+          </form>
+        </div>
       </div>
+      <ExternalSetup open={setupOpen} onClose={() => closeQuery(["external"])} useAfter={useAfter} engine={engine} onStatus={syncStatus} />
     </Page>
   );
 }
@@ -395,13 +509,37 @@ function ModelSetup({ m, onDownload, onStop }: { m: ChatLocalModel; onDownload: 
       }
     >
       대화는 이 PC 안에서 도는 모델이 답합니다. 처음 한 번 모델 파일을 내려받아야 합니다.
+      <span className="mt-1 block font-normal">내려받지 않고 쓰려면 아래에서 &apos;외부 AI&apos;를 고르세요 — 내 API 키가 필요합니다.</span>
       {m.error && <span className="mt-1 block font-normal">{m.error}</span>}
     </Banner>
   );
 }
 
+/** 외부 AI 로 보내기 전 확인 — 학번 · 비밀번호처럼 보이는 글이 있을 때. 고르기 전에는 저장도 전송도 하지 않는다(F9-R48) */
+function PiiHold({ text, warn, onBack, onSend }: { text: string; warn: string; onBack: () => void; onSend: () => void }) {
+  return (
+    <div role="group" aria-label="보내기 전 확인" className="ml-auto w-full max-w-[460px] rounded-2xl border border-warn-line bg-warn-soft p-4 text-[14px]">
+      <p className="mb-1 flex items-center gap-2 font-bold text-warn-text">
+        <TriangleAlert className="size-4 flex-none" aria-hidden />
+        보내기 전에 확인해 주세요
+      </p>
+      <p className="text-warn-text">{warn}</p>
+      <p className="mt-2 max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-surface px-3 py-2 text-[13px] text-muted">{text}</p>
+      <p className="mt-2 text-[12px] text-warn-text">아직 저장하지도 보내지도 않았습니다.</p>
+      <div className="mt-3 flex flex-wrap justify-end gap-2">
+        <button type="button" className="btn btn-sm" onClick={onSend}>
+          그래도 보내기
+        </button>
+        <button type="button" className="btn btn-primary btn-sm" autoFocus onClick={onBack}>
+          보내지 않기
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** 답을 기다리는 동안 — 상대 말풍선 자리에 점 세 개 · '답을 만드는 중' · 기다린 초. 내장 모델이면 CPU 로 계산해 오래 걸린다고 알린다 */
-function Thinking({ local }: { local: boolean }) {
+function Thinking({ engine, local }: { engine: ChatEngine; local: boolean }) {
   const [sec, setSec] = useState(0);
   useEffect(() => {
     const t0 = Date.now();
@@ -416,7 +554,7 @@ function Thinking({ local }: { local: boolean }) {
           <span className="size-1.5 animate-bounce rounded-full bg-muted [animation-delay:0.15s]" />
           <span className="size-1.5 animate-bounce rounded-full bg-muted [animation-delay:0.3s]" />
         </span>
-        답을 만드는 중
+        {engine === "external" ? "외부 AI 가 답을 만드는 중" : "답을 만드는 중"}
         {/* 초는 1초마다 바뀌므로 화면 읽기 프로그램이 매번 읽지 않게 숨긴다 */}
         {sec > 0 && (
           <span className="num font-normal text-faint" aria-hidden>
@@ -424,24 +562,43 @@ function Thinking({ local }: { local: boolean }) {
           </span>
         )}
       </p>
-      {local && <p className="mt-1 text-[13px] text-muted">이 PC 에서 계산해 수십 초 걸릴 수 있습니다</p>}
+      {engine === "local" && local && <p className="mt-1 text-[13px] text-muted">이 PC 에서 계산해 수십 초 걸릴 수 있습니다</p>}
     </div>
   );
 }
 
 function Message({ m }: { m: Exclude<ChatMsg, ChatPreview> }) {
   if (m.role === "user")
-    return <p className="ml-auto w-fit max-w-[80%] rounded-2xl rounded-br-md bg-primary px-4 py-2 text-[14px] text-on-primary">{m.text}</p>;
-  if (m.role === "system")
     return (
+      <div className="ml-auto w-fit max-w-[80%]">
+        <p className="rounded-2xl rounded-br-md bg-primary px-4 py-2 text-[14px] text-on-primary">{m.text}</p>
+        {/* 밖으로 나간 질문은 표시해 둔다 — 한 대화에 두 엔진이 섞여도 어느 글이 나갔는지 알 수 있게 */}
+        {m.engine === "external" && (
+          <p className="mt-1 flex items-center justify-end gap-1 text-[12px] text-faint">
+            <Cloud className="size-3" aria-hidden />
+            외부 AI 로 보냄
+          </p>
+        )}
+      </div>
+    );
+  if (m.role === "system")
+    return m.failed ? (
+      // 답을 받지 못했다 — 실행 기록(등록했습니다 …)과 헷갈리지 않게 다른 아이콘 · 색으로
+      <p className="flex items-center justify-center gap-1.5 text-[12px] text-warn-text">
+        <TriangleAlert className="size-3.5 flex-none" aria-hidden />
+        {m.text}
+      </p>
+    ) : (
       <p className="flex items-center justify-center gap-1.5 text-[12px] text-faint">
         <CalendarCheck className="size-3.5" aria-hidden />
         {m.text}
       </p>
     );
+  const ext = m.engine === "external";
   return (
     <div className="w-fit max-w-[85%] rounded-2xl rounded-bl-md bg-surface-3 px-4 py-3 text-[14px]">
-      <p className="font-semibold">{m.text}</p>
+      {/* 내장 모델의 답은 목록 카드의 머리말(한 줄)이라 굵게, 외부 AI 의 답은 여러 줄 글이라 줄바꿈을 살려 보통 굵기로 — 글자 그대로 그린다(마크다운 · 링크로 바꾸지 않는다) */}
+      <p className={ext ? "whitespace-pre-wrap break-words leading-relaxed" : "font-semibold"}>{m.text}</p>
       {m.list && m.list.length > 0 && (
         <ul className="mt-2 space-y-1">
           {m.list.map((x, i) => {
@@ -471,6 +628,23 @@ function Message({ m }: { m: Exclude<ChatMsg, ChatPreview> }) {
           {m.link.label}
           <ArrowRight className="size-3.5" aria-hidden />
         </Link>
+      )}
+      {/* 외부 AI 의 답이 읽은 화면들 — 숫자를 원래 화면에서 확인할 수 있게 */}
+      {m.links && m.links.length > 0 && (
+        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+          {m.links.map((l) => (
+            <Link key={l.href} href={l.href} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
+              {l.label}
+              <ArrowRight className="size-3.5" aria-hidden />
+            </Link>
+          ))}
+        </p>
+      )}
+      {ext && (
+        <p className="mt-2 flex items-center gap-1 text-[12px] text-faint">
+          <Cloud className="size-3 flex-none" aria-hidden />
+          <span className="min-w-0 break-all">외부 AI{m.model ? ` · ${m.model}` : ""}</span>
+        </p>
       )}
     </div>
   );

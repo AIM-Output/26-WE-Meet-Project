@@ -5,7 +5,9 @@ LLM 호출 · 도구 실행 · 미리보기 · 확인 · 대화 기록은 전부
   - 도구가 읽을 값을 함수로 넘겨준다(chat 패키지는 이 백엔드를 import 하지 않는다):
       합친 캘린더(CALENDAR_SOURCES + C1 내 일정) · C1 모듈(확인된 쓰기) · F2 졸업요건 · F3 이번 학기 과목 · F7 급한 순 · F5 시험 · F6 수집 시작
       · 이번 학기 과목이 없으면 그 까닭(app/terms.py),
-  - /api/status 에 chat 칸(available · llmConfigured · model)을 싣는다.
+  - /api/status 에 chat 칸(available · llmConfigured · model · engine · external)을 싣는다.
+외부 AI(사용자가 동의하고 자기 API 키를 넣었을 때만 — F9 D6)의 연결 설정 · 키 금고 · 호출도 F9_Chat_agent 안에 있다.
+도구가 읽는 값은 엔진이 달라도 아래 함수들 그대로다 — 무엇을 밖으로 보낼지는 F9(chat/external_turn.py)가 고른다.
 각 읽기는 실패하면 빈 값이다 — 한 기능이 깨져도 대화는 '없음'으로 답한다.
 F9 쪽 모듈은 표준 라이브러리 + fastapi 만 쓰므로 이 백엔드의 .venv 에 더 설치할 것이 없다.
 

@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from conftest import Script, call, client
+from conftest import EXT_OFF, Script, call, client
 
 
 # ---------------------------------------------------------------- 보낼 때 · 받을 때 (AI 저장소 src/common.py 와 같은 규칙)
@@ -446,7 +446,8 @@ def test_api_before_download(local, world):
     c = client(world.deps())
     st = c.get("/api/chat/status").json()
     assert st == {"available": True, "llmConfigured": False, "model": "test-model",
-                  "local": {"model": {"name": "test-model", "bytes": len(local.model)}, "state": "absent"}}
+                  "local": {"model": {"name": "test-model", "bytes": len(local.model)}, "state": "absent"},
+                  **EXT_OFF}                                  # 외부 AI 는 동의 전 — 내장 모델이 없다고 대신 켜지지 않는다
     r = c.post("/api/chat", json={"text": "내일 일정 뭐 있어?"})
     assert r.status_code == 503 and r.json()["detail"] == local.L.TEXT["absent"]
     assert c.get("/api/chat/messages").json()["messages"][0]["text"] == "내일 일정 뭐 있어?"     # 사용자 문장은 남는다
