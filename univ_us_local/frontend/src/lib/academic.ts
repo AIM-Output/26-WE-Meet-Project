@@ -1,7 +1,7 @@
 // F1 학사일정 — GET /api/academic/events 가 주는 모양 (F1_Bachelor_agent/bachelor/service.py build_event 와 짝).
 // 요구사항정의서 F1 6절 `AcademicEvent`. 날짜는 캘린더와 같은 규칙: 종일 일정의 end 는 exclusive.
 
-import { addDays, fmtMD, fmtTime, parseLocal } from "./dates";
+import { addDays, fmtMD, fmtTime, parseLocal, toDateStr } from "./dates";
 
 export type AcademicType = "registration" | "tuition" | "course_reg" | "grade" | "exam" | "vacation" | "holiday" | "event" | "etc";
 
@@ -113,6 +113,32 @@ export function lastDay(e: Pick<AcademicEvent, "start" | "end" | "allDay">): Dat
   if (e.allDay) return addDays(end, -1);
   // 끝이 '다음 날 00:00' 이면 그 전날까지
   return end.getHours() === 0 && end.getMinutes() === 0 && end > s ? addDays(end, -1) : end;
+}
+
+/** 목록을 오늘(YYYY-MM-DD) 기준으로 나눈다 (F1-S06) — 셋 중 한 곳에만 들어간다.
+ *  past = 마지막 날이 어제까지 · now = 오늘 걸친 것(진행 중 포함, 먼저 끝나는 순) · next = 앞으로(날짜 미확인 포함, 받은 순서 그대로). */
+export function splitByToday(items: AcademicEvent[], today: string) {
+  const past: AcademicEvent[] = [];
+  const now: AcademicEvent[] = [];
+  const next: AcademicEvent[] = [];
+  const endKey = (e: AcademicEvent) => toDateStr(lastDay(e)!);
+  for (const e of items) {
+    if (e.start && endKey(e) < today) past.push(e);
+    else if (e.start && e.start.slice(0, 10) <= today) now.push(e);
+    else next.push(e);
+  }
+  now.sort((a, b) => endKey(a).localeCompare(endKey(b)));
+  return { past, now, next };
+}
+
+/** 시작한 달끼리 묶는다 — [['2026-12', …], ['', 날짜 미확인]] */
+export function byMonth(items: AcademicEvent[]): [string, AcademicEvent[]][] {
+  const m = new Map<string, AcademicEvent[]>();
+  for (const e of items) {
+    const k = (e.start ?? "").slice(0, 7);
+    m.set(k, [...(m.get(k) ?? []), e]);
+  }
+  return [...m.entries()];
 }
 
 /** '8/24(월) ~ 8/28(금)' · '8/5(화) 10:00' · '10/1(목) ~ 10/2(금) 16:00' · 마감만 있으면 '~ 11/28(토) 17:00' */

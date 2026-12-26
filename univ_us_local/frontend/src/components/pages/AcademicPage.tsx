@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CalendarCheck, CalendarPlus, CheckCheck, ChevronDown, ExternalLink, Inbox, Landmark, RefreshCw, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
 import { Page, PageHeader } from "@/components/ui/Layout";
@@ -17,14 +17,16 @@ import { api } from "@/lib/api";
 import { useAcademic } from "@/lib/useAcademic";
 import { useProfile } from "@/lib/useProfile";
 import { navigateQuery, useQueryParam } from "@/lib/useQueryState";
-import { academicPeriod, isConfirmed, lastDay, semesterLabel, toInputs, type AcademicEvent } from "@/lib/academic";
-import { fmtRelative, parseLocal, startOfDay, toDateStr } from "@/lib/dates";
+import { academicPeriod, byMonth, isConfirmed, lastDay, semesterLabel, splitByToday, toInputs, type AcademicEvent } from "@/lib/academic";
+import { fmtDateTime, fmtRelative, parseLocal, startOfDay, toDateStr } from "@/lib/dates";
 
 // /academic — 학기 전체 일정표 (Frontend-Route 6-3). 목록이고, 일정을 그리는 곳은 `/` 캘린더뿐이다.
 // 데이터: GET /api/academic/events 한 번 → 탭·학기 전환은 화면에서 거른다(재요청 없음, 6-9).
 
 const TABS = ["all", "mine", "review", "hidden"] as const;
 type Tab = (typeof TABS)[number];
+
+const monthTitle = (month: string) => (month ? `${month.slice(0, 4)}년 ${Number(month.slice(5))}월` : "날짜 미확인");
 
 function When({ e }: { e: AcademicEvent }) {
   if (!e.start) return null;
@@ -84,33 +86,18 @@ export default function AcademicPage() {
     return [...src].filter((e) => tab === "hidden" || !isFresh(e)).sort((a, b) => (a.start ?? "9").localeCompare(b.start ?? "9") || a.title.localeCompare(b.title));
   }, [tab, confirmed, hidden]);
 
-  const months = useMemo(() => {
-    const m = new Map<string, AcademicEvent[]>();
-    for (const r of rows) {
-      const k = (r.start ?? "").slice(0, 7);
-      m.set(k, [...(m.get(k) ?? []), r]);
-    }
-    return [...m.entries()];
-  }, [rows]);
-
-  // 첫 진입: 오늘 이후 첫 항목이 화면 위 1/3 지점에 오도록 (6-3). 새로 수집된 묶음이 있으면 그것이 먼저 보이게 맨 위에 둔다
-  const firstUpcoming = useRef<HTMLLIElement | null>(null);
-  const scrolled = useRef(false);
-  useEffect(() => {
-    if (scrolled.current || tab === "review" || new URLSearchParams(window.location.search).get("event")) return;
-    if (fresh.length > 0) {
-      scrolled.current = true;
-      return;
-    }
-    const el = firstUpcoming.current;
-    if (!el) return;
-    scrolled.current = true;
-    const top = el.getBoundingClientRect().top + window.scrollY - window.innerHeight / 3;
-    if (top > 0) window.scrollTo({ top });
-  }, [rows, tab, fresh.length]);
-
+  // 맨 위는 오늘 (6-3) — 지난 것은 접어 두고 버튼으로 편다. 화면을 나갔다 오면 다시 접힌다.
+  // 지난 학기를 골라 열었으면 지난 것을 보러 온 것이라 접지 않는다
+  const [pastOpen, setPastOpen] = useState(false);
   const todayKey = toDateStr(new Date());
-  let upcomingMarked = false;
+  const { past, now, next } = useMemo(() => splitByToday(rows, todayKey), [rows, todayKey]);
+  const pastSemester = !!data && sem < data.currentSemester;
+  const groups = [
+    ...(pastSemester || pastOpen ? byMonth(past).map(([m, items]) => ({ key: `past-${m}`, title: monthTitle(m), note: pastSemester ? "" : "지난 일정", items })) : []),
+    ...(now.length > 0 ? [{ key: "today", title: `오늘 · ${fmtDateTime(parseLocal(todayKey), false)}`, note: "먼저 끝나는 순", items: now }] : []),
+    ...byMonth(next).map(([m, items]) => ({ key: m, title: monthTitle(m), note: "", items })),
+  ];
+  const nextSemester = [...semesters].sort().find((s) => s > sem);
 
   // 헤더 메타: 원천 중 가장 최근 성공 시각 · 이 학기 건수 (F1-S04)
   const sources = (status?.sources ?? []).filter((s) => s.enabled);
@@ -223,36 +210,53 @@ export default function AcademicPage() {
       ) : (
         <div className="space-y-6">
           {fresh.length > 0 && <NewSection items={fresh} inMine={inMine} sem={sem} lastRunAt={status?.lastRunAt} />}
-          {months.map(([month, items]) => (
-            <section key={month} aria-labelledby={`m-${month}`}>
-              <h2 id={`m-${month}`} className="num sticky top-[var(--header-h)] z-10 -mx-1 mb-2 bg-bg/95 px-1 py-1.5 text-[14px] font-bold text-muted backdrop-blur">
-                {month ? `${month.slice(0, 4)}년 ${Number(month.slice(5))}월` : "날짜 미확인"}
+          {past.length > 0 && !pastSemester && (
+            <button type="button" className="btn btn-sm" aria-expanded={pastOpen} onClick={() => setPastOpen((v) => !v)}>
+              {`지난 일정 ${past.length}건 ${pastOpen ? "숨기기" : "보기"}`}
+              <ChevronDown className={`transition-transform ${pastOpen ? "rotate-180" : ""}`} aria-hidden />
+            </button>
+          )}
+          {groups.map((g) => (
+            <section key={g.key} aria-labelledby={`m-${g.key}`}>
+              <h2
+                id={`m-${g.key}`}
+                className={`num sticky top-[var(--header-h)] z-10 -mx-1 mb-2 bg-bg/95 px-1 py-1.5 text-[14px] font-bold backdrop-blur ${g.key === "today" ? "text-primary" : "text-muted"}`}
+              >
+                {g.title} {g.note && <span className="ml-1 text-[12px] font-normal text-faint">{g.note}</span>}
               </h2>
               <ul className="overflow-hidden rounded-xl border border-border bg-surface">
-                {items.map((e) => {
-                  // 날짜를 못 읽은 일정(이미지 공지)은 확인 필요에서 숨기면 숨김 탭에 날짜 없이 온다
-                  const last = lastDay(e);
-                  const past = !!last && toDateStr(last) < todayKey;
-                  const isFirst = !past && !upcomingMarked;
-                  if (isFirst) upcomingMarked = true;
-                  return (
-                    <EventRow
-                      key={e.id}
-                      e={e}
-                      past={past}
-                      added={inMine.has(e.id)}
-                      hiddenTab={tab === "hidden"}
-                      liRef={isFirst ? firstUpcoming : undefined}
-                      onRestore={() => {
-                        void update(e.id, { status: "restore" });
-                        toast("다시 보이게 했습니다");
-                      }}
-                    />
-                  );
-                })}
+                {g.items.map((e) => (
+                  <EventRow
+                    key={e.id}
+                    e={e}
+                    past={g.key.startsWith("past-")}
+                    added={inMine.has(e.id)}
+                    hiddenTab={tab === "hidden"}
+                    onRestore={() => {
+                      void update(e.id, { status: "restore" });
+                      toast("다시 보이게 했습니다");
+                    }}
+                  />
+                ))}
               </ul>
             </section>
           ))}
+          {/* 고른 학기의 일정이 다 지났을 때 — 빈 화면으로 두지 않고 까닭과 다음 학기로 가는 길을 준다 (전역 결정 G8) */}
+          {groups.length === 0 && fresh.length === 0 && (
+            <EmptyState
+              icon={<CalendarCheck />}
+              title={tab === "hidden" ? "숨긴 일정은 모두 지났습니다" : tab === "mine" ? "이 학기에 나에게 해당하는 남은 일정이 없습니다" : "이 학기에 남은 일정이 없습니다"}
+              action={
+                nextSemester && (
+                  <button type="button" className="btn btn-sm" onClick={() => setSemester(nextSemester)}>
+                    {semesterLabel(nextSemester)} 보기
+                  </button>
+                )
+              }
+            >
+              {semesterLabel(sem)} 일정 {past.length}건이 모두 지났습니다
+            </EmptyState>
+          )}
         </div>
       )}
 
@@ -267,7 +271,6 @@ function EventRow({
   past,
   added,
   hiddenTab,
-  liRef,
   onRestore,
   semesterChip,
 }: {
@@ -275,14 +278,13 @@ function EventRow({
   past: boolean;
   added: boolean;
   hiddenTab?: boolean;
-  liRef?: React.Ref<HTMLLIElement>;
   onRestore?: () => void;
   /** 신규 묶음은 학기를 가리지 않으므로 다른 학기 것에 학기를 붙인다 */
   semesterChip?: string | null;
 }) {
   const canAdd = !hiddenTab && !added && !past;
   return (
-    <li ref={liRef} className="border-b border-border last:border-b-0">
+    <li className="border-b border-border last:border-b-0">
       <div className={`flex items-center gap-3 px-3 py-3 transition-colors hover:bg-surface-2 md:px-4 ${past ? "opacity-55" : ""}`}>
         <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => navigateQuery({ event: e.id }, "push")}>
           <AcademicIcon type={e.type} />
