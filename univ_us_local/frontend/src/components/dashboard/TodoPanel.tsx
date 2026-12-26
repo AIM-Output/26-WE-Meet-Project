@@ -64,7 +64,7 @@ type Item = { id: string; title: string; when: Date; allDay: boolean; done: bool
 export default function TodoPanel({ onNewTodo }: { onNewTodo: () => void }) {
   const { events, refresh, setEvents, courseColor } = useAppData();
   const toast = useToast();
-  const { list } = useAssignments();
+  const { current } = useAssignments();
   const [tab, setTab] = useState<"open" | "done">("open");
 
   const items = useMemo(() => {
@@ -73,10 +73,10 @@ export default function TodoPanel({ onNewTodo }: { onNewTodo: () => void }) {
       if (ev.extendedProps.kind === "user" && ev.extendedProps.isTodo)
         out.push({ id: ev.id, title: ev.title, when: parseLocal(ev.start), allDay: ev.allDay, done: ev.extendedProps.done, kind: "todo", sub: ev.extendedProps.categoryLabel, color: ev.extendedProps.color, ev });
     }
-    for (const a of list)
+    for (const a of current)
       if (a.due) out.push({ id: a.id, title: a.title, when: a.due, allDay: false, done: !isOpen(a), kind: "deadline", sub: a.p.courseShort, color: courseColor(a.p.courseShort) ?? a.p.courseColor });
     return out;
-  }, [events, list, courseColor]);
+  }, [events, current, courseColor]);
 
   const openItems = items.filter((i) => !i.done).sort((a, b) => a.when.getTime() - b.when.getTime());
   const doneItems = items.filter((i) => i.done).sort((a, b) => b.when.getTime() - a.when.getTime());

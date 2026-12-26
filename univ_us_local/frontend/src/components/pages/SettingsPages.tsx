@@ -19,6 +19,7 @@ import { demoBoards, type SourceRow } from "@/lib/demo";
 import type { SchSource, SchSources } from "@/lib/scholarships";
 import type { ActSources } from "@/lib/activities";
 import { EclassSourceSection } from "@/components/assignments/EclassSource";
+import { RangeNote } from "@/components/term/TermParts";
 import type { FeedSettings, ReminderSettings } from "@/lib/assignments";
 import { RequirementsEditor } from "@/components/graduation/RequirementsEditor";
 import { useGradImport } from "@/lib/useGraduation";
@@ -157,6 +158,24 @@ export function ProfileSettings() {
           필수 항목 <b>{doc.missing.map((k) => FIELD_LABEL[k] ?? k).join(" · ")}</b> 을(를) 입력하면 졸업요건 기준이 붙고 학사일정 &lsquo;내 해당&rsquo;이 정확해집니다
         </Banner>
       )}
+      {doc.recheck && !imp.running && (
+        <Banner
+          tone="info"
+          action={
+            <>
+              <button type="button" className="btn btn-sm" onClick={() => void update({ confirmed: true })}>
+                그대로입니다
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => void imp.start()}>
+                <Download aria-hidden />
+                학사시스템에서 가져오기
+              </button>
+            </>
+          }
+        >
+          {doc.recheck.text}
+        </Banner>
+      )}
       <Section title="기본 정보">
         <Row
           label={
@@ -225,7 +244,7 @@ export function ProfileSettings() {
               학년 · 학적 <UsedBy f={["F1", "F11"]} />
             </>
           }
-          hint="학사일정 '내 해당' 판정에 쓰입니다"
+          hint="학사일정 '내 해당' 판정 · e클래스 과목이 없을 때의 이유(휴학 등)에 쓰입니다"
         >
           <select className="field field-sm w-auto" aria-label="학년" value={p.grade ?? ""} onChange={(e) => void update({ grade: e.target.value ? Number(e.target.value) : null })}>
             <option value="">학년</option>
@@ -628,7 +647,10 @@ export function SourcesSettings() {
       <AcademicSourcesSection />
 
       <Section title="학사정보시스템 (F2)">
-        <GraduationSource />
+        <RangeNote>지금까지 이수한 모든 학기의 성적. 저절로 다시 받지 않으므로 학기가 끝나면 졸업요건 화면이 다시 가져올 때를 알려 줍니다.</RangeNote>
+        <div className="mt-3">
+          <GraduationSource />
+        </div>
       </Section>
 
       <ScholarshipSourcesSection />
@@ -701,6 +723,7 @@ function ScholarshipSourcesSection() {
           <p>
             켜진 원천 <b className="num">{on.length}</b>곳 — 학교 전체 {by("school")} · 부서 {by("office")} · 사업단 {by("project")} · 내 단과대학·학과 {by("mine")}
           </p>
+          <RangeNote>게시판마다 최근 글 2쪽(처음 모을 때는 3쪽). 마감이 지났거나, 신청 기간을 못 읽은 채 60일이 지난 공고는 &lsquo;지난 공지&rsquo;로 접습니다.</RangeNote>
           <p className="text-[13px] text-muted">
             {last ? `마지막 수집 ${fmtRelative(last)}` : "아직 수집 전"} · {d.autosync ? `앱이 켜져 있으면 매일 ${d.slots.join(" · ")}` : "자동 수집 꺼짐(개발 모드)"} · 공개 게시판만, 로그인 불필요
           </p>
@@ -739,6 +762,7 @@ function ActivitySourcesSection() {
           <p>
             장학과 같은 원천에서 장학이 아닌 공지를 모읍니다 — 읽는 게시판 <b className="num">{on.length}</b>곳
           </p>
+          <RangeNote>게시판마다 최근 글 목록(처음 모을 때는 최근 45일 글). 마감이 지났거나, 신청 기간을 못 읽은 채 45일이 지난 공고는 &lsquo;지난 공지&rsquo;로 접습니다.</RangeNote>
           <p className="text-[13px] text-muted">
             {last ? `마지막 수집 ${fmtRelative(last)}` : "아직 수집 전"} · {d.autosync ? `앱이 켜져 있으면 매일 ${d.slots.join(" · ")} (장학 수집 뒤)` : "자동 수집 꺼짐(개발 모드)"} · 공개 게시판만
           </p>

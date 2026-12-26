@@ -13,6 +13,7 @@ from pathlib import Path
 _TMP = Path(tempfile.mkdtemp(prefix="f4test_"))
 os.environ["F4_DATA_DIR"] = str(_TMP / "f4data")
 os.environ["F6_AGENT_DIR"] = str(_TMP / "eclass")
+os.environ["F1_DATA_DIR"] = str(_TMP / "f1")          # 학기 기간(C1 terms) — 없으면 해마다 비슷한 날짜로 짐작한다
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest  # noqa: E402

@@ -82,12 +82,17 @@ def manifest_stamp() -> str:
         return ""
 
 
+def _courses() -> list[dict]:
+    """e클래스 과목 — 방금 끝난 학기 과목까지 (같은 과목이면 지금 목록의 것)."""
+    raw = [*(_read_json(C.ECLASS_PAST_COURSES, []) or []), *(_read_json(C.ECLASS_COURSES, []) or [])]
+    return [c for c in raw if isinstance(c, dict)]
+
+
 def activity_mods() -> dict[str, str]:
-    """활동 번호(cmid) → 모듈 이름. 자료의 종류(강의자료·게시판·과제)를 가르는 기준."""
+    """활동 번호(cmid) → 모듈 이름. 자료의 종류(강의자료·게시판·과제)를 가르는 기준.
+    목록에서 빠진 지난 학기 과목은 여기 없다 — 그때는 kind_of 가 경로·글로 가른다."""
     out: dict[str, str] = {}
-    for c in _read_json(C.ECLASS_COURSES, []) or []:
-        if not isinstance(c, dict):
-            continue
+    for c in _courses():
         for a in c.get("activities") or []:
             if isinstance(a, dict) and a.get("cmid"):
                 out[str(a["cmid"])] = str(a.get("mod", ""))
@@ -95,8 +100,7 @@ def activity_mods() -> dict[str, str]:
 
 
 def course_names() -> dict[str, str]:
-    return {str(c.get("id")): str(c.get("name", "")) for c in _read_json(C.ECLASS_COURSES, []) or []
-            if isinstance(c, dict) and c.get("id")}
+    return {str(c.get("id")): str(c.get("name", "")) for c in _courses() if c.get("id")}
 
 
 _STAMP_RE = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?")

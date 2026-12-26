@@ -10,6 +10,7 @@ import { useAppData } from "@/components/app/AppData";
 import { api } from "@/lib/api";
 import { closeQuery, navigateQuery, useQueryValue } from "@/lib/useQueryState";
 import { useMediaQuery } from "@/lib/useMediaQuery";
+import { useTerm } from "@/lib/useTerm";
 import { hm, TASK_LABEL, toMin, type PlacementPreview as Preview, type PlannedBlock, type PreviewDay, type SavedBlock } from "@/lib/placement";
 
 /** 블록 색 — 공부(채우기)는 청록, 과제·할 일은 연두 */
@@ -39,6 +40,7 @@ export default function PlacementPreview() {
 function PreviewBody({ range, onClose }: { range?: number; onClose: () => void }) {
   const toast = useToast();
   const { refresh } = useAppData();
+  const term = useTerm();
   const [data, setData] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -114,6 +116,8 @@ function PreviewBody({ range, onClose }: { range?: number; onClose: () => void }
 
   const s = data.state;
   const curRange = data.range.days;
+  // 이 기간에 수업이 없는 것이 맞는가 — 듣는 과목이 없거나(휴학·계절학기 안 들음) 아직 개강 전이면 '시간표 넣기'를 권하지 않는다 (G8)
+  const noClass = term && (term.reason || (term.phase === "before" && (!term.start || term.start > data.range.end)));
 
   return (
     <div className="space-y-4 pt-1" aria-busy={loading}>
@@ -145,7 +149,12 @@ function PreviewBody({ range, onClose }: { range?: number; onClose: () => void }
         {loading && <Spinner />}
       </div>
 
-      {!s.timetable && (
+      {!s.timetable && noClass && (
+        <Banner tone="neutral">
+          {term.reason ? `${term.reason.title} — 낮` : `${term.text} 그때까지 낮`} 시간 전체를 공강으로 봅니다
+        </Banner>
+      )}
+      {!s.timetable && !noClass && (
         <Banner tone="info" action={<Link href="/attendance?tab=timetable" className="btn btn-sm">시간표 넣기</Link>}>
           시간표가 없어 수업 시간을 빼지 못했습니다 — 낮 시간 전체를 공강으로 봅니다
         </Banner>

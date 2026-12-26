@@ -1,9 +1,14 @@
 """화면이 받는 모양 — 과목 요약 · 자료 한 줄 · 직접 추가 · 삭제 · 파일 열기 (F4-S01·S02·S05 · R02·R08)."""
+from datetime import datetime
+
 import pytest
 
 from textbook import catalog, config as C, service, store
 
 from conftest import COURSES, make_pdf
+
+
+OCT = datetime(2026, 10, 5, 9, 0)          # 2학기 중 — 타일 숫자는 지금 학기 것만 센다
 
 
 def courses_getter():
@@ -113,7 +118,7 @@ def test_scan_pdf_is_just_a_file(db):
     _scan(db)
     v = service.view(store.row(db, catalog.material_id("/k1")))
     assert v["state"] == "ok" and v["note"] == "" and v["textState"] == "none"
-    assert service.status_summary(db)["attention"] == 0
+    assert service.status_summary(db, now=OCT)["attention"] == 0
 
 
 def test_locked_file_needs_attention(db):
@@ -123,7 +128,7 @@ def test_locked_file_needs_attention(db):
     _scan(db)
     v = service.view(store.row(db, catalog.material_id("/k1")))
     assert (v["state"], v["stateLabel"]) == ("locked", "암호") and "암호" in v["note"]
-    assert service.status_summary(db)["attention"] == 1
+    assert service.status_summary(db, now=OCT)["attention"] == 1
     assert service.overview(db, courses_getter)["courses"][0]["attention"] == 1
 
 
@@ -137,12 +142,12 @@ def test_duplicate_state(db):
     _scan(db)
     v = service.view(store.row(db, catalog.material_id("/k9")))
     assert (v["state"], v["stateLabel"]) == ("duplicate", "중복") and v["dupOf"] == catalog.material_id("/k1")
-    assert service.status_summary(db)["attention"] == 0            # 중복은 안내만 한다
+    assert service.status_summary(db, now=OCT)["attention"] == 0            # 중복은 안내만 한다
 
 
 def test_status_summary(db):
     _scan(db)
-    s = service.status_summary(db)
+    s = service.status_summary(db, now=OCT)
     assert s["available"] and s["files"] == 4 and s["pages"] == 18 + 7 + 4 + 9 and s["courses"] == 2
 
 
@@ -254,3 +259,43 @@ def test_media_types():
 def test_safe_name_nfc():
     import unicodedata
     assert service.safe_name(unicodedata.normalize("NFD", "강의자료.pdf")) == "강의자료.pdf"
+
+
+# ---------------------------------------------------------------- 학기 (F4-R09, 전역 결정 G8)
+
+ALL_COURSES = [
+    {"id": "900", "name": "기초수학[1] (MAT1001)", "short": "기초수학", "semester": "2026-W", "color": "#3d6b8c"},
+    {"id": "100", "name": "운영체제[2] (CIS2001)", "short": "운영체제", "semester": "2026-2", "color": "#3d6b8c"},
+    {"id": "200", "name": "컴퓨터네트워크[1] (ECE3026)", "short": "컴퓨터네트워크", "semester": "2026-2", "color": "#a0522d"},
+]
+
+
+def test_overview_shows_this_term_and_keeps_the_last_one(db):
+    catalog.scan(db)
+    winter = datetime(2027, 1, 5, 9, 0)
+    o = service.overview(db, lambda: ALL_COURSES, semester=None, now=winter)
+    assert o["semester"] == "2026-W" and o["totals"]["files"] == 0 and o["materials"] == []
+    assert [(c["id"], c["files"]) for c in o["courses"]] == [("900", 0)]                    # 자료가 없는 과목도 보여 준다
+    assert [(s["id"], s["count"], s["current"]) for s in o["semesters"]] == [("2026-W", 0, True), ("2026-2", 4, False)]
+    past = service.overview(db, lambda: ALL_COURSES, semester="2026-2", now=winter)
+    assert {c["id"] for c in past["courses"]} == {"100", "200"} and past["totals"]["files"] == 4
+    assert past["courses"][0]["semesterName"] == "2학기"
+    # 과목 화면은 학기를 고르지 않아도 그 과목의 학기로 열린다
+    one = service.overview(db, lambda: ALL_COURSES, course="100", semester=None, now=winter)
+    assert one["semester"] == "2026-2" and len(one["materials"]) == 3
+    assert service.overview(db, lambda: ALL_COURSES, now=winter)["semester"] is None        # 'all'
+
+
+def test_semester_from_upload_dates_when_eclass_does_not_know_the_course(db):
+    catalog.scan(db)
+    o = service.overview(db, lambda: [], now=datetime(2027, 1, 5, 9, 0))
+    # 200 은 개강 전(8/25)에 올라온 자료뿐이다 — 학기와 학기 사이는 다음 학기로 본다
+    assert {c["id"]: c["semester"] for c in o["courses"]} == {"100": "2026-2", "200": "2026-2"}
+
+
+def test_status_counts_this_term(db):
+    catalog.scan(db)
+    s = service.status_summary(db, lambda: ALL_COURSES, now=datetime(2027, 1, 5, 9, 0))
+    assert (s["semester"], s["files"], s["allFiles"]) == ("2026-W", 0, 4)
+    s = service.status_summary(db, lambda: ALL_COURSES, now=datetime(2026, 10, 5, 9, 0))
+    assert (s["semester"], s["files"], s["courses"]) == ("2026-2", 4, 2)

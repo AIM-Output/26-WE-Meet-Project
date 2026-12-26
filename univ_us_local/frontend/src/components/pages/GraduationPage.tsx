@@ -185,6 +185,21 @@ export default function GraduationPage() {
           </Banner>
         )}
         <CurriculumBanner d={d} reload={g.reload} />
+        {d.data.refresh && !imp.running && (
+          <Banner
+            tone={d.data.refresh.ready ? "warn" : "neutral"}
+            action={
+              d.data.refresh.ready && (
+                <button type="button" className="btn btn-sm" onClick={() => void imp.start()}>
+                  <Download aria-hidden />
+                  다시 가져오기
+                </button>
+              )
+            }
+          >
+            {d.data.refresh.text}
+          </Banner>
+        )}
         {imp.running && <SyncBanner state="running">학사정보시스템에서 이수 내역을 가져오는 중입니다 — 1분쯤 걸립니다</SyncBanner>}
         <ImportProblemBanner imp={imp} />
         {d.unmapped.length > 0 && (

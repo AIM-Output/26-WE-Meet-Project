@@ -4,6 +4,8 @@
   - 캘린더에는 마감이 있고 사라지지 않은 것만 (마감 없는 과제는 목록에만, 8절)
   - 제출 완료 = e클래스 값. 내가 체크함 = 사용자 값. 둘 다면 제출 완료만 보인다(승격, F6-R32)
   - 탭: 진행 중(미완료 · 마감 전 또는 마감 없음) / 완료(제출 완료 · 내가 체크함) / 지난 마감(미완료 · 마감 지남)
+  - 학기 (F6-R60~R64): 기본은 학사일정이 말하는 지금 학기(C1 terms). 지난 학기 것은 학기를 골라서 본다 — 단 아직 마감 전이거나
+    마감이 2주 안인 미제출은 지금 학기 화면에도 함께 보인다(carry)
 """
 from __future__ import annotations
 
@@ -15,7 +17,8 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import config as C
-from . import reconcile, store
+from . import reconcile, semesters, store
+from .semesters import Book, terms
 
 COURSE_RE = re.compile(r"^(?P<short>.*?)\s*\[(?P<section>\d+)\]\s*\((?P<code>[A-Za-z0-9]+)\)\s*$")
 NEW_HOURS = 24                  # 처음 본 지 이 시간 안이면 '새 과제'
@@ -63,20 +66,40 @@ def parse_due(s: Optional[str]) -> Optional[datetime]:
 
 # ---------------------------------------------------------------- 과목
 
-def courses() -> list[dict]:
-    """courses.json → 과목 목록 (색은 목록 순서대로 — 캘린더·출결(F3)이 같은 색을 쓴다)."""
-    raw = _read(C.COURSES_FILE, []) or []
+def _course(cid: str, name: str, url: str, color: str, activities: int, semester: str, current: bool) -> dict:
+    parts = split_course(name)
+    return {"id": cid, "name": name, "short": parts["short"], "code": parts["code"], "section": parts["section"], "url": url,
+            "color": color, "activityCount": activities, "semester": semester, "semesterLabel": terms.label(semester),
+            "current": current}
+
+
+def courses(con: Optional[sqlite3.Connection] = None) -> list[dict]:
+    """courses.json → 지금 e클래스 '나의 강의실'에 있는 과목 (색은 목록 순서대로 — 캘린더·출결(F3)이 같은 색을 쓴다).
+    semester 는 그 목록의 학기 — 학사일정의 지금 학기보다 늦거나 빠를 수 있다(e클래스는 종강 며칠 뒤에 바뀐다)."""
+    if con is None:
+        with store.connect() as c:
+            return courses(c)
+    semesters.ensure(con)
+    sid = semesters.eclass_state(con)["semester"]
+    book = {r["id"]: r["semester"] for r in con.execute("SELECT id, semester FROM courses")}
     out = []
-    for i, c in enumerate(raw):
+    for i, c in enumerate(_read(C.COURSES_FILE, []) or []):
         if not isinstance(c, dict):
             continue
-        parts = split_course(c.get("name", ""))
-        out.append({
-            "id": str(c.get("id", i)), "name": c.get("name", ""), "short": parts["short"], "code": parts["code"],
-            "section": parts["section"], "url": c.get("url", ""), "color": C.COURSE_PALETTE[i % len(C.COURSE_PALETTE)],
-            "activityCount": len(c.get("activities", []) or []),
-        })
+        cid = str(c.get("id", i))
+        out.append(_course(cid, c.get("name", ""), c.get("url", ""), C.COURSE_PALETTE[i % len(C.COURSE_PALETTE)],
+                           len(c.get("activities", []) or []), book.get(cid) or sid or terms.of(None), True))
     return out
+
+
+def all_courses(con: Optional[sqlite3.Connection] = None) -> list[dict]:
+    """모아 온 모든 과목 — 지난 학기 것까지(최근 학기부터). 강의자료(F4)·시험(F5)·출결(F3)이 지난 학기에도 이름·색을 쓴다."""
+    if con is None:
+        with store.connect() as c:
+            return all_courses(c)
+    semesters.ensure(con)
+    return [{**_course(c["id"], c["name"], c["url"], c["color"], len(c["activities"]), c["semester"], c["current"]),
+             "dropped": c["dropped"]} for c in semesters.courses(con)]
 
 
 # ---------------------------------------------------------------- 보기
@@ -89,8 +112,8 @@ def _attachments(raw: str) -> list[dict]:
     return [{"name": Path(str(p).replace("\\", "/")).name, "path": str(p)} for p in paths if p]
 
 
-def view(r: sqlite3.Row, color_of: dict[str, str], now: datetime) -> dict:
-    """원장 한 줄 → 화면용 과제 (목록·상세·캘린더 extendedProps 공용)."""
+def view(r: sqlite3.Row, book: Optional[Book], now: datetime) -> dict:
+    """원장 한 줄 → 화면용 과제 (목록·상세·캘린더 extendedProps 공용). book = 과목 장부(학기·색), 없으면 날짜로 짐작한다."""
     parts = split_course(r["course"])
     due = parse_due(r["due"])
     submitted = bool(r["submitted"])
@@ -98,10 +121,14 @@ def view(r: sqlite3.Row, color_of: dict[str, str], now: datetime) -> dict:
     done = submitted or user_done
     first = datetime.fromisoformat(r["first_seen"]) if r["first_seen"] else None
     att = _attachments(r["attachments"])
+    semester = book.semester(r["course_id"], r["due"], r["first_seen"]) if book else terms.of(due or first)
     return {
         "id": r["id"], "cmid": r["cmid"] or "", "title": r["name"], "type": r["type"], "source": r["source"],
         "course": r["course"], "courseId": r["course_id"], "courseShort": parts["short"], "courseCode": parts["code"],
-        "courseColor": color_of.get(r["course"]) or color_of.get(r["course_id"]) or "#64748b",
+        "courseColor": (book.color(r["course_id"], r["course"]) if book else None) or "#64748b",
+        "semester": semester, "semesterName": terms.short(semester),
+        # 지난 학기 것이지만 지금 학기 화면에도 보인다 — 제출이 확인되지 않은 것(내가 체크한 것도: 체크하자마자 사라지면 되돌릴 수 없다)
+        "carry": book.carries(semester, due, not submitted) if book else False,
         "due": iso(r["due"]), "start": iso(r["start"]), "url": r["url"],
         "status": r["status"], "submitted": submitted, "graded": r["graded"], "description": r["description"],
         "attachments": att, "attachmentCount": len(att),
@@ -115,14 +142,6 @@ def view(r: sqlite3.Row, color_of: dict[str, str], now: datetime) -> dict:
         "done": done, "overdue": bool(due and due < now and not done),
         "legacyId": reconcile.legacy_id(r["url"], r["course"], r["name"], r["due"]) if r["due"] else None,
     }
-
-
-def _colors() -> dict[str, str]:
-    m: dict[str, str] = {}
-    for c in courses():
-        m[c["name"]] = c["color"]
-        m[c["id"]] = c["color"]
-    return m
 
 
 def _rows(con: sqlite3.Connection, include_removed: bool = False) -> list[sqlite3.Row]:
@@ -158,9 +177,10 @@ def to_event(a: dict) -> dict:
 
 
 def calendar_events(con: sqlite3.Connection, now: Optional[datetime] = None) -> list[dict]:
+    """마감이 있는 과제 전부 — 지난 학기 것도 캘린더에는 그대로 남는다(지난 달을 넘겨 보면 보인다)."""
     now = now or datetime.now()
-    colors = _colors()
-    return [to_event(view(r, colors, now)) for r in _rows(con) if r["due"]]
+    book = Book(con, now)
+    return [to_event(view(r, book, now)) for r in _rows(con) if r["due"]]
 
 
 def tab_of(a: dict) -> str:
@@ -170,11 +190,14 @@ def tab_of(a: dict) -> str:
 
 
 def list_assignments(con: sqlite3.Connection, tab: Optional[str] = None, course: Optional[str] = None,
-                     include_removed: bool = False, now: Optional[datetime] = None) -> dict:
-    """GET /api/assignments — 탭·과목으로 거른 목록과 탭별 건수. 순서: 진행 중·지난 마감은 마감 순, 완료는 최근 순."""
+                     include_removed: bool = False, now: Optional[datetime] = None, semester: Optional[str] = None) -> dict:
+    """GET /api/assignments — 학기·탭·과목으로 거른 목록과 탭별 건수. 순서: 진행 중·지난 마감은 마감 순, 완료는 최근 순.
+    semester 를 비우면 지금 학기(+ 이어지는 지난 학기 것), 'all' 이면 모은 것 전부."""
     now = now or datetime.now()
-    colors = _colors()
-    items = [view(r, colors, now) for r in _rows(con, include_removed)]
+    book = Book(con, now)
+    every = [view(r, book, now) for r in _rows(con, include_removed)]
+    sid = semesters.resolve(semester, book.current)
+    items = [a for a in every if semesters.in_view(a, sid, book.current)]
     if course:
         items = [a for a in items if course in (a["courseId"], a["courseShort"], a["course"])]
     counts = {"open": 0, "done": 0, "past": 0}
@@ -185,14 +208,16 @@ def list_assignments(con: sqlite3.Connection, tab: Optional[str] = None, course:
         items = [a for a in items if tab_of(a) == tab and not a["removed"]]
         if tab != "open":
             items.sort(key=lambda a: a["due"] or "", reverse=True)
-    return {"items": items, "counts": counts, "updatedAt": store.get_meta(con, "updated_at")}
+    return {"items": items, "counts": counts, "updatedAt": store.get_meta(con, "updated_at"), "semester": sid,
+            "semesters": semesters.options(book, [a for a in every if not a["removed"]])}
 
 
 def detail(con: sqlite3.Connection, iid: str, now: Optional[datetime] = None) -> dict:
     r = con.execute("SELECT * FROM items WHERE id = ?", (iid,)).fetchone()
     if not r:
         raise NotFound("과제가 없습니다")
-    a = view(r, _colors(), now or datetime.now())
+    now = now or datetime.now()
+    a = view(r, Book(con, now), now)
     hist = []
     for h in con.execute("SELECT * FROM changes WHERE item_id = ? ORDER BY seq DESC LIMIT 20", (iid,)):
         hist.append({"kind": h["kind"], "at": h["at"], "before": json.loads(h["before"]) if h["before"] else None,
@@ -227,7 +252,7 @@ def patch(con: sqlite3.Connection, iid: str, user_done: Optional[bool] = None, e
         con.execute(f"UPDATE items SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?", (*sets.values(), iid))
         store.touch(con)
     r = con.execute("SELECT * FROM items WHERE id = ?", (iid,)).fetchone()
-    return view(r, _colors(), now)
+    return view(r, Book(con, now), now)
 
 
 def migrate_legacy(con: sqlite3.Connection, user_done: dict[str, bool], estimates: dict[str, float],
@@ -267,16 +292,19 @@ def migrate_legacy(con: sqlite3.Connection, user_done: dict[str, bool], estimate
 # ---------------------------------------------------------------- 요약
 
 def summary(con: sqlite3.Connection, now: Optional[datetime] = None) -> dict:
-    """/api/status 의 F6 칸 — 기능 타일 숫자와 updatedAt."""
+    """/api/status 의 F6 칸 — 기능 타일 숫자와 updatedAt. 숫자는 지금 학기 화면에 보이는 것만 센다(지난 학기 것이 배지에 쌓이지 않게)."""
     now = now or datetime.now()
     soon_until = now + timedelta(days=3)
-    colors = _colors()
-    open_n = soon = overdue = new = 0
-    for r in _rows(con):
-        a = view(r, colors, now)
+    book = Book(con, now)
+    every = [view(r, book, now) for r in _rows(con)]
+    open_n = soon = overdue = new = total = 0
+    for a in every:
+        if not semesters.in_view(a, book.current, book.current):
+            continue
+        total += 1
         if a["done"]:
             continue
-        due = parse_due(r["due"])
+        due = parse_due(a["due"])
         if a["overdue"]:
             overdue += 1
             continue
@@ -285,13 +313,17 @@ def summary(con: sqlite3.Connection, now: Optional[datetime] = None) -> dict:
             soon += 1
         if a["isNew"]:
             new += 1
-    total = con.execute("SELECT COUNT(*) FROM items WHERE removed_at IS NULL").fetchone()[0]
+    state = semesters.eclass_state(con)
     return {"updatedAt": store.get_meta(con, "updated_at"), "reconciledAt": store.get_meta(con, "reconciled_at"),
-            "counts": {"total": total, "open": open_n, "soon": soon, "overdue": overdue, "new": new}}
+            "counts": {"total": total, "open": open_n, "soon": soon, "overdue": overdue, "new": new},
+            "semester": book.current, "semesters": semesters.options(book, every),
+            "list": {**state, "semesterLabel": terms.label(state["semester"])}}     # e클래스 '나의 강의실'이 지금 보여 주는 학기·과목 수
 
 
 def ensure_reconciled(con: sqlite3.Connection) -> Optional[dict]:
-    """수집 JSON 이 원장보다 새로우면 반영한다 (runner 가 반영하지 못한 경우의 안전망). 반영했으면 결과."""
+    """수집 JSON 이 원장보다 새로우면 반영한다 (runner 가 반영하지 못한 경우의 안전망). 반영했으면 결과.
+    앱을 올린 뒤 처음이면 과목의 학기를 짚어 두고, 학기가 바뀔 때 사라짐으로 돌렸던 과제를 되돌린다(semesters.ensure)."""
+    semesters.ensure(con)
     if reconcile.stale(con):
         return reconcile.apply(con, full=False)
     return None

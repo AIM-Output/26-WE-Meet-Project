@@ -205,6 +205,32 @@ def test_attendance(world, make):
     assert m["text"] == "'미적분' 과목을 찾지 못했습니다" and m["link"]["href"] == "/attendance"
 
 
+def test_attendance_after_the_term_ends(world, make):
+    """종강 뒤(F9-R25) — 이번 학기 과목으로 답하고, 이름을 말한 과목이 없으면 막 끝난 학기에서 찾아 학기를 붙인다."""
+    world.courses = [
+        {"id": "w1", "name": "계절과목", "short": "계절과목", "excluded": False, "timetable": {"meetings": []},
+         "summary": {"totalCount": 0, "remaining": 0, "level": None, "levelLabel": "—"}},
+        {"id": "c1", "name": "운영체제(01)", "short": "운영체제", "excluded": False, "past": "2학기",
+         "summary": {"totalCount": 30, "remaining": 2.0, "level": "caution", "levelLabel": "주의"}},
+    ]
+    m = post(make(Script(call("get_attendance"))), "출결").json()["messages"][1]
+    assert m["text"] == "계절과목 출결 — 시간표 없음 · 남은 결석은 시간표를 넣으면 계산합니다"        # '남은 결석 0회'가 아니다
+    m = post(make(Script(call("get_attendance", course="운영체제"))), "운영체제 결석").json()["messages"][1]
+    assert m["text"] == "운영체제(2학기) 출결 — 주의 · 남은 결석 2회"
+
+
+def test_says_why_when_there_are_no_courses(world, make):
+    """이번 학기 과목이 없으면 왜 없는지 — 화면의 빈 자리와 같은 말 (전역 결정 G8)."""
+    world.no_courses = {"code": "leave", "title": "휴학 중이라 1학기 과목이 없습니다", "text": "학적이 바뀌었으면 프로필을 고쳐 주세요."}
+
+    def ask(name, **args):
+        return post(make(Script(call(name, **args))), "알려줘").json()["messages"][1]["text"]
+    assert ask("get_attendance") == "휴학 중이라 1학기 과목이 없습니다. 학적이 바뀌었으면 프로필을 고쳐 주세요."
+    assert ask("list_assignments", group="this_week") == "이번 주 과제가 없습니다. 휴학 중이라 1학기 과목이 없습니다"
+    assert ask("get_exams") == "다가오는 시험이 없습니다. 휴학 중이라 1학기 과목이 없습니다"
+    assert ask("get_exams", upcoming=False) == "지난 시험이 없습니다"
+
+
 def test_assignments(world, make):
     world.ranked = [
         {"id": "a1", "title": "보고서", "courseShort": "소공", "kindLabel": "과제", "due": "2026-11-02T23:59:00", "group": "now"},

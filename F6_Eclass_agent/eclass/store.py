@@ -8,7 +8,9 @@
            **사용자 값(user_done · estimate_hours)은 수집이 건드리지 않는다** (F6-R34).
            사라지면 지우지 않고 removed_at 만 적는다 (F6-R23). 마감이 바뀌면 prev_due · changed_at (F6-R22).
   changes  신규·마감 변경·삭제·제출 확인·승격 이력. notified=0 인 것은 백엔드가 알림 센터로 보낸다 (F6-R42·R43)
+  courses  모아 온 과목 — **학기마다 남는다**(semesters.py). e클래스 '나의 강의실'이 새 학기로 바뀌어도 지난 학기 과목의 이름·색·활동을 지킨다
   meta     updated_at(화면 갱신 판단) · reconciled(마지막으로 반영한 deadlines.json 의 updated_at) · 알림 설정
+           · eclass_semester(마지막으로 본 e클래스 목록의 학기) · eclass_courses(그 목록의 과목 id)
   feed     새 글·자료 (공지 게시판 글 · 자료실 글 · 강의자료 파일) — manifest.json 에서 만든다(feed.py). 읽음 · 알림 보냄 · 기준선
 """
 from __future__ import annotations
@@ -66,6 +68,18 @@ CREATE TABLE IF NOT EXISTS changes (
     notified INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS changes_item ON changes(item_id);
+CREATE TABLE IF NOT EXISTS courses (
+    id         TEXT PRIMARY KEY,
+    semester   TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    url        TEXT NOT NULL DEFAULT '',
+    color      TEXT NOT NULL DEFAULT '',
+    seq        INTEGER NOT NULL DEFAULT 0,
+    activities TEXT NOT NULL DEFAULT '[]',
+    first_seen TEXT NOT NULL,
+    last_seen  TEXT NOT NULL,
+    dropped_at TEXT
+);
 CREATE TABLE IF NOT EXISTS feed (
     id          TEXT PRIMARY KEY,
     kind        TEXT NOT NULL,

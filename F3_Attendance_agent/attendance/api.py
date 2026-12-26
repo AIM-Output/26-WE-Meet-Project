@@ -1,13 +1,14 @@
 """대시보드(univ_us_local)에 붙이는 F3 API — FastAPI APIRouter. (Frontend-Route 8-7)
 
     GET    /api/attendance/summary?semester=          학기 · 과목(설정·시간표·회차·집계) · 합계 · 교시 시각 · 학사경고 · 공결 신청 바로가기
+                                                      semester 를 비우면 지금 학기(C1 terms). semesters = 과목이 있는 학기 + 지금 학기
     GET    /api/attendance/sessions?course=&from=&to= 회차 목록 (course 없으면 전체)
     PATCH  /api/attendance/sessions/{id}              출결 {attendance} · 휴강/되돌리기 {state} · 메모 {memo}
     POST   /api/attendance/sessions                   보강 추가 {courseId, date, periods, memo?}
     DELETE /api/attendance/sessions/{id}              내가 추가한 보강 지우기
     POST   /api/attendance/sessions/bulk              몰아서 입력 {items: [{id, attendance}]}
     PATCH  /api/attendance/courses/{id}               한도·지각 환산·누적 직접 조정·제외 · 종강 {earlyEnd} (수기 과목은 이름도)
-    PUT    /api/attendance/default-present            기본값 출석 켜기/끄기 {enabled, revert?} — 켜면 그 순간까지 끝난 수업을 채운다
+    PUT    /api/attendance/default-present            기본값 출석 켜기/끄기 {enabled, revert?, semester?} — 켜면 그 순간까지 끝난 수업을 채운다
     POST   /api/attendance/courses                    수기 과목 추가 {name, code?, section?, meetings?}
     DELETE /api/attendance/courses/{id}               수기 과목 지우기
     PUT    /api/attendance/timetable                  시간표 저장 {courses: [{courseId, meetings}], validFrom?} → 회차 재생성 결과
@@ -92,20 +93,22 @@ def build_router(get_courses: CoursesGetter, get_profile: ProfileGetter,
     r = APIRouter(prefix="/api/attendance", tags=["F3 출결"])
     jobs.on_change = on_change
 
-    def current(con, semester: Optional[str]) -> str:
-        return semester or service.current_semester(con, AC.load(), datetime.now().date())
+    def current(semester: Any = None) -> str:
+        if semester and not AC.terms.valid(str(semester)):
+            raise HTTPException(422, f"학기 형식이 잘못됐습니다: {semester!r} (예: 2026-2 · 2026-W)")
+        return semester or AC.semester_of(datetime.now().date())
 
     @r.get("/summary")
     def summary(semester: Optional[str] = None) -> dict:
         eclass = _safe(get_courses, None)
         with store.connect() as con:
-            return service.overview(con, semester, profile=_safe(get_profile, None), eclass=eclass, notify=notify)
+            return service.overview(con, current(semester), profile=_safe(get_profile, None), eclass=eclass, notify=notify)
 
     @r.get("/sessions")
     def sessions(course: Optional[str] = None, semester: Optional[str] = None,
                  from_: Optional[str] = Query(None, alias="from"), to: Optional[str] = None) -> list[dict]:
         with store.connect() as con:
-            _, courses = service.build_semester(con, current(con, semester), datetime.now())
+            _, courses = service.build_semester(con, current(semester), datetime.now())
         out = []
         for c in courses:
             if course and c["id"] != course:
@@ -155,44 +158,45 @@ def build_router(get_courses: CoursesGetter, get_profile: ProfileGetter,
             if not isinstance(body.get("enabled"), bool):
                 raise service.Invalid("enabled 는 true/false 입니다")
             with store.connect() as con:
-                return service.set_default_present(con, body["enabled"], revert=bool(body.get("revert")))
+                return service.set_default_present(con, body["enabled"], revert=bool(body.get("revert")),
+                                                   semester=body.get("semester"))
         return _errors(run)
 
     @r.post("/courses", status_code=201)
     def add_course(body: dict[str, Any] = Body(...), semester: Optional[str] = None) -> dict:
         def run():
             with store.connect() as con:
-                return service.add_manual_course(con, body, semester=current(con, semester or body.get("semester")))
+                return service.add_manual_course(con, body, semester=current(semester or body.get("semester")))
         return _errors(run)
 
     @r.delete("/courses/{cid}", status_code=204)
     def delete_course(cid: str, semester: Optional[str] = None) -> None:
         def run():
             with store.connect() as con:
-                service.delete_course(con, cid, semester=current(con, semester))
+                service.delete_course(con, cid, semester=current(semester))
         _errors(run)
 
     @r.put("/timetable")
     def put_timetable(body: dict[str, Any] = Body(...)) -> dict:
         def run():
             with store.connect() as con:
-                return service.save_timetable(con, body, semester=current(con, body.get("semester")), notify=notify)
+                return service.save_timetable(con, body, semester=current(body.get("semester")), notify=notify)
         return _errors(run)
 
     @r.delete("/timetable/{cid}")
     def revert_timetable(cid: str, semester: Optional[str] = None) -> dict:
         def run():
             with store.connect() as con:
-                return service.revert_timetable(con, cid, semester=current(con, semester))
+                return service.revert_timetable(con, cid, semester=current(semester))
         return _errors(run)
 
     @r.post("/timetable/import")
     def start_import(body: dict[str, Any] = Body(default_factory=dict)) -> dict:
         eclass = _safe(get_courses, None)
         with store.connect() as con:
-            sid = current(con, body.get("semester"))
-            if eclass is not None and sid == current(con, None):
-                service.sync_courses(con, sid, eclass)
+            sid = current(body.get("semester"))
+            if eclass is not None:
+                service.sync_courses(con, current(), eclass)
             targets = service.import_targets(con, sid)
         grade = (_safe(get_profile, None) or {}).get("grade")
         return jobs.start_import(sid, targets, grade)
@@ -205,7 +209,7 @@ def build_router(get_courses: CoursesGetter, get_profile: ProfileGetter,
     def put_semester(body: dict[str, Any] = Body(...)) -> dict:
         def run():
             with store.connect() as con:
-                sid = current(con, body.get("semester"))
+                sid = current(body.get("semester"))
                 service.set_semester(con, sid, body)
                 return service.resolve_semester(con, AC.load(), sid)
         return _errors(run)
@@ -235,7 +239,7 @@ def build_router(get_courses: CoursesGetter, get_profile: ProfileGetter,
     @r.get("/alerts")
     def alerts(semester: Optional[str] = None) -> list[dict]:
         with store.connect() as con:
-            return service.alert_history(con, current(con, semester))
+            return service.alert_history(con, current(semester))
 
     return r
 

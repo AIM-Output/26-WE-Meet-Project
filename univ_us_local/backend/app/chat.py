@@ -3,7 +3,8 @@
 LLM 호출 · 도구 실행 · 미리보기 · 확인 · 대화 기록은 전부 F9_Chat_agent 에 있다. 여기서는
   - 라우터(/api/chat*)를 include 하고,
   - 도구가 읽을 값을 함수로 넘겨준다(chat 패키지는 이 백엔드를 import 하지 않는다):
-      합친 캘린더(CALENDAR_SOURCES + C1 내 일정) · C1 모듈(확인된 쓰기) · F2 졸업요건 · F3 이번 학기 과목 · F7 급한 순 · F5 시험 · F6 수집 시작,
+      합친 캘린더(CALENDAR_SOURCES + C1 내 일정) · C1 모듈(확인된 쓰기) · F2 졸업요건 · F3 이번 학기 과목 · F7 급한 순 · F5 시험 · F6 수집 시작
+      · 이번 학기 과목이 없으면 그 까닭(app/terms.py),
   - /api/status 에 chat 칸(available · llmConfigured · model)을 싣는다.
 각 읽기는 실패하면 빈 값이다 — 한 기능이 깨져도 대화는 '없음'으로 답한다.
 F9 쪽 모듈은 표준 라이브러리 + fastapi 만 쓰므로 이 백엔드의 .venv 에 더 설치할 것이 없다.
@@ -17,7 +18,7 @@ from datetime import datetime
 from typing import Any, Callable, Optional, Sequence
 
 from . import config as C
-from . import attendance, calendar_events, eclass_data, exams, graduation, priority
+from . import attendance, calendar_events, eclass_data, exams, graduation, priority, terms
 
 _error: Optional[str] = None
 
@@ -52,25 +53,36 @@ def _safe(fn: Callable[..., Any], default: Any) -> Callable[..., Any]:
 
 
 def _attendance_courses() -> list[dict]:
-    """F3 이번 학기 과목(집계 포함) — 출결 화면과 같은 계산. 경고 판정·과목 동기화(부수효과)는 하지 않는다(F3 today() 와 같은 길)."""
+    """F3 이번 학기 과목(집계 포함) — 출결 화면과 같은 계산. 경고 판정·과목 동기화(부수효과)는 하지 않는다(F3 today() 와 같은 길).
+    막 끝난 학기(14일) 과목은 past(학기 이름)를 달아 뒤에 붙인다 — 과목 이름으로 물을 때만 쓴다 (F9-R25)."""
     f3 = attendance.f3
     if not f3:
         return []
     now = datetime.now()
     with f3.store.connect() as con:
         cal = f3.AC.load()
-        sid = f3.service.current_semester(con, cal, now.date())
-        _, courses = f3.service.build_semester(con, sid, now, cal)
+        current, *ended = f3.service.active_semesters(con, now.date())
+        courses = list(f3.service.build_semester(con, current, now, cal)[1])
+        for sid in ended:
+            name = f3.service.terms.short(sid)
+            courses += [{**c, "past": name} for c in f3.service.build_semester(con, sid, now, cal)[1]]
     return courses
 
 
+def _no_courses() -> Optional[dict]:
+    """이번 학기 과목이 하나도 없으면 그 까닭 {title, text …} — 화면의 빈 자리와 같은 말(C1 empty). 있으면 None (F9-R25)."""
+    return terms.block(eclass_data.status_block()).get("reason")
+
+
 def _exams_overview() -> dict:
-    """F5 시험 목록 {exams: 다가오는 것, past: 지난 것} — /exams 화면과 같은 계산(범위 계산은 뺀다)."""
+    """F5 시험 목록 {exams: 다가오는 것, past: 지난 것(최근부터)} — /exams 화면과 같은 계산(범위 계산은 뺀다).
+    학기를 가리지 않는다 — 대화에는 학기 고르기가 없어, 지금 학기만 넘기면 종강 다음 날 '지난 시험이 없습니다'가 된다 (F9-R25)."""
     f5 = exams.f5
     if not f5:
         return {"exams": [], "past": []}
     with f5.store.connect() as con:
-        return f5.service.overview(con, eclass_data.load_courses, None, with_scope=False)
+        ov = f5.service.overview(con, eclass_data.load_courses, "all", with_scope=False)
+    return {**ov, "past": sorted(ov["past"], key=lambda e: (e.get("date") or "", e.get("time") or ""), reverse=True)}
 
 
 def _deps(sources: Sequence[Source]):
@@ -79,6 +91,7 @@ def _deps(sources: Sequence[Source]):
         c1=calendar_events.c1,
         graduation=_safe(graduation.status, {"available": False}),
         attendance=_safe(_attendance_courses, []),
+        no_courses=_safe(_no_courses, None),
         assignments=_safe(priority.ranked, []),
         exams=_safe(_exams_overview, {"exams": [], "past": []}),
         start_sync=eclass_data.start_sync,

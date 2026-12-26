@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import FullCalendar, {
   type CalendarRef,
   type DateSelectInfo,
@@ -26,6 +26,7 @@ import type { AcademicProps, CalEvent, ClassProps, DeadlineProps, ExamProps, Stu
 import { typeMeta } from "@/lib/academic";
 import { ATT_LABEL } from "@/lib/attendance";
 import { TASK_LABEL } from "@/lib/placement";
+import { spanOf, type TermSpan } from "@/lib/term";
 import { daysUntil, deadlineDay, parseLocal, toDateStr } from "@/lib/dates";
 
 // C1 서비스 캘린더 — 월·주·목록·학기 뷰 (Frontend-Route 4절). FullCalendar 7 은 클래스명이 해시라
@@ -39,6 +40,20 @@ const VIEW_ITEMS: { key: CalView; label: string }[] = [
   { key: "list", label: "목록" },
   { key: "semester", label: "학기" },
 ];
+
+/** 학기 보기 — 그날이 들어 있는 학기의 달들을 한 화면에. 달 수가 학기마다 다르다(2학기 넉 달 · 겨울 석 달). 학기를 못 받았으면 넉 달씩 */
+function semesterView(spans: TermSpan[]) {
+  const base = { type: "multiMonth", multiMonthMaxColumns: 2 };
+  if (!spans.length) return { ...base, duration: { months: 4 } };
+  return {
+    ...base,
+    visibleRange: (day: Date) => {
+      const s = spanOf(spans, toDateStr(day))!;
+      const [year, month] = s.to.split("-").map(Number);
+      return { start: `${s.from}-01`, end: toDateStr(new Date(year, month, 1)) }; // 끝은 마지막 달의 다음 달 1일(그날은 빠진다)
+    },
+  };
+}
 
 type Extended = DeadlineProps | UserProps | AcademicProps | ClassProps | ExamProps | StudyProps;
 
@@ -240,8 +255,9 @@ export interface CalendarViewProps {
   events: CalEvent[];
   view: CalView;
   initialDate?: string;
+  spans: TermSpan[]; // 학기 보기의 칸 (서버가 정한다)
   onViewChange: (v: CalView) => void;
-  onDateChange: (key: string) => void;
+  onDateChange: (key: string | null) => void; // 달·날·학기 열쇠. 오늘이 든 기간이면 null
   onSelectRange: (start: Date, end: Date, allDay: boolean) => void;
   onEventClick: (id: string) => void;
   onEventMove: (id: string, start: Date, end: Date | null, allDay: boolean, revert: () => void) => void;
@@ -253,6 +269,7 @@ export default function CalendarView(props: CalendarViewProps) {
   const { events, view, initialDate, onViewChange, onDateChange, onSelectRange, onEventClick, onEventMove, onLockedMove, onNew } = props;
   const ref = useRef<CalendarRef>(null);
   const [title, setTitle] = useState("");
+  const [shown, setShown] = useState<string | null>(null); // 학기 보기에서 보고 있는 학기
   const [help, setHelp] = useState(false);
 
   const inputs = useMemo(() => {
@@ -274,11 +291,39 @@ export default function CalendarView(props: CalendarViewProps) {
 
   const api = () => ref.current?.getApi();
 
+  // 상태를 새로 받을 때마다 목록이 새 배열로 온다 — 내용이 같으면 그대로 둬야 캘린더가 다시 그려지지 않는다
+  const spanKey = JSON.stringify(props.spans);
+  const spans = useMemo<TermSpan[]>(() => JSON.parse(spanKey), [spanKey]);
+  const views = useMemo(() => ({ semester: semesterView(spans) }), [spans]);
+  const at = view === "semester" ? spans.findIndex((s) => s.id === shown) : -1;
+
+  /** 이전·다음 — 학기 보기는 달 수가 제각각이라 옆 학기로 바로 간다 */
+  const move = useCallback(
+    (step: -1 | 1) => {
+      const a = ref.current?.getApi();
+      if (!a) return;
+      if (at >= 0) {
+        if (spans[at + step]) a.gotoDate(spans[at + step].since);
+      } else if (step < 0) a.prev();
+      else a.next();
+    },
+    [at, spans],
+  );
+
   // URL 의 view 가 바뀌면 캘린더도 바꾼다
   useEffect(() => {
     const a = api();
     if (a && a.view.type !== FC_VIEW[view]) a.changeView(FC_VIEW[view]);
   }, [view]);
+
+  /** 보기 고르기 — 날짜 숫자를 누르면 탭에 없는 하루 보기로 들어가 view 는 그대로다. 같은 탭을 다시 눌러도 돌아오게 직접 바꾼다 */
+  const open = useCallback(
+    (v: CalView) => {
+      if (v === view) ref.current?.getApi().changeView(FC_VIEW[v]);
+      else onViewChange(v);
+    },
+    [view, onViewChange],
+  );
 
   // 키보드 (4-7): T 오늘 · ←→ 이동 · M W L S 뷰 · N 새 일정 · ? 도움말. 입력창·모달에서는 잡지 않는다.
   useEffect(() => {
@@ -290,12 +335,12 @@ export default function CalendarView(props: CalendarViewProps) {
       const k = e.key.toLowerCase();
       const map: Record<string, () => void> = {
         t: () => api()?.today(),
-        arrowleft: () => api()?.prev(),
-        arrowright: () => api()?.next(),
-        m: () => onViewChange("month"),
-        w: () => onViewChange("week"),
-        l: () => onViewChange("list"),
-        s: () => onViewChange("semester"),
+        arrowleft: () => move(-1),
+        arrowright: () => move(1),
+        m: () => open("month"),
+        w: () => open("week"),
+        l: () => open("list"),
+        s: () => open("semester"),
         n: onNew,
         "?": () => setHelp(true),
       };
@@ -307,16 +352,22 @@ export default function CalendarView(props: CalendarViewProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onViewChange, onNew]);
+  }, [move, open, onNew]);
 
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex items-center gap-1">
-          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => api()?.prev()} aria-label="이전 기간">
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => move(-1)} disabled={at === 0} aria-label={at >= 0 ? "이전 학기" : "이전 기간"}>
             <ChevronLeft aria-hidden />
           </button>
-          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => api()?.next()} aria-label="다음 기간">
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon btn-sm"
+            onClick={() => move(1)}
+            disabled={at >= 0 && at === spans.length - 1}
+            aria-label={at >= 0 ? "다음 학기" : "다음 기간"}
+          >
             <ChevronRight aria-hidden />
           </button>
           <h3 className="num min-w-[112px] px-1 text-[17px] font-bold tracking-tight" aria-live="polite">
@@ -327,7 +378,7 @@ export default function CalendarView(props: CalendarViewProps) {
           </button>
         </div>
         <div className="ml-auto flex items-center gap-1">
-          <Tabs items={VIEW_ITEMS} value={view} onChange={onViewChange} label="캘린더 보기" variant="pill" size="sm" />
+          <Tabs items={VIEW_ITEMS} value={view} onChange={open} label="캘린더 보기" variant="pill" size="sm" />
           <button type="button" className="btn btn-ghost btn-icon btn-sm hidden md:inline-flex" onClick={() => setHelp(true)} aria-label="단축키 도움말">
             <Keyboard aria-hidden />
           </button>
@@ -340,12 +391,20 @@ export default function CalendarView(props: CalendarViewProps) {
         locale={koLocale}
         initialView={FC_VIEW[view]}
         initialDate={initialDate}
-        views={{ semester: { type: "multiMonth", duration: { months: 4 }, multiMonthMaxColumns: 2 } }}
+        views={views}
         headerToolbar={false}
         datesSet={(info: DatesSetInfo) => {
-          setTitle(info.view.title);
-          const cs = info.view.currentStart;
-          onDateChange(info.view.type === "dayGridMonth" || info.view.type === "semester" ? toDateStr(cs).slice(0, 7) : toDateStr(cs));
+          const { type, currentStart, currentEnd } = info.view;
+          const first = toDateStr(currentStart);
+          const today = toDateStr(new Date());
+          const span = type === "semester" ? spans.find((s) => s.from === first.slice(0, 7)) : undefined;
+          setTitle(span?.label ?? info.view.title);
+          setShown(span?.id ?? null);
+          const now = span ? span === spanOf(spans, today) : first <= today && today < toDateStr(currentEnd); // 12월은 두 학기 칸에 다 있다
+          onDateChange(now ? null : (span?.id ?? (type === "dayGridMonth" || type === "semester" ? first.slice(0, 7) : first)));
+          // 학기 보기에서 달 이름을 누르면 캘린더가 스스로 월 보기로 간다 — 위쪽 탭도 따라가게 한다
+          const opened = VIEW_ITEMS.find((v) => FC_VIEW[v.key] === type)?.key;
+          if (opened && opened !== view) onViewChange(opened);
         }}
         height="auto"
         aspectRatio={1.35}
@@ -356,7 +415,8 @@ export default function CalendarView(props: CalendarViewProps) {
         dayCellTopClass="fc-top-right"
         dayCellTopContent={(info) => (
           <span className={`fc-daynum ${info.isOther ? "fc-daynum-other" : ""} ${info.isToday ? "fc-daynum-today" : ""}`}>
-            {info.date.getDate() === 1 && !info.isToday ? `${info.date.getMonth() + 1}월 1일` : info.date.getDate()}
+            {/* 학기 보기는 달마다 이름이 따로 있어 '12월 1일'까지 쓰지 않는다 — 좁은 칸에서 옆 날짜와 겹친다 */}
+            {info.date.getDate() === 1 && !info.isToday && view !== "semester" ? `${info.date.getMonth() + 1}월 1일` : info.date.getDate()}
           </span>
         )}
         dayCellClass={(info) => (info.dow === 0 || info.dow === 6 ? "fc-weekend" : "")}

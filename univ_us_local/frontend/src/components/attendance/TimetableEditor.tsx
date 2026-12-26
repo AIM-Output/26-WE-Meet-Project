@@ -1,12 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { CalendarRange, Clock, Download, ExternalLink, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, X } from "lucide-react";
 import { Banner } from "@/components/ui/Feedback";
 import { Chip } from "@/components/ui/Chip";
 import { Section, Toggle } from "@/components/ui/Layout";
 import { useToast } from "@/components/ui/Toast";
+import { ReasonAction } from "@/components/term/TermParts";
 import type { AttendanceApi } from "@/lib/useAttendance";
 import { useTimetableImport } from "@/lib/useAttendance";
 import {
@@ -23,6 +23,7 @@ import {
   type PeriodView,
 } from "@/lib/attendance";
 import { fmtMD, fmtShortStamp, parseLocal, toDateStr } from "@/lib/dates";
+import { useTerm } from "@/lib/useTerm";
 
 // 시간표 설정 탭 (F3-S06·S10, Frontend-Route 8-5).
 //   시간표 자동으로 가져오기 → 학사정보시스템 시간표 조회(로그인 불필요)에서 학수번호+분반으로 요일·교시를 채운다(자동 칩).
@@ -41,6 +42,8 @@ export function TimetableEditor({ data, att }: { data: AttendanceOverview; att: 
   const imp = useTimetableImport(att.reload);
   const courses = data.courses;
   const missing = courses.filter((c) => !c.excluded && !c.timetable.meetings.length);
+  const why = useTerm()?.reason;
+  const reason = data.semester.id === data.current ? why : null; // 지난 학기가 비어 있는 까닭은 아니다
   const p = imp.state?.progress;
 
   return (
@@ -62,8 +65,9 @@ export function TimetableEditor({ data, att }: { data: AttendanceOverview; att: 
       </div>
 
       {courses.length === 0 ? (
-        <Banner tone="warn" action={<Link href="/settings/sources" className="btn btn-sm">수집 원천</Link>}>
-          e클래스 동기화를 먼저 해 주세요 — 과목 목록은 e클래스에서 가져옵니다.
+        <Banner tone="info" action={reason && <ReasonAction reason={reason} />}>
+          {reason ? reason.title : "이 학기에 모아 둔 과목이 없습니다"}
+          <span className="font-normal"> — e클래스에 없는 과목은 아래에서 직접 넣을 수 있습니다</span>
         </Banner>
       ) : (
         missing.length > 0 && (

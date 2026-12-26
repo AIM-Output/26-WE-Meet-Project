@@ -86,11 +86,18 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 const enc = encodeURIComponent;
+/** 빈 값을 뺀 쿼리 문자열. semester 는 어디서나 같은 뜻이다 — 비우면 지금 학기, 'all' 은 전부, 학기 id 면 그 학기 (G8) */
+const query = (q: Record<string, string | null | undefined>) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v) p.set(k, v);
+  const qs = p.toString();
+  return qs ? `?${qs}` : "";
+};
 const json = (method: string, body?: unknown): RequestInit => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });
 
 export const api = {
   events: () => req<CalEvent[]>("/events"),
-  courses: () => req<Course[]>("/courses"),
+  courses: (semester?: string | null) => req<Course[]>(`/courses${query({ semester })}`),
   status: () => req<Status>("/status"),
   createEvent: (body: UserEventInput) => req<CalEvent>("/events", json("POST", body)),
   updateEvent: (id: string, body: Partial<UserEventInput>) => req<CalEvent>(`/events/${enc(id)}`, json("PATCH", body)),
@@ -98,7 +105,7 @@ export const api = {
   startSync: () => req<SyncState>("/sync", { method: "POST" }),
 
   // F6 과제·마감 (Frontend-Route 11-8) — 목록은 /api/events 의 deadline 을 그대로 쓰고, 바꾸는 요청만 여기로.
-  assignments: (tab?: "open" | "done" | "past") => req<AssignmentList>(`/assignments${tab ? `?tab=${tab}` : ""}`),
+  assignments: (q: { tab?: "open" | "done" | "past"; semester?: string | null } = {}) => req<AssignmentList>(`/assignments${query(q)}`),
   assignment: (id: string) => req<AssignmentView>(`/assignments/${enc(id)}`),
   /** userDone = 내가 체크함 · estimatedHours = 소요시간(null 이면 기본값으로) */
   patchAssignment: (id: string, body: { userDone?: boolean; estimatedHours?: number | null }) =>
@@ -117,9 +124,10 @@ export const api = {
   saveLoginCreds: (body: { username: string; password: string }) => req<LoginCreds>("/login/creds", json("PUT", body)),
   clearLoginCreds: () => req<LoginCreds>("/login/creds", { method: "DELETE" }),
   // E클래스 새 글·자료 (공지 · 자료실 글 · 강의자료) — 수집기가 받아 둔 것에서 만든다
-  eclassFeed: () => req<FeedList>("/eclass/feed"),
+  eclassFeed: (semester?: string | null) => req<FeedList>(`/eclass/feed${query({ semester })}`),
   eclassFeedItem: (id: string) => req<FeedItem>(`/eclass/feed/${enc(id)}`),
-  readFeed: (body: { ids?: string[]; read?: boolean; all?: boolean }) => req<FeedSummary & { updated: number }>("/eclass/feed/read", json("POST", body)),
+  /** all = 그 학기(semester, 비우면 지금 학기) 화면에 보이는 것 모두 */
+  readFeed: (body: { ids?: string[]; read?: boolean; all?: boolean; semester?: string | null }) => req<FeedSummary & { updated: number }>("/eclass/feed/read", json("POST", body)),
   feedSettings: () => req<FeedSettings>("/eclass/feed/settings"),
   putFeedSettings: (body: Partial<FeedSettings>) => req<FeedSettings>("/eclass/feed/settings", json("PUT", body)),
 
@@ -221,18 +229,12 @@ export const api = {
   syncCurriculum: () => req<CurriculumState["sync"]>("/graduation/curriculum/sync", { method: "POST" }),
 
   // F4 강의자료 (Frontend-Route 9-8) — 1차는 자료 목록·원문 열기까지. 파일은 서버가 스트림으로 준다(밖으로 안 나간다).
-  materials: (q: { course?: string | null; kind?: MaterialKind | null; q?: string; force?: boolean } = {}) => {
-    const p = new URLSearchParams();
-    if (q.course) p.set("course", q.course);
-    if (q.kind) p.set("kind", q.kind);
-    if (q.q) p.set("q", q.q);
-    if (q.force) p.set("force", "1");
-    const qs = p.toString();
-    return req<MaterialsOverview>(`/materials${qs ? `?${qs}` : ""}`);
-  },
+  materials: ({ force, ...q }: { course?: string | null; kind?: MaterialKind | null; q?: string; force?: boolean; semester?: string | null } = {}) =>
+    req<MaterialsOverview>(`/materials${query({ ...q, force: force ? "1" : null })}`),
   materialsStatus: () => req<MaterialsStatus & { scan: MaterialScan; source: MaterialsOverview["source"] }>("/materials/status"),
   /** 수집 폴더를 다시 훑는다. force = 쪽수·해시까지 다시 읽기 (파일을 밖에서 바꿨을 때) */
-  rescanMaterials: (force = false) => req<MaterialsOverview>(`/materials/scan${force ? "?force=1" : ""}`, { method: "POST" }),
+  rescanMaterials: (force = false, semester?: string | null) =>
+    req<MaterialsOverview>(`/materials/scan${query({ force: force ? "1" : null, semester })}`, { method: "POST" }),
   material: (id: string) => req<MaterialDetail>(`/materials/${enc(id)}`),
   deleteMaterial: (id: string) => req<{ deleted: string; title: string; updatedAt: string | null }>(`/materials/${enc(id)}`, { method: "DELETE" }),
   /** 직접 추가 — 본문이 파일 그대로다(백엔드에 python-multipart 를 깔지 않으려고, F4 api.py 머리 주석) */
@@ -273,7 +275,7 @@ export const api = {
     semester?: string,
   ) => req<MutationResult>(`/attendance/courses/${enc(id)}${semester ? `?semester=${enc(semester)}` : ""}`, json("PATCH", body)),
   /** 기본값을 출석으로 켜기/끄기 (F3-R27) — 켜면 그 순간까지 끝난 수업 중 빈 것을 출석으로. revert = 기본값으로 적은 출석 되돌리기 */
-  putDefaultPresent: (body: { enabled: boolean; revert?: boolean }) =>
+  putDefaultPresent: (body: { enabled: boolean; revert?: boolean; semester?: string }) =>
     req<{ filled: number; reverted: number; defaultPresent: DefaultPresentState; updatedAt: string | null }>("/attendance/default-present", json("PUT", body)),
   addAttCourse: (body: { name: string; code?: string; section?: string; meetings?: Meeting[] }, semester?: string) =>
     req<{ id: string; course: AttCourse }>(`/attendance/courses${semester ? `?semester=${enc(semester)}` : ""}`, json("POST", body)),

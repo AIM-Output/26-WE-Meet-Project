@@ -16,9 +16,10 @@
   <과목>/<활동>/<파일>              강의자료 파일
   <과목>/게시판/<게시판>/<날짜>_<제목>.md   공지·자료실 글 (+첨부)
   <과목>/과제/<과제>.md              과제 설명·첨부·마감·제출상태
-  deadlines.md / deadlines.json     마감 일정 (캘린더 + 과제 + 퀴즈, 날짜순)
+  deadlines.md / deadlines.json     마감 일정 (캘린더 + 과제 + 퀴즈, 날짜순) + semester = e클래스 목록의 학기 {'id': '2026-W', 'label': '2026년 겨울학기'}
   assignments.json                  과제 전체
-  courses.json                      과목·활동 목록 (동영상 제목 포함)
+  courses.json                      과목·활동 목록 (동영상 제목 포함) — e클래스 '나의 강의실'에 지금 있는 것(이번 학기)
+  courses_past.json                 함께 본 '방금 끝난 학기' 과목·활동 (끝난 뒤 TERM_GRACE_DAYS 까지, F6-R63)
   manifest.json                     내려받은 파일·글 목록
 """
 from __future__ import annotations
@@ -38,6 +39,7 @@ from bs4 import BeautifulSoup, Comment
 
 from . import config as C
 from .atomic import write_text as atomic_write_text
+from .semesters import terms
 
 MOD_RE = re.compile(r"/mod/([a-z0-9_]+)/view\.php\?id=(\d+)")
 UNSAFE_CHARS = re.compile(r'[\\/:*?"<>|\r\n\t]+')
@@ -420,7 +422,18 @@ def parse_course_list(soup: BeautifulSoup) -> list[dict] | None:
     return [] if boxes else None
 
 
-def find_courses(c: Client) -> list[dict] | None:
+class CourseList(list):
+    """과목 목록 + 그 화면 머리글의 학기 글자('2026년 겨울학기'). e클래스는 종강 며칠 뒤 목록을 통째로 새 학기로 바꾼다."""
+    label: str = ""
+
+    @property
+    def semester(self) -> dict | None:
+        """{'id': '2026-W', 'label': '2026년 겨울학기'} — 머리글을 못 읽었으면 None (semesters.list_semester 가 짐작한다)."""
+        sid = terms.from_eclass(self.label)
+        return {"id": sid, "label": self.label} if sid else None
+
+
+def find_courses(c: Client) -> CourseList | None:
     """수강 과목. [] = 이번 학기 수강 과목 없음(정상), None = 과목 목록 화면을 알아보지 못함(오류)."""
     for list_url in C.COURSE_LIST_URLS:
         soup = c.page(list_url)
@@ -429,9 +442,10 @@ def find_courses(c: Client) -> list[dict] | None:
         courses = parse_course_list(soup)
         if courses is None:
             continue
-        sem = text_of(soup.select_one(".course_semester .current_year"))
-        print(f"[과목 목록] {list_url} -> {len(courses)}개" + (f" ({sem})" if sem else ""))
-        return courses
+        out = CourseList(courses)
+        out.label = text_of(soup.select_one(".course_semester .current_year"))
+        print(f"[과목 목록] {list_url} -> {len(out)}개" + (f" ({out.label})" if out.label else ""))
+        return out
     return None
 
 
@@ -740,6 +754,8 @@ class Sync:
         self.quizzes: list[dict] = []
         self.videos: list[dict] = []
         self.courses_index: list[dict] = []
+        self.past_index: list[dict] = []        # 함께 본 지난 학기 과목 (끝까지 읽은 것만)
+        self.semester: dict | None = None       # e클래스 목록의 학기 {'id', 'label'}
         self.manifest.setdefault("pending_files", {})
         self._attachment_attempts: set[tuple[str, str]] = set()
         self._active_course_ids: set[str] | None = None
@@ -1080,6 +1096,58 @@ class Sync:
             self.stats["vod"] += 1
             print(f"   * [동영상] {title} — 출석인정 마감 {a.get('vodEnd') or '?'} / {status or '?'}")
 
+    # -- 과목 하나 -------------------------------------------------------
+    def visit(self, course: dict, only: set[str]) -> dict[str, dict]:
+        """과목 화면의 활동을 훑어 자료·글·과제·퀴즈·동영상을 모은다 → 활동 목록."""
+        print(f"\n== [{course['id']}] {course['name']}")
+        acts = find_activities(self.c, course)
+        counts = Counter(a["mod"] for a in acts.values())
+        print("   활동:", ", ".join(f"{k}x{v}" for k, v in counts.most_common()) or "없음")
+        for act in acts.values():
+            mod = act["mod"]
+            if mod in C.RESOURCE_MODULES and "files" in only:
+                self.collect_files(course, act)
+            elif mod == "ubboard" and "boards" in only:
+                if any(k in act["name"].lower() for k in C.BOARD_INCLUDE):
+                    try:
+                        self.collect_board(course, act)
+                    except Exception as e:
+                        self._soft(act["name"], e)
+                else:
+                    self.stats["board_excluded"] += 1
+            elif mod == "assign" and "assign" in only:
+                try:
+                    self.collect_assignment(course, act)
+                except Exception as e:
+                    self._soft(act["name"], e)
+            elif mod == "quiz" and "assign" in only:
+                self.collect_quiz(course, act)
+        if "assign" in only:
+            self.collect_videos(course, list(acts.values()))
+        return acts
+
+    def visit_past(self, courses: list[dict], only: set[str]) -> None:
+        """방금 끝난 학기의 과목도 성적 정정 기간까지 계속 본다 (F6-R63) — 늦은 제출 · 채점 · 성적 공고.
+        덤으로 보는 것이라 실패해도 이번 학기 수집을 막지 않는다. 끝까지 읽은 과목만 past_index 에 남긴다 — 못 읽은 과목의 과제를
+        원장이 '사라짐'으로 보지 않게."""
+        for course in courses:
+            before = self.stats["error"]
+            try:
+                acts = self.visit(course, only)
+            except SessionExpired:
+                raise
+            except Exception as e:                          # noqa: BLE001
+                print(f"   ! 지난 학기 과목을 보지 못했습니다: {'네트워크 오류' if is_network_error(e) else type(e).__name__}")
+                self.stats["past_error"] += 1
+                if is_network_error(e):
+                    break                                   # 연결이 끊긴 것이면 나머지도 다음 수집에서
+                continue
+            finally:
+                failed, self.stats["error"] = self.stats["error"] - before, before
+                self.stats["past_error"] += failed
+            if acts and not failed:
+                self.past_index.append({**course, "activities": list(acts.values())})
+
     # -- 캘린더 ---------------------------------------------------------
     def collect_calendar(self) -> list[dict]:
         soup = self.c.page(C.CALENDAR_URL)
@@ -1091,9 +1159,9 @@ class Sync:
 
     # -- 마감 일정 통합 --------------------------------------------------
     def write_deadlines(self, events: list[dict]):
-        items = merge_deadlines(events, self.assignments, self.quizzes, self.courses_index, self.videos)
+        items = merge_deadlines(events, self.assignments, self.quizzes, [*self.courses_index, *self.past_index], self.videos)
         now = datetime.now().strftime("%Y-%m-%d %H:%M")
-        save_json(C.DEADLINES_FILE, {"updated_at": now, "items": items})
+        save_json(C.DEADLINES_FILE, {"updated_at": now, "semester": self.semester, "items": items})
         lines = [f"# 마감 일정  (갱신: {now})", "", "| 마감 | 과목 | 종류 | 항목 | 상태 |", "|---|---|---|---|---|"]
         for i in items:
             flag = "(지남) " if i["due"] < now else ""
@@ -1190,6 +1258,17 @@ def _c3_login():
     return login
 
 
+def past_courses(courses: list[dict], header: dict | None) -> list[dict]:
+    """함께 볼 지난 학기 과목 — 원장에서 읽는다. 원장 문제로 이번 학기 수집이 막히지 않게 실패하면 빈 목록."""
+    from . import semesters, store
+    try:
+        with store.connect() as con:
+            return semesters.watch(con, courses, header)
+    except Exception as e:                                  # noqa: BLE001
+        print(f"   ! 지난 학기 과목을 읽지 못했습니다: {type(e).__name__}")
+        return []
+
+
 def _probe(p) -> None:
     """e클래스에 닿는지 먼저 본다 — 인터넷이 없을 때 '세션 만료'로 잘못 알리지 않게."""
     req = p.request.new_context(user_agent=C.USER_AGENT, timeout=20_000)
@@ -1243,43 +1322,26 @@ def run(dry_run: bool = False, courses_only: list[str] | None = None, only: set[
             if not courses:
                 # 휴학 · 방학 중 학기 전환처럼 이번 학기 수강 과목이 없는 학생 — 오류로 알리지 않고 빈 목록으로 끝낸다 (G7)
                 print("이번 학기 수강 과목이 없습니다 — 과제·자료 없이 캘린더 일정만 봅니다.")
+            s.semester = getattr(courses, "semester", None)
+            past = past_courses(courses, s.semester)
             if courses_only:
                 courses = [x for x in courses if x["id"] in courses_only]
+                past = [x for x in past if x["id"] in courses_only]
+            elif past:
+                print(f"방금 끝난 학기 과목 {len(past)}개도 함께 봅니다 (끝난 뒤 {C.TERM_GRACE_DAYS}일까지 — 늦은 제출·채점·성적 공고).")
+            watched = [*courses, *past]
 
             # 이전 실패 중 시도 횟수가 적은 파일부터 처리해 특정 파일이 뒤의 대기를 독점하지 않게 한다.
-            s.retry_pending_files(courses, only)
+            s.retry_pending_files(watched, only)
 
             for course in courses:
-                print(f"\n== [{course['id']}] {course['name']}")
-                acts = find_activities(c, course)
-                counts = Counter(a["mod"] for a in acts.values())
-                print("   활동:", ", ".join(f"{k}x{v}" for k, v in counts.most_common()) or "없음")
-                s.courses_index.append({**course, "activities": list(acts.values())})
-                for act in acts.values():
-                    mod = act["mod"]
-                    if mod in C.RESOURCE_MODULES and "files" in only:
-                        s.collect_files(course, act)
-                    elif mod == "ubboard" and "boards" in only:
-                        if any(k in act["name"].lower() for k in C.BOARD_INCLUDE):
-                            try:
-                                s.collect_board(course, act)
-                            except Exception as e:
-                                s._soft(act["name"], e)
-                        else:
-                            s.stats["board_excluded"] += 1
-                    elif mod == "assign" and "assign" in only:
-                        try:
-                            s.collect_assignment(course, act)
-                        except Exception as e:
-                            s._soft(act["name"], e)
-                    elif mod == "quiz" and "assign" in only:
-                        s.collect_quiz(course, act)
-                if "assign" in only:
-                    s.collect_videos(course, list(acts.values()))
+                s.courses_index.append({**course, "activities": list(s.visit(course, only).values())})
+            s.visit_past(past, only)
 
             events = s.collect_calendar() if "deadlines" in only else []
             if not courses_only:
                 save_json(C.COURSES_FILE, s.courses_index)
+                save_json(C.PAST_COURSES_FILE, s.past_index)
             # 메타데이터 JSON 은 --dry-run 에서도 갱신한다 (파일·글만 안 받는다). 과목을 골라 돌렸으면 전체 목록을 덮어쓰지 않는다.
             items = []
             if "assign" in only and not courses_only:
@@ -1289,7 +1351,7 @@ def run(dry_run: bool = False, courses_only: list[str] | None = None, only: set[
                 print(f"\n== 마감 일정 {len(items)}건 -> data/deadlines.md")
                 for i in items[:10]:
                     print(f"   {i['due']}  {i['course'][:18]:18s} {i['type']:6s} {i['name'][:40]}  {i['status']}")
-            s.retry_pending_files(courses, only)
+            s.retry_pending_files(watched, only)
             req.dispose()
     except SessionExpired:
         print("\n수집 도중 세션이 만료되었습니다. 다음 실행에서 자동 재인증을 시도합니다.")
@@ -1314,7 +1376,8 @@ def run(dry_run: bool = False, courses_only: list[str] | None = None, only: set[
 def _counts(s: Sync | None, c: Client | None) -> dict:
     if s is None:
         return {}
-    return {"courses": len(s.courses_index), "assignments": len(s.assignments), "quizzes": len(s.quizzes),
+    return {"courses": len(s.courses_index), "pastCourses": len(s.past_index),
+            "assignments": len(s.assignments), "quizzes": len(s.quizzes),
             "videos": len(s.videos),
             "files": s.stats.get("downloaded", 0), "posts": s.stats.get("post_saved", 0),
             "errors": s.stats.get("error", 0), "requests": c.requests if c else 0,

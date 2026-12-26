@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/Toast";
 import { useAppData } from "@/components/app/AppData";
 import { EclassSyncBanner, LoginButton } from "./EclassSyncBanner";
 import { LoginCredsButton } from "./LoginCreds";
+import { RangeNote } from "@/components/term/TermParts";
 import { api } from "@/lib/api";
 import { RUN_SOURCE_LABEL, fmtDuration, runResult, type EclassSource, type RunRecord } from "@/lib/assignments";
 import { fmtRelative, fmtShortStamp, fmtTime, parseLocal } from "@/lib/dates";
@@ -110,6 +111,9 @@ export function EclassSourceSection() {
         <EclassSyncBanner />
         {failed && <Banner tone="danger">수집 원천 정보를 불러오지 못했습니다: {failed}</Banner>}
         {login?.problem && <Banner tone="warn">{login.problem}</Banner>}
+        <RangeNote>
+          지금 수강 중인 과목의 과제·동영상·공지·강의자료 전부. 학기가 바뀌면 2주 동안은 지난 학기 과목도 함께 확인하고(늦은 제출·성적 공지), 모은 것은 학기별로 남겨 둡니다.
+        </RangeNote>
       </div>
 
       <Row

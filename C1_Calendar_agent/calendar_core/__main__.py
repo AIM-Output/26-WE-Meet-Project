@@ -6,14 +6,16 @@
     cli.py calendar_core done <id>                                             할 일 완료 토글
     cli.py calendar_core rm <id>                                               지우기
     cli.py calendar_core count                                                 건수 · DB 자리
+    cli.py calendar_core term [2027-01-05]                                     그날이 어느 학기인지 (모든 기능이 이 답을 쓴다)
 """
 from __future__ import annotations
 
 import argparse
 import sys
+from datetime import date
 
 from . import config as C
-from . import service, store
+from . import service, store, terms
 
 
 def _print(ev: dict) -> None:
@@ -41,10 +43,21 @@ def main(argv: list[str] | None = None) -> int:
     p_add.add_argument("--memo", default="")
 
     sub.add_parser("count", help="건수 · DB 자리")
+    sub.add_parser("term", help="그날이 어느 학기인지").add_argument("day", nargs="?", help="YYYY-MM-DD (비우면 오늘)")
     for name, help_text in (("done", "할 일 완료 토글"), ("rm", "지우기")):
         sub.add_parser(name, help=help_text).add_argument("id", type=int)
 
     args = ap.parse_args(argv)
+    if args.cmd == "term":                                  # 학사일정(F1)만 읽는다 — 내 일정 DB 를 열지 않는다
+        try:
+            t = terms.at(date.fromisoformat(args.day) if args.day else None)
+        except ValueError:
+            print("날짜는 YYYY-MM-DD 로 적습니다.", file=sys.stderr)
+            return 2
+        span = f"{t['start']} ~ {t['end']}" if t["start"] else "기간 미정"
+        guess = " · 학사일정이 없어 짐작한 날짜" if t["start"] and t["source"] != "academic" else ""
+        print(f"{t['id']}  {t['label']}  {span}  ({'기간 중' if t['phase'] == 'in' else '시작 전'}{guess})\n{t['text']}")
+        return 0
     store.init()
 
     if args.cmd == "list":

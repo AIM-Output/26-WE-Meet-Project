@@ -22,10 +22,12 @@ import { Banner, EmptyState, ErrorPanel, SkeletonList } from "@/components/ui/Fe
 import { Chip, StatusBadge } from "@/components/ui/Chip";
 import { Modal } from "@/components/ui/Modal";
 import { useAppData } from "@/components/app/AppData";
+import { PastTermBanner, TermEmpty, TermSelect } from "@/components/term/TermParts";
 import { api } from "@/lib/api";
 import { fmtMD, parseLocal } from "@/lib/dates";
 import { useStored } from "@/lib/storage";
 import { useMaterials } from "@/lib/useMaterials";
+import { useTermLine, useTermParam } from "@/lib/useTerm";
 import {
   KIND_FILTERS,
   KIND_TONE,
@@ -47,6 +49,7 @@ import { closeQuery, navigateQuery, useQueryValue } from "@/lib/useQueryState";
 // 내려받는 것이 전부다(F4-R01·R02·R04·R07·R08·R50~R52 · S01·S02·S05). 요약·예상 문제·질문(RAG)은 2026-11-28 정의에서
 // 폐기 — 탭·첫 사용 동의·예시 데이터를 같이 걷어냈다.
 // 과목 화면의 `←` 는 과목 목록으로, 대시보드는 오른쪽 위 버튼으로 간다 (2026-11-28 사용자 요청).
+// 과목 목록은 학기별이다 — 비우면 지금 학기, 지난 학기는 ?semester= 로 고른다 (F4-R09). 과목 화면은 어느 학기 과목이든 그대로 열린다.
 
 export default function CoursesPage() {
   const courseId = useQueryValue("course");
@@ -62,7 +65,9 @@ export default function CoursesPage() {
 
 function CourseList() {
   const { syncing, startSync } = useAppData();
-  const { data, loading, error, busy, reload, rescan } = useMaterials();
+  const [semester, setSemester] = useTermParam();
+  const termLine = useTermLine(semester);
+  const { data, loading, error, busy, reload, rescan } = useMaterials(null, null, semester);
   const courses = data?.courses ?? [];
   const withFiles = courses.filter((c) => c.files > 0);
 
@@ -72,12 +77,13 @@ function CourseList() {
         icon={<BookOpen />}
         title="강의자료"
         subtitle={
-          data
+          data?.totals.files
             ? `${data.totals.files}개 자료 · ${data.totals.pages}쪽 · ${data.totals.courses}과목`
-            : "과목을 고르면 자료를 보고 열어 볼 수 있습니다"
+            : (termLine ?? "과목을 고르면 자료를 보고 열어 볼 수 있습니다")
         }
         actions={
           <>
+            <TermSelect options={data?.semesters} value={semester} onChange={setSemester} />
             <button type="button" className="btn btn-sm" onClick={() => rescan()} disabled={busy}>
               <RefreshCw aria-hidden />
               다시 훑기
@@ -95,30 +101,22 @@ function CourseList() {
         <SkeletonList rows={4} />
       ) : (
         <>
-          {data && !data.source.eclass.available && (
+          {semester && (
+            <div className="mb-4">
+              <PastTermBanner semester={semester} onBack={() => setSemester(null)} />
+            </div>
+          )}
+          {data && !data.source.eclass.available && withFiles.length > 0 && (
             <Banner tone="warn" className="mb-4">
               아직 e클래스에서 자료를 받은 적이 없습니다 — <b>e클래스에서 가져오기</b>를 한 번 눌러 주세요.
             </Banner>
           )}
-          {withFiles.length === 0 ? (
-            <EmptyState
-              icon={<BookOpen />}
-              title="강의자료가 없습니다"
-              action={
-                <>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => void startSync()} disabled={syncing}>
-                    e클래스 동기화
-                  </button>
-                  <Link href="/settings/sources" className="btn btn-sm">
-                    수집 원천 설정
-                  </Link>
-                </>
-              }
-            >
-              e클래스 동기화를 하면 과목별 강의자료·첨부파일이 여기 모입니다
-            </EmptyState>
-          ) : (
-            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {withFiles.length === 0 && (
+            <TermEmpty icon={<BookOpen />} noun="강의자료" options={data?.semesters} semester={semester} onTerm={setSemester} />
+          )}
+          {/* 자료가 아직 없는 과목도 카드는 둔다 — 과목 화면에서 파일을 직접 추가할 수 있다 */}
+          {courses.length > 0 && (
+            <ul className={`grid gap-3 sm:grid-cols-2 lg:grid-cols-3 ${withFiles.length === 0 ? "mt-4" : ""}`}>
               {courses.map((c) => (
                 <li key={c.id}>
                   <button
@@ -165,10 +163,10 @@ function CourseList() {
 /* ---------------------------------------------------------------- 과목 화면 (F4-S02) */
 
 function CourseDetail({ id }: { id: string }) {
-  const { courses } = useAppData();
+  const { allCourses } = useAppData();
   const m = useMaterials(id);
   const mine = m.data?.courses.find((c) => c.id === id);
-  const course = courses.find((c) => c.id === id);
+  const course = allCourses.find((c) => c.id === id);
   const title = mine?.short || course?.short || "과목";
 
   return (

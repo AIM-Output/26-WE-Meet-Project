@@ -39,6 +39,13 @@ BUNDLED_CREDITS = ROOT / "credits" / "jnu-credits.json"   # 교학규정 [별표
 BUNDLED_CURRICULUM = ROOT / "curriculum"
 LOCAL_CURRICULUM = DATA_DIR / "curriculum"
 
+# ── C1 공통 학기 규칙 (calendar_core.terms — 전역 결정 G8) ──
+C1_AGENT_DIR = Path(os.environ.get("C1_AGENT_DIR") or PROJECT_ROOT / "C1_Calendar_agent")
+if str(C1_AGENT_DIR) not in sys.path:
+    sys.path.append(str(C1_AGENT_DIR))
+# 학기말 성적은 종강 2주쯤 뒤에 다 들어온다(2026-2: 종강 12/21, 성적제출 마감 1/4). 그 전에 가져온 내역에는 그 학기가 없다 (F2-R09)
+GRADES_DAYS = 14
+
 # ── 교육과정검색 (공개, 로그인 불필요 — C2 2절, 2026-09-28 실측) ──
 CURRICULUM_URL = "https://www.jnu.ac.kr/WebApp/web/DBM/ENG/CurriCulumn/CurriCulumnSM.aspx"
 REQUEST_INTERVAL = 1.5          # 초. 줄이지 말 것.

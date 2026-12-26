@@ -174,6 +174,7 @@ class World:
         self.grad = {"available": True, "hasData": True, "remaining": 32.0, "earned": 98.0, "required": 130,
                      "headline": "전공필수 2과목", "verdict": "진행 중"}
         self.courses = []
+        self.no_courses = None                       # 이번 학기 과목이 없는 까닭 {title, text}
         self.ranked = []
         self.exam_view = {"exams": [], "past": []}
         self.loaded = []
@@ -189,7 +190,8 @@ class World:
     def deps(self, chat=None, **over):
         from chat.tools import Deps
         kw = dict(load_events=self.load_events, c1=self.c1, graduation=lambda: self.grad,
-                  attendance=lambda: self.courses, assignments=lambda: self.ranked, exams=lambda: self.exam_view,
+                  attendance=lambda: self.courses, no_courses=lambda: self.no_courses,
+                  assignments=lambda: self.ranked, exams=lambda: self.exam_view,
                   start_sync=self.start_sync, sync_state=lambda: {"running": False}, chat=chat, now=lambda: self.now)
         kw.update(over)
         return Deps(**kw)

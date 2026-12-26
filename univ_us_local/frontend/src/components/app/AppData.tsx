@@ -14,7 +14,8 @@ import { useToast } from "@/components/ui/Toast";
 
 interface AppData {
   events: CalEvent[];
-  courses: Course[];
+  courses: Course[]; // 이번 학기 과목 (G8)
+  allCourses: Course[]; // 모아 온 과목 전부 — 지난 학기까지
   status: Status | null;
   loading: boolean;
   error: string | null;
@@ -83,6 +84,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
   const [events, setEvents] = useState<CalEvent[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
+  const [allCourses, setAllCourses] = useState<Course[]>([]);
   const [status, setStatus] = useState<Status | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -121,10 +123,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const [ev, st, cs] = await Promise.all([api.events(), api.status(), api.courses()]);
+      const [ev, st, cs, every] = await Promise.all([api.events(), api.status(), api.courses(), api.courses("all")]);
       setEvents(ev);
       setStatus(st);
       setCourses(cs);
+      setAllCourses(every);
       lastUpdated.current = st.updated_at;
       lastAttendance.current = st.attendance?.updatedAt;
       lastEclass.current = st.eclass?.updatedAt;
@@ -310,14 +313,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   );
 
   const colorMap = useMemo(() => {
+    // 이번 학기 과목이 먼저 — 이름이 같은 지난 학기 과목(재수강)이 있어도 이번 학기 색을 쓴다
     const m = new Map<string, string>();
-    for (const c of courses) {
-      m.set(c.id, c.color);
-      m.set(c.short, c.color);
-      m.set(c.name, c.color);
-    }
+    for (const c of [...courses, ...allCourses]) for (const k of [c.id, c.short, c.name]) if (!m.has(k)) m.set(k, c.color);
     return m;
-  }, [courses]);
+  }, [courses, allCourses]);
 
   const courseColor = useCallback(
     (key: string) => colorMap.get(key) ?? [...colorMap.entries()].find(([k]) => k.startsWith(key.replace(/\[.*$/, "")))?.[1],
@@ -328,6 +328,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     () => ({
       events,
       courses,
+      allCourses,
       status,
       loading,
       error,
@@ -350,7 +351,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       refreshProfile,
       updateProfile,
     }),
-    [events, courses, status, loading, error, running, courseColor, refresh, startSync, patchAssignment, loginRunning, startLogin, academic, academicError, academicRunning, refreshAcademic, updateAcademic, startAcademicSync, profile, profileError, refreshProfile, updateProfile],
+    [events, courses, allCourses, status, loading, error, running, courseColor, refresh, startSync, patchAssignment, loginRunning, startLogin, academic, academicError, academicRunning, refreshAcademic, updateAcademic, startAcademicSync, profile, profileError, refreshProfile, updateProfile],
   );
 
   return (

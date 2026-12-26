@@ -7,6 +7,7 @@
     대시보드 백엔드가 그대로 import 하고, 명령줄은 아무 파이썬 3.10+ 로 돈다.
 
 다른 폴더에서 읽는 것 (읽기만 한다)
+  - C1 calendar_core.terms                지금 학기 · 학기 이름 · 계절학기 기간 (전역 결정 G8 — 모든 기능이 같은 학기를 쓴다)
   - F6_Eclass_agent/data/courses.json     과목 목록 (F3-R01) — 대시보드에서는 백엔드가 같은 목록을 넘겨준다
   - F1_Bachelor_agent/data/academic.db    개강·종강·휴업일·학교 지정 보강일 (F3-R11·R12, F1-R01a)
   - F6_Eclass_agent/data/manifest.json + 게시판 글(.md)   과목 공지의 '휴강' → 그 회차를 자동으로 휴강 (2026-09-29 수정 ③)
@@ -21,10 +22,17 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent            # F3_Attendance_agent/
 PROJECT_ROOT = ROOT.parent
+
+# ── C1 공통 학기 규칙 (calendar_core.terms) ──
+C1_AGENT_DIR = Path(os.environ.get("C1_AGENT_DIR") or PROJECT_ROOT / "C1_Calendar_agent")
+if str(C1_AGENT_DIR) not in sys.path:
+    sys.path.append(str(C1_AGENT_DIR))
+from calendar_core import terms  # noqa: E402
 
 DATA_DIR = Path(os.environ.get("F3_DATA_DIR") or ROOT / "data")
 STATE_DIR = Path(os.environ.get("F3_STATE_DIR") or ROOT / "state")
@@ -109,6 +117,12 @@ EXCUSED_APPLY_DEADLINE = "사후 신청은 공결일 기준 2주 이내, 생리�
 
 # ── e클래스 공지의 휴강 (2026-09-29 수정 ③) ──
 NOTICE_RANGE_MAX_DAYS = 14      # '9월 16일~18일 휴강' 같은 기간은 이 길이까지만 펼친다
+
+# ── 학기가 끝난 뒤 (F3-R19, 전역 결정 G8) ──
+#   종강 다음 날부터 '지금 학기'는 계절학기지만, 마지막 주 수업의 출결은 아직 비어 있을 수 있다. 끝난 지 이만큼은
+#   '기본값을 출석으로'가 지난 학기도 함께 채우고, 그 뒤에 넣은 보강도 오늘 수업에 나온다.
+#   e클래스(F6)가 막 끝난 학기를 함께 모으는 날수와 같다 — 14일 (2026-12-26 사용자 결정)
+AFTER_TERM_DAYS = terms.GRACE_DAYS
 
 # ── e클래스 공지의 종강 (2026-11-27 추가) — 마지막 수업 뒤 회차를 모두 휴강으로 ──
 #   공지가 말한 마지막 수업 날이 학기 끝(종강)보다 이만큼 넘게 이르면 자동으로 걸지 않고 '확인 필요'로 묻는다.

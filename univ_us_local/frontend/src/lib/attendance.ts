@@ -3,6 +3,7 @@
 // 단위는 '회' — 수업한 날 하나가 1회다(전남대는 출석을 하루 단위로 부른다, 2026-09-29 수정).
 
 import type { Tone } from "@/components/ui/Chip";
+import type { TermOption } from "./term";
 
 export type Attendance = "present" | "absent" | "late" | "excused";
 export type Level = "safe" | "caution" | "danger" | "over";
@@ -244,7 +245,8 @@ export interface AttTotals {
 export interface AttendanceOverview {
   semester: SemesterInfo;
   current: string;
-  semesters: { id: string; label: string; start: string | null; end: string | null; current: boolean }[];
+  semesters: TermOption[]; // 과목이 있는 학기 + 지금 학기
+  active?: boolean; // 지금 학기이거나 막 끝난 학기(14일) — '기본값을 출석으로'가 채우는 범위
   courses: AttCourse[];
   totals: AttTotals;
   periods: PeriodView;
@@ -285,6 +287,7 @@ export interface AttendanceStatus extends Partial<AttTotals> {
   semester?: string;
   label?: string;
   semesterMissing?: boolean;
+  semesters?: TermOption[];
   updatedAt?: string | null;
   import?: TimetableImportState;
 }

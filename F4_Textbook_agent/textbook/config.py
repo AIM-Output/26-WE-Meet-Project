@@ -21,6 +21,8 @@ F4 = **e클래스 강의자료를 저절로 모아 보관하고, 앱 안에서 �
   - F6_Eclass_agent/data/manifest.json   내려받은 파일·글 목록 (F4-R01) — 파일마다 **e클래스에 올라온 시각**
                                          (`uploaded_at`, 파일 응답의 Last-Modified)과 게시글 작성일(`posts[].date`)
   - F6_Eclass_agent/data/courses.json    과목·활동 목록 — 활동 번호(cmid)로 자료의 종류를 가른다
+                         courses_past.json   방금 끝난 학기 과목 (F6 이 종강 뒤 2주 동안 함께 본다)
+  - C1 calendar_core.terms               지금 학기 · 학기 이름 (전역 결정 G8 — 모든 기능이 같은 학기를 쓴다)
   - F6_Eclass_agent/data/<과목>/…         수집 캐시 — 여기서 보관함으로 들여놓는다
 
 지키는 선 (학교 공지 「저작권 유의사항 안내」 · F4-R40~R42)
@@ -31,10 +33,16 @@ F4 = **e클래스 강의자료를 저절로 모아 보관하고, 앱 안에서 �
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent            # F4_Textbook_agent/
 PROJECT_ROOT = ROOT.parent
+
+# ── C1 공통 학기 규칙 (calendar_core.terms) ──
+C1_AGENT_DIR = Path(os.environ.get("C1_AGENT_DIR") or PROJECT_ROOT / "C1_Calendar_agent")
+if str(C1_AGENT_DIR) not in sys.path:
+    sys.path.append(str(C1_AGENT_DIR))
 
 DATA_DIR = Path(os.environ.get("F4_DATA_DIR") or ROOT / "data")
 LIBRARY_DIR = DATA_DIR / "materials"                     # 강의자료 보관함 — 여기가 자료의 주인이다 (아래 '보관' 참고)
@@ -47,6 +55,7 @@ ECLASS_DATA_DIR = Path(os.environ.get("F6_DATA_DIR") or F6_AGENT_DIR / "data")
 ECLASS_ROOT = ECLASS_DATA_DIR.parent                     # manifest 의 'data\<과목>\…' 이 이 폴더 기준
 ECLASS_MANIFEST = ECLASS_DATA_DIR / "manifest.json"
 ECLASS_COURSES = ECLASS_DATA_DIR / "courses.json"
+ECLASS_PAST_COURSES = ECLASS_DATA_DIR / "courses_past.json"
 
 # ── 자료로 받아들이는 확장자 ──
 # F6 가 내려받는 것과 같은 목록(F6 config.ALLOWED_EXT) + 직접 추가도 같은 기준으로 받는다.

@@ -1,7 +1,7 @@
 """F4 강의자료 — ../F4_Textbook_agent 의 API(textbook.api)를 이 서버에 붙인다.
 
 자료 목록 만들기(F6 수집 결과 읽기)·쪽수 읽기·파일 열기/내려받기는 전부 F4_Textbook_agent 에 있다. 여기서는
-  - 라우터(/api/materials*)를 include 하고 과목 목록(e클래스 courses.json)을 넘겨주고,
+  - 라우터(/api/materials*)를 include 하고 과목 목록(지난 학기까지 — F6 courses 표)을 넘겨주고,
   - /api/status 에 타일 숫자(자료 수·쪽수·확인 필요)를 싣는다.
 F4 쪽 모듈은 표준 라이브러리 + fastapi 만 쓰므로 이 백엔드의 .venv 에 더 설치할 것이 없다
 (업로드도 multipart 가 아니라 본문에 파일을 그대로 받는다 — python-multipart 를 깔지 않으려고).
@@ -40,7 +40,7 @@ f4 = _load()
 def router():
     if not f4:
         return None
-    return f4.build_router(eclass_data.load_courses)
+    return f4.build_router(eclass_data.load_all_courses)
 
 
 def touch() -> None:
@@ -57,7 +57,7 @@ def status() -> dict:
     if not f4:
         return {"available": False, "error": _error}
     try:
-        return f4.status_summary()
+        return f4.status_summary(eclass_data.load_all_courses)
     except Exception as e:                      # noqa: BLE001
         C.log_exc("materials.status")
         return {"available": False, "error": f"{type(e).__name__}: {e}"}

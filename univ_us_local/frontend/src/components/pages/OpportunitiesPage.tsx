@@ -35,6 +35,7 @@ import { api } from "@/lib/api";
 import { fmtRelative, parseLocal } from "@/lib/dates";
 import { GROUP_LABEL, RELEVANCE, type SchSource } from "@/lib/scholarships";
 import type { Interests } from "@/lib/profile";
+import { termLabel } from "@/lib/term";
 import {
   GRADE_TONE,
   PROGRESS_TONE,
@@ -731,7 +732,7 @@ function HistoryTab({ onChanged }: { onChanged: () => void }) {
   return (
     <div className="space-y-4">
       {h.semesters.map((g) => (
-        <Section key={g.semester} title={`${g.semester.replace("-", "년 ")}학기`} action={<span className="num text-[13px] text-muted">담음 {g.saved} · 지원 {g.applied} · 선정 {g.selected}</span>}>
+        <Section key={g.semester} title={termLabel(g.semester)} action={<span className="num text-[13px] text-muted">담음 {g.saved} · 지원 {g.applied} · 선정 {g.selected}</span>}>
           <ul className="divide-y divide-border">
             {g.items.map((it) => (
               <li key={it.id} className="flex flex-wrap items-center gap-3 py-3 text-[14px]">

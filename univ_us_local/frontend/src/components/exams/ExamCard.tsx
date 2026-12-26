@@ -2,9 +2,11 @@
 
 import { Check, CircleCheck, ExternalLink, ListChecks, Pencil, RotateCcw, Target, Trash2, TriangleAlert } from "lucide-react";
 import { Chip, CourseChip, StatusBadge } from "@/components/ui/Chip";
+import { CarryChip } from "@/components/term/TermParts";
 import { ProgressBar, StackedBar } from "@/components/ui/Progress";
 import { navigateQuery } from "@/lib/useQueryState";
 import { isPrep, pagesText, scopeText, TYPE_TONE, type Exam } from "@/lib/exams";
+import { useTerm } from "@/lib/useTerm";
 
 // 시험 카드 (Frontend-Route 10-3) — D-day · 과목 · 범위 · 진도 · 근거.
 // 공지에서 온 시험은 **근거 원문 링크**를 늘 보여 준다 (F5 9절 '신뢰').
@@ -32,6 +34,8 @@ export function ExamCard({
   onDelete: () => void;
 }) {
   const prep = isPrep(e);
+  const termId = useTerm()?.id;
+  const thisTerm = !termId || !e.semester || e.semester === termId; // '과목별 시험' 창에는 이번 학기 과목만 있다
   const plan = prep ? null : e.plan;
   const st = e.study && e.study.total > 0 ? e.study : null;
   const unit = st?.unit === "files" ? "개" : "쪽";
@@ -46,7 +50,8 @@ export function ExamCard({
             e.past ? "bg-surface-3 text-faint" : prep && e.ready ? "bg-ok-soft text-ok-text" : e.soon ? "bg-accent-soft text-accent-text" : "bg-surface-3 text-muted"
           }`}
         >
-          <span className="text-[20px] leading-tight font-bold">{e.ddayLabel}</span>
+          {/* 지난 학기 시험은 D+101 처럼 세 자리다 — 칸을 넘지 않게 */}
+          <span className={`leading-tight font-bold ${e.ddayLabel.length > 4 ? "text-[17px]" : "text-[20px]"}`}>{e.ddayLabel}</span>
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -54,6 +59,7 @@ export function ExamCard({
             <Chip tone={TYPE_TONE[e.type]} square>
               {e.typeLabel}
             </Chip>
+            <CarryChip p={e} />
             {prep && e.title && e.title !== e.typeLabel && <span className="text-[14px] text-muted">{e.title}</span>}
             {prep && e.ready && (
               <Chip tone="ok" icon={<CircleCheck aria-hidden />}>
@@ -98,10 +104,14 @@ export function ExamCard({
           {e.saidType && e.note && (
             <p className="mt-2 rounded-lg border border-dashed border-border-strong px-3 py-2 text-[13px] text-muted">
               {e.note}.{" "}
-              <button type="button" className="font-semibold text-primary hover:underline" onClick={() => navigateQuery({ setup: "courses" }, "push")}>
-                과목별 시험
-              </button>
-              에서 {e.saidTypeLabel}를 다시 켜면 시험으로 돌아갑니다.
+              {thisTerm && (
+                <>
+                  <button type="button" className="font-semibold text-primary hover:underline" onClick={() => navigateQuery({ setup: "courses" }, "push")}>
+                    과목별 시험
+                  </button>
+                  에서 {e.saidTypeLabel}를 다시 켜면 시험으로 돌아갑니다.
+                </>
+              )}
             </p>
           )}
           {e.needsReview && e.evidence[0] && (

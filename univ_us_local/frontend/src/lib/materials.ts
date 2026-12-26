@@ -4,6 +4,7 @@
 
 import type { Tone } from "@/components/ui/Chip";
 import { fmtDateTime, parseLocal } from "./dates";
+import type { TermOption } from "./term";
 
 export type MaterialKind = "lecture" | "board" | "assignment" | "upload";
 /** ok 이상 없음(배지 없음) · missing 파일 없음 · detached e클래스에서 내려감 · locked 암호 · duplicate 중복 */
@@ -108,6 +109,8 @@ export interface MaterialsOverview {
     uploadDir: string;
   };
   limits: { maxFileMB: number; allowedExt: string[] };
+  semester?: string | null; // 보고 있는 학기 (과목을 골랐으면 그 과목의 학기)
+  semesters?: TermOption[]; // count = 그 학기의 자료 수
   totals: MaterialTotals;
   courses: MaterialCourse[];
   materials: MaterialItem[]; // 서버는 시간순(올라온 순서)으로 준다
@@ -126,6 +129,9 @@ export interface MaterialsStatus {
   uploads?: number;
   attention?: number;
   eclassAvailable?: boolean;
+  semester?: string; // files·pages·courses 는 이 학기(지금 학기) 것
+  semesters?: TermOption[];
+  allFiles?: number; // 지난 학기까지 모은 자료 수
 }
 
 /** 상태 색 — 색만으로 구분하지 않는다(라벨은 서버가 stateLabel 로 준다). ok 는 배지를 그리지 않는다 */

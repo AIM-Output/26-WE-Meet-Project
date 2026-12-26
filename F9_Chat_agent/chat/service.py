@@ -726,23 +726,51 @@ def _norm(s: Any) -> str:
     return re.sub(r"\s+", "", str(s or "")).lower()
 
 
+def _find_courses(deps: Deps, courses: list[dict], want: str) -> list[dict]:
+    """과목 이름으로 찾기 — 이번 학기에 없으면 막 끝난 학기에서. 종강 뒤에도 '○○ 결석 몇 번?'에 답한다 (F9-R25)."""
+    def hit(rows: list[dict]) -> list[dict]:
+        return [c for c in rows if want in _norm(c.get("name")) or want in _norm(c.get("short"))]
+    return hit(courses) or hit(T.attendance_courses(deps, past=True))
+
+
+def _course_title(c: dict) -> str:
+    name = str(c.get("short") or c.get("name") or "")
+    return f"{name}({c['past']})" if c.get("past") else name
+
+
+def _uncounted(c: dict) -> Optional[str]:
+    """셀 수업이 하나도 없으면 그 까닭 — 이때의 '남은 결석 0회'는 더 빠질 수 없다는 뜻이 아니다. 셀 수 있으면 None."""
+    if (c.get("summary") or {}).get("totalCount") != 0:
+        return None
+    return "계산할 수업 없음" if (c.get("timetable") or {}).get("meetings") else "시간표 없음"
+
+
+def _why(deps: Deps) -> str:
+    """비었을 때 뒤에 붙이는 까닭 — 이번 학기 과목이 하나도 없을 때만. 화면의 빈 자리와 같은 말이다 (전역 결정 G8)."""
+    r = T.no_courses(deps)
+    return f". {r['title']}" if r else ""
+
+
 def _answer_attendance(con: sqlite3.Connection, deps: Deps, now: datetime, args: dict) -> dict:
     courses = T.attendance_courses(deps)
     link = {"label": "출결 열기", "href": "/attendance"}
     want = _norm(args.get("course"))
     if want:
-        courses = [c for c in courses if want in _norm(c.get("name")) or want in _norm(c.get("short"))]
+        courses = _find_courses(deps, courses, want)
         if not courses:
             return _say(con, now, f"'{str(args.get('course')).strip()}' 과목을 찾지 못했습니다", link=link)
     elif not courses:
-        return _say(con, now, "출결 데이터가 아직 없습니다. 출결 화면에서 시간표를 입력하세요", link=link)
+        r = T.no_courses(deps)
+        return _say(con, now, f"{r['title']}. {r.get('text') or ''}".strip() if r else
+                    "출결 데이터가 아직 없습니다. 출결 화면에서 시간표를 입력하세요", link=link)
     items = []
     for c in courses:
         s = c.get("summary") or {}
         rem = s.get("remaining")
         rem_txt = num(max(0, rem)) if isinstance(rem, (int, float)) and not isinstance(rem, bool) else num(rem)
-        item = {"title": str(c.get("short") or c.get("name") or ""), "when": str(s.get("levelLabel") or "—"),
-                "sub": f"남은 결석 {rem_txt}회"}
+        why = _uncounted(c)
+        item = {"title": _course_title(c), "when": why or str(s.get("levelLabel") or "—"),
+                "sub": "남은 결석은 시간표를 넣으면 계산합니다" if why else f"남은 결석 {rem_txt}회"}
         if c.get("id"):
             item["href"] = f"/attendance?course={quote(str(c['id']), safe=':')}"
         items.append(item)
@@ -762,7 +790,7 @@ def _answer_assignments(con: sqlite3.Connection, deps: Deps, now: datetime, args
         rows = [r for r in rows if r.get("group") == g]
         label = C.GROUP_LABEL[g]
     if not rows:
-        return _say(con, now, f"{label} 과제가 없습니다", link=link)
+        return _say(con, now, f"{label} 과제가 없습니다{_why(deps)}", link=link)
     items = []
     for r in rows[:C.LIST_MAX]:
         sub = " · ".join(str(x) for x in (r.get("courseShort"), r.get("kindLabel")) if x)
@@ -778,7 +806,7 @@ def _answer_exams(con: sqlite3.Connection, deps: Deps, now: datetime, args: dict
     link = {"label": "시험 열기", "href": "/exams"}
     noun = "다가오는 시험" if upcoming else "지난 시험"
     if not rows:
-        return _say(con, now, f"{noun}이 없습니다", link=link)
+        return _say(con, now, f"{noun}이 없습니다{_why(deps) if upcoming else ''}", link=link)
     items = []
     for e in rows[:C.LIST_MAX]:
         d = str(e.get("date") or "")

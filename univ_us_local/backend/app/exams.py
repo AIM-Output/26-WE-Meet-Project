@@ -1,7 +1,7 @@
 """F5 시험 공부 일정 — ../F5_Test_agent 의 API(exams.api)를 이 서버에 붙인다.
 
 공지에서 시험 찾기·역산 계산·학습 블록 등록·진도 추적은 전부 F5_Test_agent 에 있다. 여기서는
-  - 라우터(/api/exams* · /api/study-plans*)를 include 하고 과목 목록(e클래스 courses.json)을 넘겨주고,
+  - 라우터(/api/exams* · /api/study-plans*)를 include 하고 과목 목록(지난 학기까지 — F6 courses 표)을 넘겨주고,
   - /api/events 에 시험(kind=exam)과 학습 블록(kind=study)을 섞고 (C1 3절),
   - /api/status 에 타일 숫자(오늘 분량 · 다가오는 시험 · 확인 필요 · 밀림)를 싣고,
   - 시험 연기·진도 밀림 알림을 대시보드 알림 센터(F1 notifications 표, 헤더 종)에 넣는다.
@@ -54,14 +54,14 @@ def router(extra_blocks=None):
     """extra_blocks(start, end) — 공부 캘린더에 섞을 F8 공강 공부 블록 (main.py 가 placement.study_source(...) 를 넘긴다 — 이 블록은 전체 캘린더에는 없다)."""
     if not f5:
         return None
-    return f5.build_router(eclass_data.load_courses, notify=_notify, extra_blocks=extra_blocks)
+    return f5.build_router(eclass_data.load_all_courses, notify=_notify, extra_blocks=extra_blocks)
 
 
 def calendar_events(start: Optional[str] = None, end: Optional[str] = None) -> list[dict]:
     if not f5:
         return []
     try:
-        return f5.calendar_events(start, end, eclass_data.load_courses)
+        return f5.calendar_events(start, end, eclass_data.load_all_courses)
     except Exception:                           # noqa: BLE001 — 시험 DB 문제로 캘린더 전체가 죽지 않게
         return []
 
@@ -71,7 +71,7 @@ def today_block() -> dict:
     if not f5:
         return {"blocks": [], "text": "", "nextExam": None}
     try:
-        return f5.today_block(eclass_data.load_courses)
+        return f5.today_block(eclass_data.load_all_courses)
     except Exception:                           # noqa: BLE001
         return {"blocks": [], "text": "", "nextExam": None}
 
@@ -80,7 +80,7 @@ def study_targets(with_progress: bool = True) -> list[dict]:
     """공강 공부 대상 — 다가오는 시험 · 남은 진도율. F8 이 남는 공강에 넣을 과목을 고른다 (2026-10-07)."""
     if not f5:
         return []
-    return f5.study_targets(eclass_data.load_courses, with_progress)
+    return f5.study_targets(eclass_data.load_all_courses, with_progress)
 
 
 def sync() -> dict:
@@ -88,7 +88,7 @@ def sync() -> dict:
     if not f5:
         return {"available": False, "error": _error}
     try:
-        return f5.sync(eclass_data.load_courses, notify=_notify)
+        return f5.sync(eclass_data.load_all_courses, notify=_notify)
     except Exception as e:                      # noqa: BLE001
         return {"available": False, "error": f"{type(e).__name__}: {e}"}
 
@@ -106,7 +106,7 @@ def status() -> dict:
     if not f5:
         return {"available": False, "error": _error}
     try:
-        return f5.status_summary(eclass_data.load_courses, notify=_notify)
+        return f5.status_summary(eclass_data.load_all_courses, notify=_notify)
     except Exception as e:                      # noqa: BLE001
         C.log_exc("exams.status")
         return {"available": False, "error": f"{type(e).__name__}: {e}"}

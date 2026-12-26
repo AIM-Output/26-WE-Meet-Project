@@ -5,9 +5,11 @@ import { useAppData } from "@/components/app/AppData";
 import { useToast } from "@/components/ui/Toast";
 import { api } from "./api";
 import type { MaterialItem, MaterialKind, MaterialsOverview } from "./materials";
+import { useLatest } from "./useLatest";
 
 // F4 강의자료 — /courses 화면 데이터. 목록·쪽수·상태는 전부 서버(F4_Textbook_agent)가 만든 값 그대로 쓴다.
 // e클래스 동기화(F6)가 끝나 /api/status 의 materials.updatedAt 이 바뀌면 자동으로 다시 부른다 (F4-R05).
+// semester: null = 지금 학기, 학기 id = 그 학기. 과목을 고르면 서버가 그 과목의 학기로 본다 (F4-R09).
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -22,28 +24,32 @@ export interface UseMaterials {
   remove: (m: MaterialItem) => Promise<boolean>;
 }
 
-export function useMaterials(courseId?: string | null, kind?: MaterialKind | null): UseMaterials {
+export function useMaterials(courseId?: string | null, kind?: MaterialKind | null, semester: string | null = null): UseMaterials {
   const toast = useToast();
   const { status } = useAppData();
   const [data, setData] = useState<MaterialsOverview | null>(null);
+  const [shown, setShown] = useState<string | null>(null); // data 가 어느 학기 것인가
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const stamp = status?.materials?.updatedAt ?? null;
   const seen = useRef<string | null | undefined>(undefined);
+  const want = useLatest(semester);
 
   const load = useCallback(async () => {
     try {
-      const d = await api.materials({ course: courseId, kind });
+      const d = await api.materials({ course: courseId, kind, semester });
+      if (want.current !== semester) return; // 기다리는 사이 다른 학기를 골랐다
       setData(d);
+      setShown(semester);
       seen.current = d.updatedAt;
       setError(null);
     } catch (e) {
-      setError(msg(e));
+      if (want.current === semester) setError(msg(e));
     } finally {
       setLoading(false);
     }
-  }, [courseId, kind]);
+  }, [courseId, kind, semester, want]);
 
   useEffect(() => {
     void Promise.resolve().then(load);
@@ -58,8 +64,8 @@ export function useMaterials(courseId?: string | null, kind?: MaterialKind | nul
     async (force = false) => {
       setBusy(true);
       try {
-        const d = await api.rescanMaterials(force);
-        setData(courseId || kind ? await api.materials({ course: courseId, kind }) : d);
+        const d = await api.rescanMaterials(force, semester);
+        setData(courseId || kind ? await api.materials({ course: courseId, kind, semester }) : d);
         seen.current = d.updatedAt;
         const s = d.scan;
         toast(
@@ -73,7 +79,7 @@ export function useMaterials(courseId?: string | null, kind?: MaterialKind | nul
         setBusy(false);
       }
     },
-    [courseId, kind, toast],
+    [courseId, kind, semester, toast],
   );
 
   const upload = useCallback(
@@ -121,5 +127,6 @@ export function useMaterials(courseId?: string | null, kind?: MaterialKind | nul
     [load, toast],
   );
 
-  return { data, loading, error, busy, reload: load, rescan, upload, remove };
+  const mine = shown === semester; // 학기를 바꾼 직후에는 앞 학기 자료를 보이지 않는다
+  return { data: mine ? data : null, loading: loading || (!mine && !error), error, busy, reload: load, rescan, upload, remove };
 }

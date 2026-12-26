@@ -7,6 +7,7 @@ import { Section, Toggle } from "@/components/ui/Layout";
 import { Banner } from "@/components/ui/Feedback";
 import { Chip, StatusBadge, type Tone } from "@/components/ui/Chip";
 import { Modal } from "@/components/ui/Modal";
+import { RangeNote } from "@/components/term/TermParts";
 import { useAppData } from "@/components/app/AppData";
 import { sourceTitle, useAcademicSources } from "@/lib/useAcademicSources";
 import { closeQuery, navigateQuery, useQueryValue } from "@/lib/useQueryState";
@@ -87,6 +88,9 @@ export function AcademicSourcesSection() {
       <p className="-mt-1 mb-4 text-[13px] text-muted">
         네 곳에서 학사 일정을 모읍니다. 끄면 그곳에서 새로 받지 않고, 그곳에서만 온 일정은 목록·캘린더에서 빠집니다. 다시 켜면 그대로 돌아옵니다.
       </p>
+      <div className="mb-4">
+        <RangeNote>학사일정 표는 앞으로 올라온 것 전부와 지난 14개월, 공지는 최근 글에서 찾습니다. 화면은 1학기·2학기로 묶습니다(계절학기 일정은 앞 학기에 함께).</RangeNote>
+      </div>
       {src.error && !src.data ? (
         <Banner tone="danger">수집 원천을 불러오지 못했습니다 — {src.error}</Banner>
       ) : !src.data ? (

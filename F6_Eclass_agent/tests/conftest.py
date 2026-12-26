@@ -11,6 +11,7 @@ _TMP = Path(tempfile.mkdtemp(prefix="f6test_"))
 os.environ["F6_DATA_DIR"] = str(_TMP / "data")
 os.environ["F6_STATE_DIR"] = str(_TMP / "state")
 os.environ["C3_AGENT_DIR"] = str(_TMP / "c3")
+os.environ["F1_DATA_DIR"] = str(_TMP / "f1")          # 학기 기간(C1 terms)이 읽는 학사일정 — 없으면 날짜로 짐작한다
 os.environ["F6_TASKS"] = "off"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -40,8 +41,8 @@ def cal(cmid, due, mod="vod", course=0, name=None, start=""):
             "status": "", "source": "calendar"}
 
 
-def write_data(assignments=(), deadlines=None, stamp="2026-09-28 12:00", courses=COURSES):
-    """수집기가 쓰는 모양 그대로 — courses.json · assignments.json · deadlines.json."""
+def write_data(assignments=(), deadlines=None, stamp="2026-09-28 12:00", courses=COURSES, semester=None, past=None):
+    """수집기가 쓰는 모양 그대로 — courses.json · assignments.json · deadlines.json (+ 학기 머리글 · 함께 본 지난 학기 과목)."""
     from eclass import config as C
     C.DATA_DIR.mkdir(parents=True, exist_ok=True)
     (C.COURSES_FILE).write_text(json.dumps(list(courses), ensure_ascii=False), encoding="utf-8")
@@ -50,8 +51,33 @@ def write_data(assignments=(), deadlines=None, stamp="2026-09-28 12:00", courses
         deadlines = [{"due": a["due"], "start": "", "course": a["course"], "course_id": a["course_id"], "type": "과제",
                       "name": a["name"], "url": a["url"], "cmid": a["cmid"], "status": a["submitted"], "source": "assign"}
                      for a in assignments if a["due"]]
-    C.DEADLINES_FILE.write_text(json.dumps({"updated_at": stamp, "items": list(deadlines)}, ensure_ascii=False),
+    head = {"semester": semester} if semester else {}
+    C.DEADLINES_FILE.write_text(json.dumps({"updated_at": stamp, **head, "items": list(deadlines)}, ensure_ascii=False),
                                 encoding="utf-8")
+    if past is not None:
+        C.PAST_COURSES_FILE.write_text(json.dumps(list(past), ensure_ascii=False), encoding="utf-8")
+
+
+TERMS = [("제2학기 개강", "2026-09-01", None), ("제2학기 종강", "2026-12-21", None), ("동계 계절학기", "2026-12-28", "2027-01-22")]
+
+
+@pytest.fixture()
+def calendar():
+    """학사일정(F1)에 2학기·겨울 계절학기 기간이 있는 상태."""
+    import sqlite3
+
+    from calendar_core import terms
+    path = terms.f1_db()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE items (title TEXT, start_date TEXT, end_date TEXT, removed_at TEXT)")
+    con.executemany("INSERT INTO items VALUES (?, ?, ?, NULL)", TERMS)
+    con.commit()
+    con.close()
+    terms.reset_cache()
+    yield
+    path.unlink()
+    terms.reset_cache()
 
 
 @pytest.fixture()

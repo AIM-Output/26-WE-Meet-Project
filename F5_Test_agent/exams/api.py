@@ -1,6 +1,7 @@
 """대시보드(univ_us_local)에 붙이는 F5 API — FastAPI APIRouter. (Frontend-Route 10-7)
 
     GET    /api/exams?semester=&sync=1              시험 목록 + 확인 필요 + 오늘 분량 (F5-S01·S02)
+                                                    semester 비우면 지금 학기 + 아직 안 본 다른 학기 시험 · all · 학기 id (F5-R08a)
     POST   /api/exams                               시험 직접 추가 (F5-S03)
     POST   /api/exams/sync                          e클래스 공지에서 시험 다시 찾기 (F5-R01)
     GET    /api/exams/today                         오늘 분량 + 가장 가까운 시험 (C4 브리핑 · F9 대화)
@@ -200,8 +201,9 @@ def build_router(get_courses: Optional[CoursesGetter] = None,
             with store.connect() as con:
                 today = date.today()
                 made = defaults.ensure(con, today, get_courses)
-                return {"courses": service.course_settings_view(con, service.course_map(get_courses), today),
-                        "periods": defaults.period_view(academic.periods(service.semester_of(today))),
+                mine = service.current_courses(service.course_map(get_courses), today)
+                return {"courses": service.course_settings_view(con, mine, today),
+                        "periods": defaults.period_view(academic.periods(service.terms.of(today))),
                         "hints": made.get("hints", []), "updatedAt": store.updated_at(con)}
         return _errors(run)
 

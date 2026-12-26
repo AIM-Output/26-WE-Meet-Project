@@ -8,11 +8,15 @@ from __future__ import annotations
 import re
 import secrets
 import sqlite3
+from datetime import date, datetime, timedelta
 from typing import Any, Optional
 
+from . import config as C
 from . import calc, curriculum, rules
 from .rules import TRACKS
 from .store import course_id, dumps, get_meta, loads, now_iso, set_meta, touch
+
+from calendar_core import terms  # noqa: E402 — config 가 C1 폴더를 sys.path 에 넣는다
 
 SEMESTERS = ("1", "여름", "2", "겨울")
 CERT_STATES = ("done", "todo", "unknown")
@@ -151,11 +155,41 @@ def _ruleset_meta(ctx: dict) -> dict:
     }
 
 
-def _data_meta(con: sqlite3.Connection) -> dict:
+def _data_meta(con: sqlite3.Connection, profile: Optional[dict] = None) -> dict:
     n_auto = con.execute("SELECT COUNT(*) FROM courses").fetchone()[0]
     n_manual = con.execute("SELECT COUNT(*) FROM manual_courses").fetchone()[0]
     return {"importedAt": get_meta(con, "imported_at"), "hakstdCount": n_auto, "manualCount": n_manual,
-            "count": n_auto + n_manual}
+            "count": n_auto + n_manual, "refresh": refresh_hint(con, profile)}
+
+
+def refresh_hint(con: sqlite3.Connection, profile: Optional[dict], today: Optional[date] = None) -> Optional[dict]:
+    """끝난 학기의 성적이 아직 안 들어 있으면 다시 가져오기를 권한다 (F2-R09 · 전역 결정 G8). 없으면 None.
+
+    학사정보시스템 기이수성적은 저절로 다시 받지 않는다(로그인이 필요하다) → 학기가 끝나면 졸업까지 남은 학점이 옛 값이 된다.
+    마지막으로 끝난 **정규 학기**만 본다(계절학기는 안 듣는 학생이 더 많다). 권하는 때 = 한 번은 가져왔고 · 그 학기 과목이 하나도 없고 ·
+    마지막으로 가져온 날이 성적이 다 나오기 전이다. 성적이 나온 뒤에 다시 가져왔는데도 없으면 안 다닌 학기다(휴학 등).
+    {semester, label, ready, text}  ready = 성적 입력이 끝났을 만한 때(종강 + GRADES_DAYS)가 지났다"""
+    at = get_meta(con, "imported_at")
+    p = profile or {}
+    if not at or p.get("enrollment") == "휴학":
+        return None
+    today = today or date.today()
+    sid = terms.regular_of(terms.shift(terms.of(today), -1))
+    year, term = sid.split("-")
+    if p.get("admissionYear") and int(p["admissionYear"]) > int(year):
+        return None                                         # 입학하기 전 학기
+    ready_on = date.fromisoformat(terms.period(sid)["end"]) + timedelta(days=C.GRADES_DAYS)
+    imported = datetime.fromisoformat(at).date()
+    if imported > ready_on:
+        return None
+    for table in ("courses", "manual_courses"):
+        if con.execute(f"SELECT 1 FROM {table} WHERE year = ? AND semester = ? LIMIT 1", (int(year), term)).fetchone():
+            return None
+    label, ready = terms.label(sid), today > ready_on
+    text = (f"{label} 성적이 아직 들어 있지 않습니다. 다시 가져오면 남은 학점을 새로 계산합니다 (마지막으로 가져온 날 {terms.kdate(imported)})."
+            if ready else
+            f"{label} 성적은 아직 들어 있지 않습니다. 성적 입력이 끝나면({terms.kdate(ready_on)}쯤) 다시 가져와 주세요.")
+    return {"semester": sid, "label": label, "ready": ready, "text": text}
 
 
 def missing_profile(profile: Optional[dict]) -> list[str]:
@@ -176,7 +210,7 @@ def status(con: sqlite3.Connection, profile: Optional[dict], track: Optional[str
         "profile": {"department": p.get("department"), "major": p.get("major"), "admissionYear": p.get("admissionYear"),
                     "track": p.get("track"), "deptCode": p.get("deptCode"), "majorCode": p.get("majorCode")},
         "profileMissing": missing_profile(profile),
-        "data": _data_meta(con),
+        "data": _data_meta(con, profile),
         "updatedAt": get_meta(con, "updated_at"),
     }
 
@@ -187,7 +221,7 @@ def summary(con: sqlite3.Connection, profile: Optional[dict]) -> dict:
     return {"verdict": s["verdict"], "remaining": s["total"]["remaining"], "earned": s["total"]["earned"],
             "required": s["total"]["required"], "headline": s["headline"], "level": s["ruleset"]["level"],
             "hasData": s["data"]["count"] > 0, "unmapped": len(s["unmapped"]), "profileMissing": s["profileMissing"],
-            "importedAt": s["data"]["importedAt"]}
+            "importedAt": s["data"]["importedAt"], "refresh": s["data"]["refresh"]}
 
 
 def simulate(con: sqlite3.Connection, profile: Optional[dict], track: Optional[str], assumptions: dict) -> dict:

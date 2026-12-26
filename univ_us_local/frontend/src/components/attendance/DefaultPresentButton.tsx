@@ -62,7 +62,7 @@ export function DefaultPresentButton({ data, att }: { data: AttendanceOverview; 
                     <br />
                   </>
                 ) : null}
-                이번 학기에 기본값으로 적은 출석 <b className="num text-text">{dp.filledCount}회</b> (점선 칩)
+                이 학기에 기본값으로 적은 출석 <b className="num text-text">{dp.filledCount}회</b> (점선 칩)
               </p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="btn btn-sm flex-1" disabled={busy} onClick={() => void run(false, false, close)}>

@@ -29,7 +29,15 @@ _COURSE = re.compile(r"^(?P<short>.*?)\s*\[(?P<section>\d+)\]\s*\((?P<code>[A-Za
 
 
 def eclass_courses() -> Optional[list[dict]]:
-    """F6_Eclass_agent/data/courses.json → 과목 목록 (대시보드에서는 백엔드가 같은 모양을 넘겨준다)."""
+    """e클래스 과목 목록 (대시보드에서는 백엔드가 같은 모양을 넘겨준다). F6 모듈이 과목의 학기까지 알려 준다 —
+    못 부르면 F6_Eclass_agent/data/courses.json 을 바로 읽는다(학기는 모른다 → 지금 학기로 본다)."""
+    if str(C.F6_AGENT_DIR) not in sys.path:
+        sys.path.append(str(C.F6_AGENT_DIR))
+    try:
+        from eclass import service as f6        # type: ignore[import-not-found]
+        return f6.courses()
+    except Exception:                           # noqa: BLE001
+        pass
     try:
         raw = json.loads(C.ECLASS_COURSES.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -97,8 +105,7 @@ def cmd_status(a) -> int:
 
 def cmd_sessions(a) -> int:
     with store.connect() as con:
-        _, courses = service.build_semester(con, a.semester or service.current_semester(con, AC.load(), datetime.now().date()),
-                                            datetime.now())
+        _, courses = service.build_semester(con, a.semester or AC.semester_of(datetime.now().date()), datetime.now())
     hit = [c for c in courses if a.course in (c["id"], c["short"]) or a.course in c["short"]]
     if not hit:
         print("그런 과목이 없습니다")
@@ -120,7 +127,7 @@ def cmd_sessions(a) -> int:
 def cmd_semester(a) -> int:
     cal = AC.load()
     with store.connect() as con:
-        sid = a.semester or service.current_semester(con, cal, datetime.now().date())
+        sid = a.semester or AC.semester_of(datetime.now().date())
         sem = service.resolve_semester(con, cal, sid)
     print(json.dumps(sem, ensure_ascii=False, indent=2))
     return 0
@@ -129,9 +136,9 @@ def cmd_semester(a) -> int:
 def cmd_import(a) -> int:
     ec = eclass_courses()
     with store.connect() as con:
-        sid = a.semester or service.current_semester(con, AC.load(), datetime.now().date())
+        sid = a.semester or AC.semester_of(datetime.now().date())
         if ec:
-            service.sync_courses(con, sid, ec)
+            service.sync_courses(con, AC.semester_of(datetime.now().date()), ec)
         targets = service.import_targets(con, sid)
     st = jobs.start_import(sid, targets, (_profile() or {}).get("grade"), background=False)
     print(json.dumps(st, ensure_ascii=False, indent=2))
@@ -179,7 +186,7 @@ def cmd_notices(a) -> int:
 def cmd_end(a) -> int:
     body = {"earlyEnd": None if a.value == "auto" else {"ignore": True} if a.value == "ignore" else {"date": a.value}}
     with store.connect() as con:
-        sid = a.semester or service.current_semester(con, AC.load(), datetime.now().date())
+        sid = a.semester or AC.semester_of(datetime.now().date())
         _, courses = service.build_semester(con, sid, datetime.now())
         hit = [c for c in courses if a.course in (c["id"], c["short"]) or a.course in c["short"]]
         if len(hit) != 1:

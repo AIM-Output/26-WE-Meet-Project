@@ -31,6 +31,8 @@ class Deps:
     c1                       C1 calendar_core.api 모듈 (service.date_error · service.parse_user_id · store.* · UserEventIn). None 이면 쓰기 불가
     graduation()             F2 /api/status 칸 {available, verdict, remaining, earned, required, headline, hasData …}
     attendance()             F3 이번 학기 과목 목록 [{id, name, short, excluded, summary{remaining, level, levelLabel …}}]
+                             — 막 끝난 학기 과목은 past('2학기')를 달고 뒤에 붙는다. 과목 이름으로 물을 때만 찾아본다 (F9-R25)
+    no_courses()             이번 학기 과목이 하나도 없으면 그 까닭 {title, text} (C1 empty — 화면의 빈 자리와 같은 말), 있으면 None
     assignments()            F7 급한 순 목록 [{id, title, courseShort, kindLabel, due, group, groupLabel, stale …}]
     exams()                  F5 시험 목록 {exams: [다가오는 것], past: [지난 것]}
     start_sync()             F6 e클래스 수집 시작 {running, already_running?, error?}
@@ -41,6 +43,7 @@ class Deps:
     c1: Any = None
     graduation: Optional[Callable[[], dict]] = None
     attendance: Optional[Callable[[], Any]] = None
+    no_courses: Optional[Callable[[], Optional[dict]]] = None
     assignments: Optional[Callable[[], list[dict]]] = None
     exams: Optional[Callable[[], dict]] = None
     start_sync: Optional[Callable[[], dict]] = None
@@ -119,11 +122,18 @@ def event_brief(ev: dict) -> dict:
     return out
 
 
-def attendance_courses(deps: Deps) -> list[dict]:
+def attendance_courses(deps: Deps, past: bool = False) -> list[dict]:
+    """이번 학기 과목. past=True 면 막 끝난 학기 과목(과목마다 past='2학기')."""
     got = safe(deps.attendance, [])
     if isinstance(got, dict):
         got = got.get("courses") or []
-    return [c for c in got if isinstance(c, dict) and not c.get("excluded")]
+    return [c for c in got if isinstance(c, dict) and not c.get("excluded") and bool(c.get("past")) == past]
+
+
+def no_courses(deps: Deps) -> Optional[dict]:
+    """이번 학기 과목이 없는 까닭 {title, text} — 과목이 있거나 모르면 None."""
+    got = safe(deps.no_courses, None)
+    return got if isinstance(got, dict) and got.get("title") else None
 
 
 def assignments(deps: Deps) -> list[dict]:

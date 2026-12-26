@@ -28,6 +28,7 @@ import { useScholarships } from "@/lib/useScholarships";
 import { api } from "@/lib/api";
 import { fmtRelative, parseLocal } from "@/lib/dates";
 import { FLAG_LABEL, INCOME_BRACKETS, REGIONS, type ProfilePatch } from "@/lib/profile";
+import { termLabel } from "@/lib/term";
 import {
   GROUP_LABEL,
   PROGRESS_TONE,
@@ -623,7 +624,7 @@ function HistoryTab({ onChanged }: { onChanged: () => void }) {
   return (
     <div className="space-y-4">
       {h.semesters.map((g) => (
-        <Section key={g.semester} title={`${g.semester.replace("-", "년 ")}학기`} action={<span className="num text-[13px] text-muted">신청 {g.applied} · 선정 {g.selected}{g.amountTotal ? ` · ${(g.amountTotal / 10000).toLocaleString()}만원` : ""}</span>}>
+        <Section key={g.semester} title={termLabel(g.semester)} action={<span className="num text-[13px] text-muted">신청 {g.applied} · 선정 {g.selected}{g.amountTotal ? ` · ${(g.amountTotal / 10000).toLocaleString()}만원` : ""}</span>}>
           <ul className="divide-y divide-border">
             {g.items.map((it) => (
               <li key={it.id} className="flex flex-wrap items-center gap-3 py-3 text-[14px]">

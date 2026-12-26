@@ -56,7 +56,7 @@ def router(on_change=None):
 
 
 def load_courses() -> list[dict]:
-    """과목 목록 (courses.json 순서대로 색) — /api/courses · F3 출결의 과목 목록."""
+    """지금 e클래스 '나의 강의실'에 있는 과목 (courses.json 순서대로 색, semester = 그 과목의 학기) — F3 출결의 과목 목록."""
     if not f6:
         return []
     try:
@@ -65,8 +65,20 @@ def load_courses() -> list[dict]:
         return []
 
 
+def load_all_courses() -> list[dict]:
+    """지난 학기까지 모아 온 모든 과목 (semester · current = 지금 e클래스 목록에 있음 · dropped = 수강 취소).
+    강의자료(F4)·시험(F5)이 지난 학기 것에도 과목 이름·색을 쓰고, 학기별 과목 목록(app/terms.py)의 원천이다 (F6-R60)."""
+    if not f6:
+        return []
+    try:
+        return f6.all_courses()
+    except Exception:                           # noqa: BLE001
+        return []
+
+
 def load_assignments() -> list[dict]:
-    """과제 원장 전체(완료·지난 마감 포함, 사라진 것 제외) — F7 우선순위가 읽는다. 마감 없는 과제도 들어온다."""
+    """이번 학기 과제(완료·지난 마감 포함, 사라진 것 제외) + 아직 안 끝낸 지난 학기 과제 — F7 우선순위가 읽는다 (F6-R62·R64).
+    마감 없는 과제도 들어온다."""
     if not f6:
         return []
     with f6.store.connect() as con:

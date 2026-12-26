@@ -13,6 +13,7 @@ import sys
 import time
 import traceback
 from contextlib import asynccontextmanager
+from typing import Optional
 
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -21,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import academic, activity, attendance, briefing, calendar_events, chat, exams, graduation, materials, placement, priority, scholarship
 from . import config as C
-from . import eclass_data, login_creds, student_profile
+from . import eclass_data, login_creds, student_profile, terms
 
 
 @asynccontextmanager
@@ -83,21 +84,23 @@ async def check_origin(request: Request, call_next):
 # ---------------------------------------------------------------- API
 
 @app.get("/api/courses")
-def get_courses() -> list[dict]:
-    return eclass_data.load_courses()
+def get_courses(semester: Optional[str] = Query(None, pattern=terms.SEMESTER)) -> list[dict]:
+    """과목 목록 — 비우면 이번 학기, `all` 은 지난 학기까지, 학기 id(2026-2 · 2026-W)면 그 학기 (전역 결정 G8)."""
+    return terms.courses(semester)
 
 
 @app.get("/api/status")
 def get_status() -> dict:
     eclass_data.deliver()                # F6: 때가 된 마감 알림·마감 변경·수집 실패를 알림 센터로 (1분마다 불린다)
     eclass = eclass_data.status_block()
+    term = terms.block(eclass)           # 오늘의 학기 — 모든 화면의 기본 학기와 '왜 비었는지'
     calendar = calendar_events.summary()
     counts = calendar["counts"]
     return {
         "updated_at": eclass.get("lastOkAt") or eclass.get("reconciledAt"),   # 마지막으로 e클래스 수집에 성공한 시각
         "sync": eclass_data.sync_state(),
         "counts": {
-            "courses": len(eclass_data.load_courses()),
+            "courses": term.get("courses", 0),             # 이번 학기 과목 수
             "deadlines": (eclass.get("counts") or {}).get("total", 0),
             "userEvents": counts["total"],
             "todos": counts["todos"],
@@ -106,6 +109,7 @@ def get_status() -> dict:
         "categories": calendar["categories"],
         "eclassDataDir": eclass_data.data_dir(),
         "log": eclass_data.last_log_lines(),
+        "term": term,                        # C1: 지금 학기 · 이번 학기 과목 수 · 과목이 없으면 그 까닭 (전역 결정 G8)
         "calendar": calendar,                # C1: 내 일정 DB 자리 · 못 불러왔으면 error
         "eclass": eclass,                    # F6: 진행 중·지난 마감 수 · 연속 실패 · 로그인 필요 · 재시도 · 다음 주기 · updatedAt
         "academic": academic.status(),       # F1: 원천별 수집 상태 · 확인 필요 건수 · updatedAt

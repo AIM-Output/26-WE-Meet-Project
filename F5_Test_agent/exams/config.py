@@ -12,7 +12,8 @@
   - F6_Eclass_agent/data/manifest.json + 게시판 글(.md)   시험 공지 원천 (F5-R01, D1)
   - F6_Eclass_agent/data/courses.json                     과목 이름·색 — 대시보드에서는 백엔드가 같은 목록을 넘겨준다
   - F4_Textbook_agent/data/textbook.db                    범위 안 자료의 쪽수 합계 (F5-R10, D2) — textbook.store 로 읽는다
-  - F1_Bachelor_agent/data/academic.db                    개강·종강 (학기 판정에만)
+  - F1_Bachelor_agent/data/academic.db                    수업평가·시험 주간·종강 (임의 일정을 잡는 기간)
+  - C1 calendar_core.terms                                지금 학기 · 학기 이름 (전역 결정 G8 — 모든 기능이 같은 학기를 쓴다)
 
 지키는 선
   - 시험·계획·진도는 이 PC 의 data/exams.db 에만 있다. 밖으로 보내지 않는다 (F5 9절 '프라이버시').
@@ -24,6 +25,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent             # F5_Test_agent/
@@ -43,8 +45,14 @@ F1_AGENT_DIR = Path(os.environ.get("F1_AGENT_DIR") or PROJECT_ROOT / "F1_Bachelo
 F1_DB = Path(os.environ.get("F1_DATA_DIR") or F1_AGENT_DIR / "data") / "academic.db"
 F3_AGENT_DIR = Path(os.environ.get("F3_AGENT_DIR") or PROJECT_ROOT / "F3_Attendance_agent")  # F3 출결 (과목별 수업 회차)
 
+# ── C1 공통 학기 규칙 (calendar_core.terms) ──
+C1_AGENT_DIR = Path(os.environ.get("C1_AGENT_DIR") or PROJECT_ROOT / "C1_Calendar_agent")
+if str(C1_AGENT_DIR) not in sys.path:
+    sys.path.append(str(C1_AGENT_DIR))
+
 # ── 과목마다 기본으로 두는 시험 (2026-10-01 사용자 요청) ──
 #   모든 과목은 중간·기말 2회를 본다고 둔다. 시험이 없는 과목은 사용자가 과목별로 끈다(course_settings).
+#   이번 **정규 학기** 과목만 — 계절학기는 학사일정에 시험 기간이 없어 지어내지 않는다 (F5-R08a, 2026-12-26).
 #   퀴즈·발표는 여기에 넣지 않는다 — 공지·직접 추가로만 생긴다.
 DEFAULT_EXAM_TYPES = ("midterm", "final")
 #   일정이 아직 안 나온 시험은 학사일정의 평가 기간 안에서 **그 과목의 수업 회차**로 임의로 잡는다(source='auto').

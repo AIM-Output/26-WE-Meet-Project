@@ -135,3 +135,45 @@ def test_facts_numbers_and_titles_only():
 def test_weekday_word():
     assert compose.day_word(datetime(2026, 10, 29).date(), NOW.date()) == "10/29(목)"
     assert compose.day_word(NOW.date(), NOW.date()) == "오늘"
+
+
+# ---------------------------------------------------------------- 학기 (C4-R18 · 전역 결정 G8)
+
+BEFORE_WINTER = {"id": "2026-W", "name": "겨울 계절학기", "kind": "seasonal", "phase": "before", "courses": 1,
+                 "text": "2학기가 12월 21일에 끝났습니다. 겨울 계절학기는 12월 28일에 시작합니다."}
+
+
+def _section(built, key):
+    return next((s for s in built["sections"] if s["key"] == key), None)
+
+
+def test_vacation_says_why_there_is_no_class():
+    ing = {**ingredients(), "classes": {"classes": [], "totals": {}}, "term": BEFORE_WINTER}
+    s = _section(compose.build(ing, NOW), "classes")
+    assert s["count"] == 0 and s["empty"] == BEFORE_WINTER["text"]
+
+
+def test_day_without_class_in_a_semester_stays_quiet():
+    term = {"id": "2026-2", "name": "2학기", "kind": "regular", "phase": "in", "courses": 7, "text": "2학기 …"}
+    ing = {**ingredients(), "classes": {"classes": [], "totals": {}}, "term": term}
+    assert _section(compose.build(ing, NOW), "classes") is None
+    # 계절학기를 듣는 학생의 주말도 마찬가지 — 까닭이 학기가 아니다
+    ing["term"] = {**BEFORE_WINTER, "phase": "in", "text": "겨울 계절학기 기간입니다."}
+    assert _section(compose.build(ing, NOW), "classes") is None
+
+
+def test_seasonal_session_without_courses():
+    ing = {**ingredients(), "classes": {"classes": [], "totals": {}}, "term": {**BEFORE_WINTER, "phase": "in", "courses": 0}}
+    assert _section(compose.build(ing, NOW), "classes")["empty"] == "이번 겨울 계절학기에 듣는 과목이 없습니다"
+
+
+def test_classes_win_over_the_reason():
+    ing = {**ingredients(), "term": BEFORE_WINTER}
+    s = _section(compose.build(ing, NOW), "classes")
+    assert s["count"] == 3 and s["empty"] is None
+
+
+def test_empty_day_in_vacation_says_why():
+    built = compose.build({"term": BEFORE_WINTER}, NOW)
+    assert built["empty"] and built["emptyText"] == "오늘은 일정이 없습니다. " + BEFORE_WINTER["text"]
+    assert compose.build({}, NOW)["emptyText"] == "오늘은 일정이 없습니다" and compose.build({}, NOW)["sections"] == []

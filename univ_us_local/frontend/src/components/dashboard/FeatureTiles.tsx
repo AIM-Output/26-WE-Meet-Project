@@ -6,6 +6,7 @@ import { motion } from "motion/react";
 import { FEATURES } from "@/lib/features";
 import { useAssignments } from "@/lib/useAssignments";
 import { useAcademic } from "@/lib/useAcademic";
+import { useTerm } from "@/lib/useTerm";
 import { isOpen } from "@/lib/priority";
 import { useAppData } from "@/components/app/AppData";
 import { hm } from "@/lib/exams";
@@ -23,7 +24,8 @@ interface TileData {
 const VALUE_TONE: Record<Tone, string> = { default: "text-text", warn: "text-warn-text", danger: "text-danger-text", ok: "text-ok-text" };
 
 export default function FeatureTiles() {
-  const { list } = useAssignments();
+  const { current } = useAssignments();
+  const why = useTerm()?.reason; // 이번 학기 과목이 없는 까닭 — 과목에 딸린 타일이 같은 말을 쓴다 (G8)
   const { reviewCount, status: academicStatus } = useAcademic();
   const { status } = useAppData();
   const grad = status?.graduation;
@@ -37,10 +39,12 @@ export default function FeatureTiles() {
   const chatSt = status?.chat; // F9 — 대화(내장 모델) 상태
 
   const data = useMemo<Record<string, TileData>>(() => {
-    const openList = list.filter(isOpen);
+    const openList = current.filter(isOpen);
     const soon = openList.filter((a) => a.remainingHours !== null && a.remainingHours >= 0 && a.remainingHours <= 72).length;
     const urgent = openList.filter((a) => a.group === "now").length; // F7 '지금 해야 함' (서버 계산)
     const risky = attd?.risky ?? [];
+    // 끝난 학기 성적이 아직 안 들어 있다 — 남은 학점이 옛 값이라는 것을 숨기지 않는다 (F2-R09)
+    const gradesAt = grad?.refresh ? `${grad.refresh.label} 성적 ${grad.refresh.ready ? "다시 가져오기" : "나오기 전 기준"}` : null;
     return {
       academic: reviewCount
         ? { value: `확인 필요 ${reviewCount}건`, sub: "공지에서 찾은 일정", tone: "warn" }
@@ -49,7 +53,7 @@ export default function FeatureTiles() {
           : { value: "—", sub: "학사일정 수집 전" },
       assignments: {
         value: `과제 ${openList.length}건`,
-        sub: [urgent ? `지금 해야 함 ${urgent}건` : soon ? `3일 안 마감 ${soon}건` : "진행 중인 과제", feedUnread ? `새 공지·자료 ${feedUnread}건` : null]
+        sub: [urgent ? `지금 해야 함 ${urgent}건` : soon ? `3일 안 마감 ${soon}건` : why && !openList.length ? why.short : "진행 중인 과제", feedUnread ? `새 공지·자료 ${feedUnread}건` : null]
           .filter(Boolean)
           .join(" · "),
         tone: urgent || soon ? "warn" : "default",
@@ -63,13 +67,13 @@ export default function FeatureTiles() {
             : grad.unmapped
               ? { value: `미분류 ${grad.unmapped}건`, sub: "과목 구분을 지정하세요", tone: "warn" }
               : grad.verdict === "충족"
-                ? { value: "요건 충족", sub: "참고용 · 공식 졸업사정 아님", tone: "ok" }
-                : { value: grad.remaining === null || grad.remaining === undefined ? "—" : `${grad.remaining}학점`, sub: `참고용 · ${grad.headline || "졸업까지 남은 학점"}` },
+                ? { value: "요건 충족", sub: gradesAt ?? "참고용 · 공식 졸업사정 아님", tone: "ok" }
+                : { value: grad.remaining === null || grad.remaining === undefined ? "—" : `${grad.remaining}학점`, sub: gradesAt ?? `참고용 · ${grad.headline || "졸업까지 남은 학점"}` },
       // F3-S08 — 위험·초과가 있으면 빨강 요약, 없으면 '출결 이상 없음'
       attendance: !attd?.available
         ? { value: "—", sub: "출결 계산 전" }
         : !attd.courses
-          ? { value: "—", sub: "e클래스 동기화 후 과목이 생깁니다" }
+          ? { value: "—", sub: why?.short ?? "이번 학기 과목이 아직 없습니다" }
           : risky.length
             ? { value: `위험 ${risky.length}과목`, sub: risky.map((c) => `${c.name} ${c.levelLabel}`).join(", "), tone: "danger" }
             : !attd.withTimetable
@@ -81,7 +85,10 @@ export default function FeatureTiles() {
       courses: !mats?.available
         ? { value: "—", sub: "강의자료를 아직 훑지 않았습니다" }
         : !mats.files
-          ? { value: "없음", sub: mats.eclassAvailable ? "e클래스에 받은 자료가 없습니다" : "e클래스 동기화가 먼저입니다" }
+          ? {
+              value: "없음",
+              sub: [why?.short ?? (mats.eclassAvailable ? "아직 올라온 자료가 없습니다" : "e클래스 동기화가 먼저입니다"), mats.allFiles ? `지난 학기 ${mats.allFiles}개` : null].filter(Boolean).join(" · "),
+            }
           : {
               value: `자료 ${mats.files}개`,
               sub: `${mats.pages ?? 0}쪽${mats.attention ? ` · 확인 필요 ${mats.attention}건` : " · 열기·내려받기"}`,
@@ -101,7 +108,7 @@ export default function FeatureTiles() {
                 }
               : exams.nextExam
                 ? { value: exams.nextExam.ddayLabel, sub: `${exams.nextExam.course} ${exams.nextExam.typeLabel}` }
-                : { value: "없음", sub: exams.eclassAvailable ? "등록된 시험이 없습니다" : "e클래스 동기화가 먼저입니다" },
+                : { value: "없음", sub: why?.short ?? (exams.eclassAvailable ? "다가오는 시험이 없습니다" : "e클래스 동기화가 먼저입니다") },
       // F11-S02 — 해당이 먼저, 그다음 확인 필요. 마감 임박(D-3)이 있으면 주황
       scholarships: !sch?.available
         ? { value: "—", sub: "장학 기능을 불러오지 못했습니다" }
@@ -144,7 +151,7 @@ export default function FeatureTiles() {
                 ? { value: "—", sub: chatSt.local.message || "이 PC 에서는 쓸 수 없습니다" }
                 : { value: "물어보기", sub: "내장 모델 · 일정 등록 · 조회" },
     };
-  }, [list, academicStatus, reviewCount, grad, attd, mats, exams, sch, act, brf, feedUnread, chatSt]);
+  }, [current, why, academicStatus, reviewCount, grad, attd, mats, exams, sch, act, brf, feedUnread, chatSt]);
 
   return (
     <section aria-labelledby="features-title">

@@ -61,6 +61,7 @@ SOURCES = ("scheduled", "catchup", "manual")
 
 # ── 섹션 (C4 5절 + 각 기능이 브리핑에 싣기로 한 것) ──
 #   순서가 곧 화면 순서다. empty = 비었을 때 보일 한 줄(None 이면 섹션을 숨긴다 — 5절 '섹션 규칙').
+#   오늘 수업은 방학·계절학기라서 비었을 때만 그 까닭 한 줄을 남긴다 (compose.no_class_reason, C4-R18).
 #   attention: F3-R35 '위험·초과 과목은 브리핑 상단' · F7 놓친 마감
 #   deadlines: F6 마감(D-3) + F1-R35 학사 D-3 + F11-R74 장학 마감 임박 + F12-R34 담아 둔 것의 마감 + F5 시험 D-3
 #   alerts   : 알림 센터에서 지난 브리핑 이후 안 읽은 것 (마감·학사 D-n 알림은 위 섹션과 겹치므로 뺀다)
@@ -83,7 +84,7 @@ TOP_N = 3                              # 먼저 할 것 = F7 상위 3건 (C4-R13
 SOURCE_NAMES = {
     "classes": "F3 출결(수업)", "events": "C1 캘린더", "deadlines": "F6 과제 마감", "priority": "F7 우선순위",
     "academic": "F1 학사일정", "study": "F5 시험 공부", "blocks": "F8 학습 블록", "scholarships": "F11 장학",
-    "activities": "F12 대외활동", "alerts": "알림 센터",
+    "activities": "F12 대외활동", "alerts": "알림 센터", "term": "C1 학기",
 }
 
 # 새 알림에서 뺄 것 — 같은 내용이 다른 섹션에 이미 있다

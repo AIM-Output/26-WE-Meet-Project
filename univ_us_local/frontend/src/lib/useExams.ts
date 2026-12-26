@@ -5,6 +5,7 @@ import { useAppData } from "@/components/app/AppData";
 import { useToast } from "@/components/ui/Toast";
 import { api } from "./api";
 import type { Difficulty, ExamDetail, ExamInput, ExamsOverview, PlanOptionsInput, PlanPreview, StudyPlan } from "./exams";
+import { useLatest } from "./useLatest";
 
 // F5 시험 공부 일정 — /exams 화면 데이터. 계산·판정은 전부 서버(F5_Test_agent)가 만든 값을 그대로 쓴다.
 // e클래스 수집(F6)이 끝나 /api/status 의 exams.updatedAt 이 바뀌면(새 공지에서 시험을 찾았다) 자동으로 다시 부른다.
@@ -38,28 +39,33 @@ export interface UseExams {
   cancelPlan: (planId: string) => Promise<boolean>;
 }
 
-export function useExams(semester?: string | null): UseExams {
+/** semester: null = 지금 학기(+ 아직 안 본 다른 학기 시험), 학기 id = 그 학기 (F5-R08a) */
+export function useExams(semester: string | null = null): UseExams {
   const toast = useToast();
   const { status, refresh } = useAppData();
   const [data, setData] = useState<ExamsOverview | null>(null);
+  const [shown, setShown] = useState<string | null>(null); // data 가 어느 학기 것인가
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const stamp = status?.exams?.updatedAt ?? null;
   const seen = useRef<string | null | undefined>(undefined);
+  const want = useLatest(semester);
 
   const load = useCallback(async () => {
     try {
       const d = await api.exams({ semester });
+      if (want.current !== semester) return; // 기다리는 사이 다른 학기를 골랐다
       setData(d);
+      setShown(semester);
       seen.current = d.updatedAt;
       setError(null);
     } catch (e) {
-      setError(msg(e));
+      if (want.current === semester) setError(msg(e));
     } finally {
       setLoading(false);
     }
-  }, [semester]);
+  }, [semester, want]);
 
   useEffect(() => {
     void Promise.resolve().then(load);
@@ -247,9 +253,10 @@ export function useExams(semester?: string | null): UseExams {
     [reloadAll, run, toast],
   );
 
+  const mine = shown === semester; // 학기를 바꾼 직후에는 앞 학기 시험을 보이지 않는다
   return {
-    data,
-    loading,
+    data: mine ? data : null,
+    loading: loading || (!mine && !error),
     error,
     busy,
     reload: load,

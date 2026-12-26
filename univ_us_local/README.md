@@ -26,6 +26,7 @@ univ_us_local/
 │   ├── app/scholarship.py ../F11_Scholarship_agent 의 API(scholarship.api)를 붙인다 — 장학 판정·원천·알림, 마감·서류 → C1 (F11) · 초안은 2026-11-19 폐기(걷어냄)
 │   ├── app/activity.py ../F12_Activity_agent 의 API(activity.api)를 붙인다 — 관심사 등급·담기·원천·알림, 마감·서류 → C1 (F12) · 초안은 2026-11-19 폐기(걷어냄)
 │   ├── app/briefing.py ../C4_Briefing_agent 의 API(briefing.api)를 붙인다 — 각 기능의 브리핑 재료·수집 중 여부·알림 센터 한 줄을 넘겨준다 (C4)
+│   ├── app/terms.py    오늘의 학기 · 이번 학기 과목 수 · 과목이 없는 까닭 — C1 `calendar_core.terms`·`empty` 를 `/api/status` 의 `term` 으로 (전역 G8)
 │   ├── app/config.py   기능 폴더 경로·포트·허용 Origin·과목 색·세션 쿠키
 │   └── tests/          사이드카 세션(실행 코드·쿠키·앱 데이터 폴더) — 개발 venv 로 pytest
 ├── frontend/           Next.js 16 + Tailwind 4 + FullCalendar 7 + motion + lucide-react
@@ -44,7 +45,7 @@ univ_us_local/
   `next.config.ts` rewrites 로 이 백엔드(127.0.0.1:8020, `desktop/sidecar/.venv` python 으로 `backend/desktop.py --dev`)에 간다. 데이터는 `desktop/.dev-data`.
 - **설치본**: `py -3.12 desktop/sidecar/build.py`(화면 `npm run build` → PyInstaller) → `desktop/` 에서 `npx tauri build`.
 - 앱 창 밖(브라우저·다른 프로그램)에서 부르면 모든 요청이 403 이다 — 세션 쿠키는 앱 창만 가진다.
-- 테스트: `backend` 에서 개발 venv 로 `python -m pytest tests -q`.
+- 테스트: `backend` 에서 개발 venv 로 `python -m pytest tests -q` · 화면의 순수 함수(동기화 문구·학기)는 `frontend` 에서 `node --test tests/`.
 
 ## 화면 (Frontend-Route · Frontend-Screens 기준, 2026-09-27 전면 재작성)
 
@@ -79,8 +80,8 @@ univ_us_local/
 | GET | `/api/events?start&end` | 캘린더 전체 — 내 일정 + e클래스 마감 + 학사 일정 + 수업 회차 (FullCalendar 형식, `extendedProps.kind` = `user` / `deadline` / `academic` / `class`). 합치는 곳은 C1 이고 소스 배선은 `app/main.py` 의 `CALENDAR_SOURCES` |
 | POST | `/api/events` | 내 일정/할 일 추가 `{title, start, end, all_day, category, memo, is_todo, done, origin?}` — `origin='ac:…'` 은 학사 일정 '내 일정에 넣기'(같은 학사 일정이면 409) |
 | PATCH / DELETE | `/api/events/{id}` | 내 일정만 (`dl:`·`ac:`·`cl:` 로 시작하는 id 는 거부) — 나머지는 [C1_Calendar_agent/README.md](../C1_Calendar_agent/README.md) |
-| GET | `/api/courses` | 과목 + 색 |
-| GET | `/api/status` | `updated_at`(마지막 e클래스 수집 성공), 동기화 진행 상태 `sync`, 건수, 분류표, sync.log 끝부분, **`calendar`**(내 일정 DB 자리·건수·분류표, C1), **`eclass`**(진행 중·지난 마감 수·연속 실패·로그인 필요·재시도·다음 주기·updatedAt, F6), **`academic`**(학사 원천 상태·확인 필요 건수·마지막 수집의 신규 건수 `newCount`·`lastRunAt`·updatedAt), **`graduation`**(남은 학점·판정·한 줄 요약·updatedAt — 기능 타일) |
+| GET | `/api/courses?semester=` | 과목 + 색 + 학기 — 비우면 이번 학기, `2026-2` 그 학기, `all` 전부 (2026-12-26) |
+| GET | `/api/status` | `updated_at`(마지막 e클래스 수집 성공), 동기화 진행 상태 `sync`, 건수, 분류표, sync.log 끝부분, **`term`**(오늘의 학기·이번 학기 과목 수·학기 목록·캘린더 `학기` 보기의 달 `spans`·과목이 없는 까닭 `reason` — 2026-12-26, 전역 G8), **`calendar`**(내 일정 DB 자리·건수·분류표, C1), **`eclass`**(진행 중·지난 마감 수·연속 실패·로그인 필요·재시도·다음 주기·updatedAt, F6), **`academic`**(학사 원천 상태·확인 필요 건수·마지막 수집의 신규 건수 `newCount`·`lastRunAt`·updatedAt), **`graduation`**(남은 학점·판정·한 줄 요약·updatedAt — 기능 타일) |
 | POST | `/api/sync` | e클래스 수집 시작(F6). 이미 돌고 있으면 띄우지 않고 `already_running: true` 를 붙여 상태만 반환 |
 | GET / PATCH | `/api/assignments/{id}` | F6 과제 상세(변경 이력) · `{userDone}` 내가 체크함 · `{estimatedHours}` 소요시간. 목록 `GET /api/assignments?tab=`, 알림 시점 `GET/PUT /api/assignments/settings` — 나머지는 [F6_Eclass_agent/README.md](../F6_Eclass_agent/README.md) |
 | GET / PATCH | `/api/sources/eclass` | e클래스 수집 원천 — 주기·예약 작업·최근 실행·연속 실패·로그인 상태 · `{intervalHours}` 주기 변경(작업 스케줄러 재등록) · `{scheduled}` 예약 켜기/끄기 |

@@ -20,7 +20,9 @@ import { api } from "@/lib/api";
 import { closeQuery, navigateQuery, useQueryParam, useQueryValue } from "@/lib/useQueryState";
 import { readStore, writeStore } from "@/lib/storage";
 import { useAcademic } from "@/lib/useAcademic";
+import { useTerm } from "@/lib/useTerm";
 import { todayGlance } from "@/lib/briefing";
+import type { TermSpan } from "@/lib/term";
 import type { UserEventInput } from "@/lib/types";
 import { addDays, parseLocal, toDateStr, toLocalIso, WEEKDAY_KO } from "@/lib/dates";
 
@@ -58,6 +60,14 @@ const FILTER_ITEMS: { key: Filter; label: string }[] = [
   { key: "academic", label: "학사" },
 ];
 
+/** `?date=` 가 가리키는 날 — 달 '2026-12' · 날 '2026-12-26' · 학기 '2026-W'. 모르는 값이면 오늘 */
+function dateOf(key: string | null, spans: TermSpan[]): string | undefined {
+  if (!key) return undefined;
+  if (/^\d{4}-\d{2}$/.test(key)) return `${key}-01`;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(key)) return key;
+  return spans.find((s) => s.id === key)?.since;
+}
+
 export default function Dashboard() {
   const { events, status, loading, error, refresh, profile } = useAppData();
   const router = useRouter();
@@ -68,6 +78,8 @@ export default function Dashboard() {
   }, [profile, router]);
   const toast = useToast();
   const { reviewCount } = useAcademic();
+  const term = useTerm(); // 오늘의 학기 — 방학·계절학기에 화면이 왜 비었는지 여기서 먼저 알 수 있다 (G8)
+  const spans = term?.spans ?? [];
   const [view, setView] = useQueryParam<CalView>("view", "month", VIEWS);
   const [filter, setFilter] = useQueryParam<Filter>("filter", "all", FILTERS);
   const dateParam = useQueryValue("date");
@@ -151,6 +163,7 @@ export default function Dashboard() {
           <h1 className="mt-1 text-[30px] leading-[1.1] font-extrabold tracking-[-0.03em] md:text-[40px]">
             {today.getMonth() + 1}월 {today.getDate()}일 <span className="text-primary">{WEEKDAY_KO[today.getDay()]}요일</span>
           </h1>
+          {term && <p className="mt-2 text-[14px] text-muted">{term.text}</p>}
         </div>
         <dl className="bezel flex items-stretch divide-x divide-border p-0" aria-label="오늘 한눈에">
           {[
@@ -179,8 +192,8 @@ export default function Dashboard() {
           </aside>
         )}
 
-        {/* 캘린더 = 대시보드의 본판 — 겹테(바깥 모래빛 쟁반 + 안쪽 종이)는 이 판 하나에만 쓴다 */}
-        <section className="bezel order-1 min-w-0 md:col-span-2 xl:order-2 xl:col-span-1" aria-label="캘린더">
+        {/* 캘린더 = 대시보드의 본판 — 겹테(바깥 모래빛 쟁반 + 안쪽 종이)는 이 판 하나에만 쓴다. 학기 보기는 좌우 패널 없이 전체 폭 (C1-S02) */}
+        <section className={`bezel order-1 min-w-0 md:col-span-2 ${semester ? "" : "xl:order-2 xl:col-span-1"}`} aria-label="캘린더">
           <div className="bezel-core min-w-0 p-3 md:p-4">
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <Tabs items={FILTER_ITEMS} value={filter} onChange={(f) => setFilter(f)} label="캘린더 필터" variant="line" size="sm" className="flex-1" />
@@ -212,12 +225,10 @@ export default function Dashboard() {
               <CalendarView
                 events={calEvents}
                 view={view}
-                initialDate={dateParam ? (dateParam.length === 7 ? `${dateParam}-01` : dateParam) : undefined}
+                initialDate={dateOf(dateParam, spans)}
+                spans={spans}
                 onViewChange={(v) => setView(v)}
-                onDateChange={(key) => {
-                  const cur = toDateStr(new Date()).slice(0, key.length);
-                  navigateQuery({ date: key === cur ? null : key }, "replace");
-                }}
+                onDateChange={(key) => navigateQuery({ date: key }, "replace")}
                 onNew={() => openNew(filter === "todo" ? "todo" : "event")}
                 onSelectRange={(s, e, allDay) => {
                   if (allDay) {
