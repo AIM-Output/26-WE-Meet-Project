@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Iterator, Optional
@@ -55,6 +56,8 @@ _ADDED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("extra", "TEXT NOT NULL DEFAULT '{}'"),          # 2026-10-07 — 공강 공부 블록
 )
 
+_init_lock = threading.Lock()
+
 
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
@@ -63,10 +66,11 @@ def connect() -> Iterator[sqlite3.Connection]:
     con.row_factory = sqlite3.Row
     try:
         con.executescript(SCHEMA)            # IF NOT EXISTS 라 싸다 — 파일을 지워도 다음 연결에서 다시 생긴다
-        cols = {r["name"] for r in con.execute("PRAGMA table_info(blocks)")}
-        for name, ddl in _ADDED_COLUMNS:
-            if name not in cols:                 # 옛 DB 는 열릴 때 조용히 따라온다
-                con.execute(f"ALTER TABLE blocks ADD COLUMN {name} {ddl}")
+        with _init_lock:                     # 칸 더하기는 한 번에 한 요청만 — 첫 화면은 여러 요청이 같은 순간에 연다
+            cols = {r["name"] for r in con.execute("PRAGMA table_info(blocks)")}
+            for name, ddl in _ADDED_COLUMNS:
+                if name not in cols:             # 옛 DB 는 열릴 때 조용히 따라온다
+                    con.execute(f"ALTER TABLE blocks ADD COLUMN {name} {ddl}")
         con.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('schema', '1')")
         yield con
         con.commit()

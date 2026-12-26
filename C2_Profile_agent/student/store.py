@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Iterator, Optional
@@ -30,6 +31,7 @@ CREATE TABLE IF NOT EXISTS meta (
 """
 
 _initialized: set[str] = set()
+_init_lock = threading.Lock()          # 처음 여는 일은 한 번에 한 요청만 — 첫 화면은 여러 요청이 같은 순간에 연다
 
 
 def now_iso() -> str:
@@ -65,12 +67,13 @@ def connect() -> Iterator[sqlite3.Connection]:
     con.row_factory = sqlite3.Row
     try:
         con.execute("PRAGMA busy_timeout = 15000")
-        if str(C.DB_PATH) not in _initialized or not C.DB_PATH.exists():
-            con.execute("PRAGMA journal_mode = WAL")
-            con.executescript(SCHEMA)
-            _drop_retired(con)
-            con.commit()
-            _initialized.add(str(C.DB_PATH))
+        with _init_lock:
+            if str(C.DB_PATH) not in _initialized or not C.DB_PATH.exists():
+                con.execute("PRAGMA journal_mode = WAL")
+                con.executescript(SCHEMA)
+                _drop_retired(con)
+                con.commit()
+                _initialized.add(str(C.DB_PATH))
         yield con
         con.commit()
     except Exception:

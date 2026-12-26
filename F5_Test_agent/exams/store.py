@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Iterator, Optional
@@ -123,6 +124,7 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
 )
 
 _initialized: set[str] = set()
+_init_lock = threading.Lock()          # 처음 여는 일은 한 번에 한 요청만 — 첫 화면은 여러 요청이 같은 순간에 연다
 
 
 def _migrate(con: sqlite3.Connection) -> None:
@@ -140,11 +142,12 @@ def connect() -> Iterator[sqlite3.Connection]:
     con.execute("PRAGMA foreign_keys = ON")
     try:
         key = str(C.DB_PATH)
-        if key not in _initialized:
-            con.executescript(SCHEMA)
-            _migrate(con)
-            con.commit()
-            _initialized.add(key)
+        with _init_lock:
+            if key not in _initialized:
+                con.executescript(SCHEMA)
+                _migrate(con)
+                con.commit()
+                _initialized.add(key)
         yield con
         con.commit()
     finally:

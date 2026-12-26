@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Iterator, Optional
@@ -103,6 +104,7 @@ CREATE INDEX IF NOT EXISTS feed_seen ON feed(first_seen);
 """
 
 _initialized: set[str] = set()
+_init_lock = threading.Lock()          # 처음 여는 일은 한 번에 한 요청만 — 첫 화면은 여러 요청이 같은 순간에 연다
 
 
 def now_iso() -> str:
@@ -117,10 +119,11 @@ def connect() -> Iterator[sqlite3.Connection]:
     try:
         con.execute("PRAGMA busy_timeout = 15000")
         key = str(C.DB_PATH)
-        if key not in _initialized:
-            con.execute("PRAGMA journal_mode = WAL")
-            con.executescript(SCHEMA)
-            _initialized.add(key)
+        with _init_lock:
+            if key not in _initialized:
+                con.execute("PRAGMA journal_mode = WAL")
+                con.executescript(SCHEMA)
+                _initialized.add(key)
         yield con
         con.commit()
     except Exception:
