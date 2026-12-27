@@ -43,6 +43,7 @@ UnivUs (Tauri, Rust)                         univus-backend (PyInstaller onedir,
 - **기록 파일**(`logs/` · 기능 폴더의 `*.log`)은 2MB 를 넘으면 `.1` 로 접는다(C0 `osenv.rotate_log`) — 몇 달 켜 두어도 끝없이 커지지 않는다.
 - **바깥 링크**(e클래스·학교 공지)는 기본 브라우저로, 강의자료 원문 등 로컬 주소는 앱 창으로.
 - **내려받기**: Windows 는 앱 창이 스스로 저장하고 진행도 보여 준다. 맥의 앱 창은 맡아 주는 곳이 없으면 조용히 취소하므로 `main.rs` 의 `on_download` 가 '다운로드' 폴더에 저장하고 화면에 알린다.
+- **앱을 지우면** 예약 실행도 함께 지운다 — `src-tauri/installer/hooks.nsh`(작업 이름을 바꾸면 여기도, `test_installer.py` 가 본다). 맥은 제거 프로그램이 없어 사용자가 끄고 지운다(설명서 '맥에서 앱 지우기').
 - **학교 로그인**: 수집 원천 → e클래스 → `로그인 창 열기`(휴대폰 2차 인증 한 번) · `자동 로그인 정보 저장`(아이디·비밀번호를 DPAPI/키체인에 — 완전 무인).
 - **예약 실행**: 대시보드 `켜기` 가 Windows 작업 스케줄러 / 맥 launchd 에 **앱 실행 파일**을 등록한다(`--run-module eclass tick` · `bachelor tick`).
   작업 이름 `UnivUs-F6-Eclass-Sync` · `UnivUs-F1-Academic-Sync`, launchd 라벨 `kr.univus.f6-eclass-sync` · `kr.univus.f1-academic-sync` — 바꾸면 기존 등록을 못 찾는다.
@@ -59,6 +60,7 @@ npx tauri build                       # → src-tauri/target/release/bundle/ (Wi
 ```
 
 - `univ_us_local/frontend/out` 은 커밋하지 않는다 — `build.py` 가 매번 만든다(이미 만들었으면 `--skip-frontend`).
+- 묶기 전에 `notices.py` 가 함께 싣는 공개 소프트웨어(npm · 파이썬 · Rust)의 저작권 고지를 모아 `out/licenses.txt` 로 만든다 — 설명서 첫 화면 맨 아래 '오픈소스 고지'가 연다.
 - `build.py` 는 마지막에 묶은 실행 파일로 `--self-check`(기능 폴더의 모든 모듈 import)를 돌린다 — PyInstaller 가 놓친 모듈은 그 기능을 쓸 때에야 터지므로(2026-10-08 `osenv.creds`) 실패하면 빌드도 실패한다.
   기능 코드(`osenv` 포함)는 PYZ 가 아니라 원본 `.py` 로 묶는다(`univus-backend.spec`).
 - 설치본을 새로 깔기 전에 트레이 → 종료. 아이콘: `src-tauri/icons/source.png` 를 바꾸고 `npm run icon`.
@@ -111,9 +113,29 @@ tauri dev ─ beforeDevCommand ─▶ next dev 127.0.0.1:3000 (univ_us_local/fro
 실제 위치가 아니라 `%LOCALAPPDATA%\Packages\Claude_…\LocalCache\Local\` 로 간다. 설치 파일 실행·`copy-data --from`(기본 위치)은 그 안에서 하지 말 것.
 개발 모드 데이터는 저장소 안(`desktop/.dev-data`)이라 영향이 없다.
 
+## 코드 서명 — 설치할 때 나오는 보안 경고 (2026-12-27 조사)
+
+지금은 서명이 없다. Windows 는 "Windows의 PC 보호"가 뜨고(추가 정보 → 실행), Windows 11 의 스마트 앱 컨트롤이 켜진 PC 에서는 아예 막힌다.
+맥은 임시 서명(`signingIdentity: "-"`)이라 처음 한 번 '그래도 열기'를 눌러야 한다. **코드만 고쳐서 없애는 방법은 없다** —
+Windows 는 파일과 서명자의 [평판](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)을 보고, 서명이 없으면 새 버전마다 0 에서 다시 시작한다.
+
+| 길 | 비용 | 팀이 직접 할 일 | 얻는 것 |
+|---|---|---|---|
+| [SignPath Foundation](https://signpath.org/terms) (오픈소스용) | 무료 | 저장소 라이선스 정하기 · 팀원 모두 2단계 인증 · README 에 서명 정책 절 · 신청 | 서명자 'SignPath Foundation'. 버전이 바뀌어도 평판이 이어져 경고가 차차 사라진다 |
+| [Microsoft Store](https://learn.microsoft.com/en-us/windows/apps/publish/whats-new-individual-developer) | 무료 (개인 등록) | 개발자 계정(신분증 확인) · 심사 | 스토어에서 받으면 경고가 없다. 다만 앱을 MSIX 로 다시 묶어야 한다 — 예약 실행 · 로그인할 때 실행 · 데이터 폴더가 모두 걸리는 따로 큰 작업 |
+| [Azure Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) | 월 $9.99 | 사업자 확인이 되는 조직 계정 (개인은 미국 · 캐나다만) | 조직 이름으로 서명 |
+| [Apple Developer Program](https://v2.tauri.app/distribute/sign/macos/) | 연 $99 | 가입 · Developer ID 인증서 · 저장소 비밀값 등록 | 맥에서 '그래도 열기' 없이 열린다 (공증) |
+
+이미 해 둔 것: 실행 파일 두 개의 이름 · 버전 · 저작권 · 아이콘(`tauri.conf.json`, 사이드카는 `univus-backend.spec` 의 `file_info`), 소개 주소, UPX 압축 안 함, 설치 파일은 공개된 코드에서 GitHub Actions 가 만듦.
+
+길이 정해지면 고칠 곳
+- **Windows**: 서명할 것은 `UnivUs.exe` · 제거 프로그램 · 설치 파일(Tauri `bundle.windows.signCommand` 가 맡는다)과 `univus-backend.exe`(resources 라 Tauri 가 서명하지 않는다 — `npx tauri build` 전에 따로).
+- **맥**: `signingIdentity: "-"` 를 지우고 `release.yml` 의 마지막 단계에 `APPLE_CERTIFICATE` · `APPLE_CERTIFICATE_PASSWORD` · `APPLE_SIGNING_IDENTITY` 와 공증용 값(`APPLE_ID` · `APPLE_PASSWORD` · `APPLE_TEAM_ID`). 사이드카 안의 실행 파일도 같은 인증서로 — `univus-backend.spec` 의 `codesign_identity` · `entitlements_file`.
+- `tauri.conf.json` 에 `publisher` 를 넣지 말 것 — 설치 프로그램이 앞 버전의 설치 위치를 적어 두는 자리(`HKCU\Software\univus\UnivUs`)가 달라져, 이미 깐 사람이 새 버전으로 올릴 때 앞 버전을 찾지 못한다.
+
 ## 아직 안 한 것 (계획 문서 4단계)
 
-- 코드 서명(Windows SmartScreen 경고 · 맥 공증) — 인증서·Apple 개발자 계정 필요
+- 코드 서명 — 위 절에서 길을 고르고 팀이 신청해야 한다
 - 자동 업데이트(tauri-plugin-updater) — 서명 키·배포 위치(GitHub Releases) 결정 필요
 - 인텔 맥용 설치 파일 (CI 는 Apple Silicon 만 만든다)
 

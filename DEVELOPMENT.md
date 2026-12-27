@@ -143,7 +143,7 @@ npx tauri build                        # Windows: src-tauri/target/release/bundl
 `desktop/sidecar/requirements.txt` 의 `playwright` 는 판을 **고정**해 둡니다. Playwright 는 판마다 정해진 Chromium 만 띄우므로, 판이 바뀐 릴리스로 올린 사용자는 앱을 켤 때 브라우저를 다시 받습니다. 올릴 때는 그 줄을 일부러 바꾸고, 개발 모드에서 로그인·수집이 되는지 본 뒤 릴리스합니다.
 
 이미 있는 태그로 다시 만들려면 Actions → Release → **Run workflow** 에 태그를 넣습니다.
-아직 없는 것: 코드 서명(Windows SmartScreen 경고 · 맥 공증 — 인증서·Apple 개발자 계정 필요), 자동 업데이트, 인텔 맥용.
+아직 없는 것: 코드 서명([고를 수 있는 길과 고칠 곳](desktop/README.md#코드-서명--설치할-때-나오는-보안-경고-2026-12-27-조사)), 자동 업데이트, 인텔 맥용.
 
 ---
 
