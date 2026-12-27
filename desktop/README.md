@@ -61,6 +61,7 @@ npx tauri build                       # → src-tauri/target/release/bundle/ (Wi
 
 - `univ_us_local/frontend/out` 은 커밋하지 않는다 — `build.py` 가 매번 만든다(이미 만들었으면 `--skip-frontend`).
 - 묶기 전에 `notices.py` 가 함께 싣는 공개 소프트웨어(npm · 파이썬 · Rust)의 저작권 고지를 모아 `out/licenses.txt` 로 만든다 — 설명서 첫 화면 맨 아래 '오픈소스 고지'가 연다.
+- `npm run build` 뒤에는 `scripts/segment-files.mjs` 가 저절로 돈다(`postbuild`) — 윈도우에서 만들면 화면 이동용 파일의 이름이 어긋나 404 가 나던 것을 바로잡는다.
 - `build.py` 는 마지막에 묶은 실행 파일로 `--self-check`(기능 폴더의 모든 모듈 import)를 돌린다 — PyInstaller 가 놓친 모듈은 그 기능을 쓸 때에야 터지므로(2026-10-08 `osenv.creds`) 실패하면 빌드도 실패한다.
   기능 코드(`osenv` 포함)는 PYZ 가 아니라 원본 `.py` 로 묶는다(`univus-backend.spec`).
 - 설치본을 새로 깔기 전에 트레이 → 종료. 아이콘: `src-tauri/icons/source.png` 를 바꾸고 `npm run icon`.
