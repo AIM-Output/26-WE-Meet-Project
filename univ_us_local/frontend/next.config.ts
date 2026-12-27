@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { NextConfig } from "next";
 
 // `next dev`  : /api 를 FastAPI 로 넘긴다 (rewrites). 기본은 데스크톱 개발 모드 사이드카(127.0.0.1:8020, desktop/README.md).
@@ -9,9 +11,14 @@ const isExport =
   process.env.NEXT_OUTPUT !== undefined ? process.env.NEXT_OUTPUT === "export" : process.env.NODE_ENV === "production";
 const backend = process.env.BACKEND_URL ?? "http://127.0.0.1:8020";
 
+// 화면에 보이는 앱 버전(설명서 첫 화면 맨 아래)은 설치 파일의 버전 그대로다 — 적는 곳은 tauri.conf.json 하나
+const app = JSON.parse(readFileSync(path.join(process.cwd(), "../../desktop/src-tauri/tauri.conf.json"), "utf8")) as { version: string };
+const env = { APP_VERSION: app.version };
+
 const nextConfig: NextConfig = isExport
-  ? { output: "export", trailingSlash: true }
+  ? { env, output: "export", trailingSlash: true }
   : {
+      env,
       async rewrites() {
         return [
           { source: "/api/:path*", destination: `${backend}/api/:path*` },

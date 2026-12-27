@@ -4,21 +4,23 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowsClockwiseIcon, BellIcon, CaretRightIcon, GearSixIcon, PlusIcon, WarningIcon, WifiSlashIcon } from "@/components/ui/icons";
+import { ArrowsClockwiseIcon, BellIcon, CaretRightIcon, GearSixIcon, PlusIcon, QuestionIcon, WarningIcon, WifiSlashIcon } from "@/components/ui/icons";
 import { CategoryIcon, type MarkPath } from "@/components/ui/CategoryIcon";
 import { Popover } from "@/components/ui/Layout";
 import { useAppData } from "./AppData";
 import { BrandMark } from "./BrandMark";
 import { EclassFailureStrip } from "@/components/assignments/EclassSyncBanner";
+import TopicLink from "@/components/guide/TopicLink";
 import { navigateQuery } from "@/lib/useQueryState";
 import { api } from "@/lib/api";
 import type { AppNotification, NotificationList } from "@/lib/types";
 import { SETTINGS } from "@/lib/features";
+import { topicForPath } from "@/lib/guide";
 import { trayPlace } from "@/lib/os";
 import { fmtRelative, parseLocal } from "@/lib/dates";
 import { syncGlance } from "@/lib/eclassSync";
 
-// 헤더 — 로고 · 알림 · 일정 추가 · 설정. 메뉴 링크(GNB)는 두지 않는다(Frontend-Route 3절, 전역 결정 G4).
+// 헤더 — 로고 · 알림 · 사용법 · 일정 추가 · 설정. 메뉴 링크(GNB)는 두지 않는다(Frontend-Route 3절, 전역 결정 G4).
 
 /** 수집 상태 점 — 성공한 수집이 아직 없으면 속이 빈 점(색만으로 가르지 않게) */
 const SYNC_DOT = { ok: "bg-ok", warn: "bg-warn", danger: "bg-danger", none: "border-[1.5px] border-faint" } as const;
@@ -74,6 +76,7 @@ export default function Header() {
               </Link>
             )}
             <NotificationButton />
+            <GuideButton />
             <button type="button" className="btn btn-primary btn-sm hidden md:inline-flex" onClick={() => openNew("event")}>
               <PlusIcon aria-hidden />
               일정 추가
@@ -106,6 +109,17 @@ export default function Header() {
         <PlusIcon className="size-6" aria-hidden />
       </motion.button>
     </>
+  );
+}
+
+/** 물음표 — 지금 화면의 사용법을 연다. 맞는 주제가 따로 없는 화면(대시보드)에서는 설명서 처음으로 */
+function GuideButton() {
+  const topic = topicForPath(usePathname());
+  const label = topic ? `${topic.label} 사용법` : "사용 설명서";
+  return (
+    <TopicLink topic={topic?.key ?? null} className="btn btn-ghost btn-icon" aria-label={label} title={label}>
+      <QuestionIcon className="size-[18px]" aria-hidden />
+    </TopicLink>
   );
 }
 

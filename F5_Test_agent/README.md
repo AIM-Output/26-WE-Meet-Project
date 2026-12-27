@@ -31,7 +31,7 @@ F5_Test_agent/
 │   └── __main__.py          명령줄
 ├── tests/                   pytest 257개 (실측 공지 6건 · 계산식 · 시간 배치 · 진도·재조정 · 캘린더·저녁 배치 · 임의 일정 ·
 │                            기말 범위(test_range) · 시험이 없는 과목의 발표(test_no_exam) ·
-│                            공부 캘린더의 색이 앱과 같은지 · 쓰는 그림이 파일 안에 다 있는지(test_web_page))
+│                            공부 캘린더의 색이 앱과 같은지 · 쓰는 그림이 파일 안에 다 있는지 · 물음표가 사용 설명서의 실제 자리로 가는지(test_web_page))
 ├── web/study_calendar.html  공부 캘린더 화면 — 백엔드가 /study-calendar 로 준다 (과목·시간·분량)
 └── data/                    (gitignore) — 내 시험·계획·진도
     └── exams.db

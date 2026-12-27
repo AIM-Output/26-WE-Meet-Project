@@ -7,7 +7,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = (ROOT / "web" / "study_calendar.html").read_text(encoding="utf-8")
-GLOBALS = ROOT.parent / "univ_us_local" / "frontend" / "src" / "app" / "globals.css"
+FRONT = ROOT.parent / "univ_us_local" / "frontend" / "src"
+GLOBALS = FRONT / "app" / "globals.css"
+GUIDE = FRONT / "lib" / "guide" / "topics"
 
 
 def _tokens(css: str) -> dict[str, str]:
@@ -33,6 +35,16 @@ def test_every_picture_is_there():
     exam = re.findall(r'"(\w+)"', re.search(r"const EXAM = \{(.*?)\};", PAGE)[1])[::2] + ["etc"]
     used |= set(exam) | {f"{k}-s" for k in exam} | {f"{k}-s" for k in ("study", "review", "gap", "warn", "ok")}
     assert used == set(have)                                    # 없는 그림도, 안 쓰는 그림도 없다
+
+
+def test_help_opens_a_place_in_the_guide():
+    """머리줄의 물음표가 가리키는 주제와 자리가 사용 설명서에 있다 — 설명서 쪽 이름만 바뀌면 여기서 알아챈다."""
+    if not GUIDE.exists():
+        pytest.skip("앱 화면 폴더가 없다")
+    topic, at = re.search(r'class="[^"]*\bhelp\b[^"]*" href="/guide\?topic=(\w+)&amp;at=(\w+)"', PAGE).groups()
+    text = "\n".join(p.read_text(encoding="utf-8") for p in sorted(GUIDE.glob("*.ts")))
+    body = re.search(rf'\n  key: "{topic}",(.*?)\n\}};', text.replace("\r\n", "\n"), re.S)[1]
+    assert f'id: "{at}"' in body
 
 
 def test_nothing_from_outside_and_no_emoji():

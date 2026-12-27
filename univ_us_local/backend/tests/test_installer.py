@@ -38,3 +38,11 @@ def test_licenses_are_collected_from_what_is_shipped(monkeypatch):
     text = notices.render([("로컬 서버", [notices.Item("가", "1.0", "MIT", "https://a", ["같은  글"]), notices.Item("나", "2.0", "MIT", "", ["같은 글"])]), ("앱 껍데기", [])])
     assert "- 가 1.0 — MIT — https://a\n- 나 2.0 — MIT\n" in text and text.count("같은  글") == 1 and "가, 나" in text
     assert "앱 껍데기 (" not in text
+
+
+def test_licenses_are_made_before_packing():
+    """설명서의 '오픈소스 고지'가 여는 파일 — 화면을 만든 뒤, 묶기 전에 만들어야 설치본에 들어간다."""
+    build = (SIDECAR / "build.py").read_text(encoding="utf-8")
+    assert build.index("build_frontend()) != 0") < build.index('"notices.py"') < build.index('"PyInstaller"')
+    home = (C.ROOT / "frontend" / "src" / "components" / "guide" / "GuideHome.tsx").read_text(encoding="utf-8")
+    assert 'href="/licenses.txt"' in home and '"licenses.txt"' in (SIDECAR / "notices.py").read_text(encoding="utf-8")

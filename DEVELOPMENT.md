@@ -110,6 +110,7 @@ npm run dev
 | 명령줄로 기능 돌려 보기 | 개발 venv 를 켜고(`desktop\sidecar\.venv\Scripts\activate` / `source desktop/sidecar/.venv/bin/activate`) 프로젝트 폴더에서 `python desktop/cli.py eclass sync --dry-run` · `bachelor list` · `login status` … (`--app` 을 앞에 붙이면 설치본 데이터) |
 | 테스트 | 기능 폴더에서 개발 venv 로 `python -m pytest tests -q` (C0 는 `python -m pytest C0_Platform_agent/tests -q`) |
 | 화면 타입 검사·린트 | `univ_us_local/frontend` 에서 `npx tsc --noEmit -p .` · `npx eslint src` |
+| 화면 테스트 | `univ_us_local/frontend` 에서 `node --test tests/` — 버튼 이름·주소를 바꾸면 사용 설명서(`src/lib/guide/topics`)도 함께 고쳐야 통과한다. 화면·서버 글에 기능 번호(`F6` 등)를 쓰면 걸린다 |
 
 자세한 동작(세션 쿠키·포트·데이터 폴더·앱 창 함정)은 [desktop/README.md](desktop/README.md).
 

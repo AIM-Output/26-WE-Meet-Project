@@ -39,6 +39,7 @@ import { FileZipIcon as FileZip } from "@phosphor-icons/react/dist/ssr/FileZip";
 import { FireIcon as Fire } from "@phosphor-icons/react/dist/ssr/Fire";
 import { FlaskIcon as Flask } from "@phosphor-icons/react/dist/ssr/Flask";
 import { FolderOpenIcon as FolderOpen } from "@phosphor-icons/react/dist/ssr/FolderOpen";
+import { FootprintsIcon as Footprints } from "@phosphor-icons/react/dist/ssr/Footprints";
 import { GraduationCapIcon as GraduationCap } from "@phosphor-icons/react/dist/ssr/GraduationCap";
 import { HandCoinsIcon as HandCoins } from "@phosphor-icons/react/dist/ssr/HandCoins";
 import { HandHeartIcon as HandHeart } from "@phosphor-icons/react/dist/ssr/HandHeart";
@@ -46,6 +47,9 @@ import { HandshakeIcon as Handshake } from "@phosphor-icons/react/dist/ssr/Hands
 import { IdentificationCardIcon as IdentificationCard } from "@phosphor-icons/react/dist/ssr/IdentificationCard";
 import { KeyIcon as Key } from "@phosphor-icons/react/dist/ssr/Key";
 import { LaptopIcon as Laptop } from "@phosphor-icons/react/dist/ssr/Laptop";
+import { LayoutIcon as Layout } from "@phosphor-icons/react/dist/ssr/Layout";
+import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/dist/ssr/Lifebuoy";
+import { MapTrifoldIcon as MapTrifold } from "@phosphor-icons/react/dist/ssr/MapTrifold";
 import { MegaphoneIcon as Megaphone } from "@phosphor-icons/react/dist/ssr/Megaphone";
 import { MicrophoneStageIcon as MicrophoneStage } from "@phosphor-icons/react/dist/ssr/MicrophoneStage";
 import { MonitorPlayIcon as MonitorPlay } from "@phosphor-icons/react/dist/ssr/MonitorPlay";
@@ -101,6 +105,13 @@ const MARKS = {
     requirements: [Ruler, "sand"],
     availability: [ClockUser, "sand"],
     notifications: [BellRinging, "sand"],
+  },
+  /** 사용 설명서 — 설명서 자신과, 기능도 설정도 아닌 주제 (lib/guide) */
+  guide: {
+    home: [MapTrifold, "sand"],
+    start: [Footprints, "sand"],
+    dashboard: [Layout, "sand"],
+    trouble: [Lifebuoy, "sand"],
   },
   /** 하루의 칸 — 캘린더 · 브리핑 · 공강 배치 */
   day: {

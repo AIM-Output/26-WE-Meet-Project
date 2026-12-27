@@ -31,9 +31,9 @@ univ_us_local/
 │   └── tests/          사이드카 세션(실행 코드·쿠키·앱 데이터 폴더) — 개발 venv 로 pytest
 ├── frontend/           Next.js 16 + Tailwind 4 + FullCalendar 7 + motion + @phosphor-icons/react
 │   ├── DESIGN.md       디자인 시스템 v3 Paper & Pine (토큰·글자·치수·아이콘·공용 부품 — 라이트만)
-│   ├── src/app/        라우트 18개 (Frontend-Route 2-1) — 각 page.tsx 는 Suspense 로 감싼 클라이언트 화면
-│   ├── src/components/ app(헤더·공용 데이터) · ui(공용 부품) · dashboard · events(상세·새 일정 모달) · pages(기능 화면)
-│   └── src/lib/        api · useQueryState(모달=push/탭=replace) · priority·usePriority(F7, 서버 순위를 여러 부품이 나눠 씀) · briefing·useBriefing(C4 스냅샷) · demo/(예시 데이터)
+│   ├── src/app/        라우트 20개 (Frontend-Route 2-1) — 각 page.tsx 는 Suspense 로 감싼 클라이언트 화면
+│   ├── src/components/ app(헤더·공용 데이터) · ui(공용 부품) · dashboard · events(상세·새 일정 모달) · guide(사용 설명서) · pages(기능 화면)
+│   └── src/lib/        api · useQueryState(모달=push/탭=replace) · priority·usePriority(F7, 서버 순위를 여러 부품이 나눠 씀) · briefing·useBriefing(C4 스냅샷) · guide/(사용 설명서의 글과 찾기) · demo/(예시 데이터)
 └── README.md
 ```
 
@@ -45,7 +45,7 @@ univ_us_local/
   `next.config.ts` rewrites 로 이 백엔드(127.0.0.1:8020, `desktop/sidecar/.venv` python 으로 `backend/desktop.py --dev`)에 간다. 데이터는 `desktop/.dev-data`.
 - **설치본**: `py -3.12 desktop/sidecar/build.py`(화면 `npm run build` → PyInstaller) → `desktop/` 에서 `npx tauri build`.
 - 앱 창 밖(브라우저·다른 프로그램)에서 부르면 모든 요청이 403 이다 — 세션 쿠키는 앱 창만 가진다.
-- 테스트: `backend` 에서 개발 venv 로 `python -m pytest tests -q` · 화면의 순수 함수(동기화 문구·학기)는 `frontend` 에서 `node --test tests/`.
+- 테스트: `backend` 에서 개발 venv 로 `python -m pytest tests -q` · 화면의 순수 함수(동기화 문구·학기)와 화면 글(기능 번호가 없는지 · 설명서에 적은 버튼 이름과 링크가 살아 있는지 — 전역 G9)은 `frontend` 에서 `node --test tests/`.
 
 ## 화면 (Frontend-Route · Frontend-Screens 기준, 2026-09-27 전면 재작성)
 
@@ -66,6 +66,7 @@ univ_us_local/
 | `/opportunities` | 대외활동 — 장학 외 공지를 관심사로 '내 관심사 · 관련 있음 · 관심 밖(접힘) · 마감·결과(접힘)', 분류 필터·담은 것만, 상세(왜 걸렸나 · 대상·기간·장소·혜택 · ~~초안~~ · 제출 준비) · 관심사 설정 · 이력 · **원천**(F11 과 같은 목록, 켜고 끄기는 따로) · `?tab=` `?item=` `?view=` `?cat=` `?saved=1` `?interests=1` | **실제** (F12_Activity_agent, 2026-10-10) · 초안은 2026-11-19 폐기(걷어냄 — 상세는 공지·관심사 · 제출 준비 두 단계) |
 | `/briefing` | 브리핑 — 왼쪽 지난 날짜(보관 기간) · 오른쪽 그날 스냅샷(섹션 6종 · 놓친 브리핑 칩 · 못 읽은 재료) · `다시 만들기`/`지금 만들기` · `?date=` | **실제** (C4_Briefing_agent, 2026-10-25) |
 | `/chat` | **대화** — 날짜별 내역 · 쓰기는 미리보기 카드 확인 뒤 · `?q=` 로 질문을 실어 옴. 모델은 **로컬 LLM**(앱 내장, 2026-11-18 — 사이드카가 띄우는 llama-server, `F9_LLM_BASE_URL`), 처음 한 번 이 화면에서 내려받는다. 대시보드의 대화 타일이 모델 상태(받기 전 `모델 받기` · `받는 중`)를 보여 준다. 2026-12-26: 입력창 위에서 **답하는 곳**을 고른다 — `이 PC 안에서`(기본) / `외부 AI`(사용자가 동의하고 자기 API 키를 넣었을 때만 · 동의 · 연결 모달 `?external=1`) | **실제** (F9_Chat_agent) |
+| `/guide` | **사용 설명서** (2026-12-27) — 하고 싶은 일로 찾기 · 처음 설정 순서(앱 상태로 저절로 체크) · 대시보드 지도 · 주제 19개 · 앱이 알아서 하는 하루. 헤더의 물음표가 지금 화면의 주제를 연다. 글은 `src/lib/guide/topics/*.ts` | 글은 화면 코드 안 · 순서표와 하루 시간표만 **실제** 상태 |
 | `/team` | F16 기능 화면 뼈대 (2026-10-09 타일 없음) | 예시 |
 
 - **예시 데이터**는 `src/lib/demo/` 에 모여 있고 화면마다 "예시 데이터" 띠로 표시한다. API 가 생기면 `lib/api.ts` 에 같은 모양의 함수를 만들고 바꿔 끼운다.

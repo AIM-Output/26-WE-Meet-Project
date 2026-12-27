@@ -126,6 +126,8 @@
   .brand svg { width: 32px; height: 32px; border-radius: 7px; box-shadow: var(--shadow-card); }
   .brand b { font-size: 17px; font-weight: 800; letter-spacing: -0.025em; }
   .brand span { color: var(--sand-text); font-size: 12px; font-weight: 600; letter-spacing: 0.025em; }
+  .help { margin-left: auto; }
+  .help .i { width: 18px; height: 18px; }
 
   main { max-width: 1200px; margin: 0 auto; padding: 32px 40px 96px; }
   .back { display: inline-flex; align-items: center; gap: 4px; height: 32px; margin-bottom: 12px; padding-right: 8px; border-radius: 8px; color: var(--muted); font-size: 13px; font-weight: 600; transition: color 0.15s var(--ease-out); }
@@ -268,6 +270,7 @@
   <symbol id="ok-s" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z"/></symbol>
   <symbol id="left-b" viewBox="0 0 256 256"><path d="M168.49,199.51a12,12,0,0,1-17,17l-80-80a12,12,0,0,1,0-17l80-80a12,12,0,0,1,17,17L97,128Z"/></symbol>
   <symbol id="right-b" viewBox="0 0 256 256"><path d="M184.49,136.49l-80,80a12,12,0,0,1-17-17L159,128,87.51,56.49a12,12,0,1,1,17-17l80,80A12,12,0,0,1,184.49,136.49Z"/></symbol>
+  <symbol id="help-b" viewBox="0 0 256 256"><path d="M144,180a16,16,0,1,1-16-16A16,16,0,0,1,144,180Zm92-52A108,108,0,1,1,128,20,108.12,108.12,0,0,1,236,128Zm-24,0a84,84,0,1,0-84,84A84.09,84.09,0,0,0,212,128ZM128,64c-24.26,0-44,17.94-44,40v4a12,12,0,0,0,24,0v-4c0-8.82,9-16,20-16s20,7.18,20,16-9,16-20,16a12,12,0,0,0-12,12v8a12,12,0,0,0,23.73,2.56C158.31,137.88,172,122.37,172,104,172,81.94,152.26,64,128,64Z"/></symbol>
   <symbol id="edit-b" viewBox="0 0 256 256"><path d="M230.14,70.54,185.46,25.85a20,20,0,0,0-28.29,0L33.86,149.17A19.85,19.85,0,0,0,28,163.31V208a20,20,0,0,0,20,20H92.69a19.86,19.86,0,0,0,14.14-5.86L230.14,98.82a20,20,0,0,0,0-28.28ZM91,204H52V165l84-84,39,39ZM192,103,153,64l18.34-18.34,39,39Z"/></symbol>
 </svg>
 
@@ -277,6 +280,7 @@
       <svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="23" fill="#fbf8f3" stroke="#d8ccbc" stroke-width="4"/><circle cx="24.8" cy="24.8" r="16.5" fill="#e6d6c2"/><polyline points="24.8,24.8 27.2,51.2 36.8,70.4 59.6,75.2 71.6,58.4 75.2,27.2" fill="none" stroke="#b89a7b" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><g fill="#33644d"><circle cx="24.8" cy="24.8" r="10.4"/><circle cx="27.2" cy="51.2" r="6.2"/><circle cx="36.8" cy="70.4" r="7.6"/><circle cx="59.6" cy="75.2" r="6.2"/><circle cx="71.6" cy="58.4" r="7.6"/><circle cx="75.2" cy="27.2" r="8.3"/></g></svg>
       <b>유니버스</b><span translate="no">Univ-Us</span>
     </a>
+    <a class="btn btn-icon btn-ghost help" href="/guide?topic=exams&amp;at=today" aria-label="공부 캘린더 사용법" title="공부 캘린더 사용법"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><use href="#help-b"/></svg></a>
   </div>
 </header>
 

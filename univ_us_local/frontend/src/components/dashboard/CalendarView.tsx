@@ -22,6 +22,7 @@ import { CaretLeftIcon, CaretRightIcon, CheckIcon, CheckSquareIcon, KeyboardIcon
 import { CategoryIcon, labelMark, markOf } from "@/components/ui/CategoryIcon";
 import { Tabs } from "@/components/ui/Tabs";
 import { Modal } from "@/components/ui/Modal";
+import TopicLink from "@/components/guide/TopicLink";
 import type { AcademicProps, CalEvent, ClassProps, DeadlineProps, ExamProps, StudyProps, UserProps } from "@/lib/types";
 import { typeMeta } from "@/lib/academic";
 import { ATT_LABEL } from "@/lib/attendance";
@@ -545,6 +546,9 @@ export default function CalendarView(props: CalendarViewProps) {
           ))}
         </dl>
         <p className="hint mt-4">입력창에 글자를 쓰는 중에는 단축키가 동작하지 않습니다.</p>
+        <TopicLink topic="calendar" className="mt-2 inline-block text-[13px] font-semibold text-primary hover:underline">
+          캘린더 사용법
+        </TopicLink>
       </Modal>
     </div>
   );

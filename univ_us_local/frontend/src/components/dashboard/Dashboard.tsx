@@ -10,6 +10,8 @@ import { Tabs } from "@/components/ui/Tabs";
 import { Banner, ErrorPanel } from "@/components/ui/Feedback";
 import { EventDetailHost } from "@/components/events/EventDetailHost";
 import { EventForm, DEFAULT_CATEGORIES, type EventDraft } from "@/components/events/EventForm";
+import FirstSteps from "@/components/guide/FirstSteps";
+import TopicLink from "@/components/guide/TopicLink";
 import ActionPanel from "./ActionPanel";
 import BriefingCard from "./BriefingCard";
 import FeatureTiles from "./FeatureTiles";
@@ -176,6 +178,8 @@ export default function Dashboard() {
         </dl>
       </div>
 
+      <FirstSteps />
+
       <div className="mb-5">
         <BriefingCard />
       </div>
@@ -287,8 +291,14 @@ export default function Dashboard() {
         <FeatureTiles />
       </div>
 
-      <footer className="mt-10 border-t border-border pt-5 text-[12px] text-faint">
-        로그인 정보와 강의자료는 이 PC 밖으로 나가지 않습니다. 단축키 <kbd className="rounded border border-border px-1">?</kbd>
+      <footer className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-5 text-[12px] text-faint">
+        <TopicLink topic={null} className="font-semibold text-primary hover:underline">
+          사용 설명서
+        </TopicLink>
+        <span>
+          단축키 <kbd className="rounded border border-border px-1">?</kbd>
+        </span>
+        <span>로그인 정보와 강의자료는 이 PC 밖으로 나가지 않습니다.</span>
       </footer>
 
       <EventDetailHost />
