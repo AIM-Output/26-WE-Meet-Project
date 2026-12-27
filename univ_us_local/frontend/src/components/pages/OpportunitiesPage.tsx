@@ -30,12 +30,14 @@ import { closeQuery, navigateQuery, useQueryParam, useQueryValue } from "@/lib/u
 import { useIsXl } from "@/lib/useMediaQuery";
 import { useActivities } from "@/lib/useActivities";
 import { api } from "@/lib/api";
+import { plainLog } from "@/lib/plainLog";
 import { fmtRelative, parseLocal } from "@/lib/dates";
 import { GROUP_LABEL, RELEVANCE, type SchSource } from "@/lib/scholarships";
 import type { Interests } from "@/lib/profile";
 import { termLabel } from "@/lib/term";
 import {
   GRADE_TONE,
+  AI_CHIP,
   PROGRESS_TONE,
   actSyncText,
   type ActDetail,
@@ -283,7 +285,7 @@ function ItemRow({ o, active }: { o: ActItem; active: boolean }) {
         <span className="flex flex-wrap items-center gap-1.5">
           {!isOpen(o) && <StatusBadge tone="neutral">{o.statusLabel}</StatusBadge>}
           {o.chips.slice(0, 3).map((r) => (
-            <Chip key={r} tone={r === "LLM 판단" || r === "내 학과 관련 원천" ? "neutral" : r.startsWith("제외") ? "danger" : "primary"} square>
+            <Chip key={r} tone={r === AI_CHIP || r === "내 학과 관련 원천" ? "neutral" : r.startsWith("제외") ? "danger" : "primary"} square>
               {r}
             </Chip>
           ))}
@@ -393,7 +395,7 @@ function InfoView({ d, a, onApply }: { d: ActDetail; a: Act; onApply: () => void
         <p className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[12px] font-semibold text-muted">
           왜 이 목록에 있나
           {d.chips.map((c) => (
-            <Chip key={c} tone={c.startsWith("제외") ? "danger" : c === "LLM 판단" || c === "내 학과 관련 원천" ? "neutral" : "primary"} square>
+            <Chip key={c} tone={c.startsWith("제외") ? "danger" : c === AI_CHIP || c === "내 학과 관련 원천" ? "neutral" : "primary"} square>
               {c}
             </Chip>
           ))}
@@ -850,7 +852,7 @@ function SourcesTab({ onSync }: { onSync: () => void }) {
       {d.log.length > 0 && (
         <details className="rounded-xl border border-border px-4 py-3 text-[12px] text-muted">
           <summary className="cursor-pointer font-semibold">수집 기록</summary>
-          <pre className="mt-2 whitespace-pre-wrap">{d.log.join("\n")}</pre>
+          <pre className="mt-2 whitespace-pre-wrap">{d.log.map(plainLog).join("\n")}</pre>
         </details>
       )}
     </div>

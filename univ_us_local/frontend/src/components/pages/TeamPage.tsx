@@ -66,7 +66,7 @@ export default function TeamPage() {
             <b>공유되지 않는 것:</b> 일정 제목 · 과목명 · 성적 · 이름 · 학번
           </p>
         </div>
-        <DemoNotice what="팀플(서버)" />
+        <DemoNotice what="팀플은" />
         {offline && (
           <Banner
             tone="danger"
@@ -94,7 +94,7 @@ export default function TeamPage() {
       />
       {tab === "schedule" && <Schedule />}
       {tab === "tasks" && <Tasks />}
-      {tab === "members" && <Members onLeave={() => toast("팀 나가기는 팀 서버가 연결된 뒤에 할 수 있습니다", { tone: "error" })} />}
+      {tab === "members" && <Members onLeave={() => toast("팀플은 아직 준비 중이라 팀을 나갈 수 없습니다", { tone: "error" })} />}
       <PollPanel />
     </Page>
   );

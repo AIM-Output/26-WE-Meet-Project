@@ -30,7 +30,7 @@ def _load() -> Any:
         return _f3
     _tried = True
     if not (C.F3_AGENT_DIR / "attendance" / "service.py").exists():
-        _error = f"F3_Attendance_agent 가 없습니다: {C.F3_AGENT_DIR}"
+        _error = "출결 기능의 파일이 없습니다"
         return None
     if str(C.F3_AGENT_DIR) not in sys.path:
         sys.path.insert(0, str(C.F3_AGENT_DIR))
@@ -41,7 +41,7 @@ def _load() -> Any:
         from attendance import store as f3_store                # type: ignore[import-not-found]
         _f3 = (f3_store, f3_service, f3_cal, f3_config)
     except Exception as e:                                      # noqa: BLE001 — F3 가 못 뜨면 시각 없이 잡는다
-        _error = f"F3 모듈을 불러오지 못했습니다: {type(e).__name__}: {e}"
+        _error = f"출결 기능을 불러오지 못했습니다: {type(e).__name__}: {e}"
         _f3 = None
     return _f3
 

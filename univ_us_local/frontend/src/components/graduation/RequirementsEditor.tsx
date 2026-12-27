@@ -242,7 +242,7 @@ export function RequirementsEditor() {
               value={draft.totalCredits ?? ""}
               onChange={(e) => edit((d) => (d.totalCredits = e.target.value === "" ? null : Number(e.target.value)))}
             />
-            <input className="field field-sm mt-2" aria-label="졸업 학점 근거" placeholder="근거 (요람 쪽수·학칙 조항·URL)" value={draft.totalEvidence} onChange={(e) => edit((d) => (d.totalEvidence = e.target.value))} maxLength={300} />
+            <input className="field field-sm mt-2" aria-label="졸업 학점 근거" placeholder="근거 (요람 쪽수·학칙 조항·인터넷 주소)" value={draft.totalEvidence} onChange={(e) => edit((d) => (d.totalEvidence = e.target.value))} maxLength={300} />
           </div>
           <div>
             <label className="label" htmlFor="rq-gpa">
@@ -599,7 +599,7 @@ function CategoryMap() {
   }, []);
   const label = (k: string | null) => cv?.areas.find((a) => a.key === k)?.label ?? k ?? "미분류";
   return (
-    <Section title="교과구분 매핑" action={<span className="text-[12px] text-faint">학사시스템 구분 → 영역 · 바꾸면 바로 다시 계산</span>}>
+    <Section title="교과구분 연결" action={<span className="text-[12px] text-faint">학사시스템 구분 → 졸업 영역 · 바꾸면 바로 다시 계산</span>}>
       {err && <Banner tone="danger">{err}</Banner>}
       {!cv ? (
         <p className="text-[14px] text-muted">불러오는 중…</p>

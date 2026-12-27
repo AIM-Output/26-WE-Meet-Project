@@ -253,7 +253,7 @@ def build_router(on_change: Optional[Callable[[], None]] = None) -> APIRouter:
         elif scheduled is True or (interval is not None and jobs.task_info().get("registered")):
             out["task"] = jobs.register_task(R.settings()["intervalHours"])     # 주기가 바뀌면 다시 등록 (F6-R18)
         if out.get("task") and not out["task"].get("ok"):
-            raise HTTPException(500, out["task"].get("error") or "작업 스케줄러 오류")
+            raise HTTPException(500, out["task"].get("error") or "예약 실행을 바꾸지 못했습니다")
         return {**source_view(), **out}
 
     @r.get("/api/sync/login")

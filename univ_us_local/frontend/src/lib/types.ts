@@ -187,7 +187,7 @@ export interface Status {
   scholarship?: ScholarshipStatus; // F11 — 해당 · 확인 필요 · 마감 임박 · 수집 상태 · updatedAt
   activity?: ActivityStatus; // F12 — 내 관심사 · 관련 있음 · 담은 것 · 마감 임박 · 수집 상태 · updatedAt
   briefing?: BriefingStatus; // C4 — 오늘 브리핑 상태(ready·before·pending·off) · 한 줄 · 건수 · updatedAt
-  chat?: ChatStatus; // F9 — 대화(분석 서비스) 사용 가능 · LLM 설정 여부 · 오류
+  chat?: ChatStatus; // F9 — 대화할 수 있는지 · 모델 준비 상태 · 오류
 }
 
 /* ---------------------------------------------------------------- F1 학사 원천·수집 */

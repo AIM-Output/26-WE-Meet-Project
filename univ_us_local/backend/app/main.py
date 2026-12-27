@@ -293,10 +293,9 @@ if C.FRONTEND_OUT.exists():
 else:
     @app.get("/", response_class=HTMLResponse)
     def index_placeholder() -> str:
+        # 설치본에서 보이면 설치가 깨진 것이다. 개발 중이면 frontend 에서 npm run build 를 하거나 next dev(3000)로 연다
         return (
-            "<h1>Univ-Us Local</h1>"
-            "<p>프론트 빌드(<code>frontend/out</code>)가 없습니다. 개발 중이면 "
-            "<a href='http://localhost:3000'>http://localhost:3000</a> (next dev) 로 여세요.<br>"
-            "배포용은 <code>frontend</code> 에서 <code>npm run build</code> 를 실행하면 여기서 바로 서빙됩니다.</p>"
-            "<p>API 문서: <a href='/api/docs'>/api/docs</a></p>"
+            "<!doctype html><html lang='ko'><meta charset='utf-8'><title>유니버스</title>"
+            "<h1>유니버스 화면을 찾지 못했습니다</h1>"
+            "<p>앱 파일 일부가 없습니다. 유니버스를 다시 설치해 주세요. 모아 둔 자료는 그대로 남습니다.</p></html>"
         )

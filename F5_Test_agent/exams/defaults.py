@@ -168,11 +168,11 @@ def _fill(con: sqlite3.Connection, today: date, courses: dict[str, dict], sid: s
             out["hints"].append(f"{terms.short(sid)}는 학사일정에 중간·기말고사 기간이 없어 시험을 자동으로 잡지 않습니다 — "
                                 "공지에서 찾거나 직접 추가하세요")
     elif not per["available"]:
-        out["hints"].append("학사일정(F1)을 읽지 못해 시험 일정을 임의로 잡지 못했습니다")
+        out["hints"].append("학사일정을 읽지 못해 시험 일정을 임의로 잡지 못했습니다")
     elif not per["midterm"]["window"]:
         out["hints"].append(f"{service.semester_label(sid)} 학사일정에 '중간 수업평가' 기간이 아직 없습니다")
     if sess is None:
-        out["hints"].append("수업 시간표(F3)를 읽지 못해 시험 시각은 비워 둡니다")
+        out["hints"].append("수업 시간표를 읽지 못해 시험 시각은 비워 둡니다")
 
     t = _iso(today)
     for cid in stray:

@@ -24,7 +24,7 @@ _error: Optional[str] = None
 def _load():
     global _error
     if not (C.F8_AGENT_DIR / "placement" / "api.py").exists():
-        _error = f"F8_Plan_agent 가 없습니다: {C.F8_AGENT_DIR}"
+        _error = C.load_failed("공강 배치", C.F8_AGENT_DIR)
         return None
     if str(C.F8_AGENT_DIR) not in sys.path:
         sys.path.insert(0, str(C.F8_AGENT_DIR))
@@ -32,7 +32,7 @@ def _load():
         from placement import api as f8_api                # type: ignore[import-not-found]
         return f8_api
     except Exception as e:                      # noqa: BLE001 — 어떤 이유로든 F8 이 못 뜨면 나머지는 살린다
-        _error = f"F8 모듈을 불러오지 못했습니다: {type(e).__name__}: {e}"
+        _error = C.load_failed("공강 배치", C.F8_AGENT_DIR, e)
         return None
 
 

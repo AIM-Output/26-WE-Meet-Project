@@ -82,9 +82,9 @@ TOP_N = 3                              # 먼저 할 것 = F7 상위 3건 (C4-R13
 
 # 재료 이름 → 화면에 보일 기능 이름 (못 읽은 재료는 gaps 로 남긴다 — '있는 섹션만 보여 준다', 9절)
 SOURCE_NAMES = {
-    "classes": "F3 출결(수업)", "events": "C1 캘린더", "deadlines": "F6 과제 마감", "priority": "F7 우선순위",
-    "academic": "F1 학사일정", "study": "F5 시험 공부", "blocks": "F8 학습 블록", "scholarships": "F11 장학",
-    "activities": "F12 대외활동", "alerts": "알림 센터", "term": "C1 학기",
+    "classes": "출결(수업)", "events": "캘린더", "deadlines": "과제 마감", "priority": "과제 우선순위",
+    "academic": "학사일정", "study": "시험 공부", "blocks": "학습 블록", "scholarships": "장학",
+    "activities": "대외활동", "alerts": "알림", "term": "학기",
 }
 
 # 새 알림에서 뺄 것 — 같은 내용이 다른 섹션에 이미 있다

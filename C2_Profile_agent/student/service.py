@@ -133,10 +133,10 @@ def _affiliation(v: Any) -> Optional[dict]:
 def patch(con: sqlite3.Connection, data: dict, by: str = "user") -> dict:
     """PATCH /api/profile. 값이 null 이면 그 항목을 지운다. 알 수 없는 항목·식별정보는 거절한다."""
     if not isinstance(data, dict):
-        raise Invalid("JSON 객체를 보내 주세요")
+        raise Invalid("보낸 내용의 형식이 올바르지 않습니다")
     bad = [k for k in data if k in FORBIDDEN]
     if bad:
-        raise Invalid("이름·학번 같은 식별정보는 저장하지 않습니다 (C2-D5)")
+        raise Invalid("이름·학번 같은 식별정보는 저장하지 않습니다")
     work: list[tuple[str, Any]] = []
     for k, v in data.items():
         if k in ("onboardingSkipped", "confirmed"):

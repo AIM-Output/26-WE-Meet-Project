@@ -75,7 +75,7 @@ def normalize(exam: dict, options: Optional[dict] = None) -> dict:
     total_minutes = _nonneg(o.get("totalMinutes"), "총 시간")
     if unit == "pages":
         if not total_pages:
-            raise Invalid("총 쪽수를 넣어 주세요 — 범위 안에 인덱싱된 자료가 없으면 직접 입력합니다 (F5-R11)")
+            raise Invalid("총 쪽수를 넣어 주세요 — 범위 안에 자료가 없으면 직접 적습니다")
         total_minutes = _mins(total_pages * page_minutes)
     else:
         if not total_minutes:

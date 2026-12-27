@@ -1251,7 +1251,7 @@ class Result:
 def _c3_login():
     """C3_Login_agent 의 login 패키지 (세션 파일 · reauthenticate · session_ok)."""
     if not (C.C3_AGENT_DIR / "login" / "__init__.py").exists():
-        raise RuntimeError(f"C3_Login_agent 가 없습니다: {C.C3_AGENT_DIR}")
+        raise RuntimeError("학교 로그인에 쓰는 파일이 없습니다 — 앱을 다시 설치해 주세요")
     if str(C.C3_AGENT_DIR) not in sys.path:
         sys.path.insert(0, str(C.C3_AGENT_DIR))
     import login                    # type: ignore[import-not-found]
@@ -1306,19 +1306,20 @@ def run(dry_run: bool = False, courses_only: list[str] | None = None, only: set[
             req = new_req()
             if not login.session_ok(req):
                 req.dispose()
-                print("e클래스 세션 만료 → 재인증 시도 (C3_Login_agent)...")
+                print("e클래스 로그인이 풀려 다시 로그인합니다...")
                 if not login.reauthenticate(p):
                     _probe(p)        # 재인증 도중 네트워크가 끊긴 것이면 로그인 문제로 알리지 않는다
-                    print("자동 재인증 실패. '로그인 창 열기'로 한 번 로그인하세요.")
-                    return Result(C.EXIT_LOGIN, error="세션 만료 — 자동 재인증 실패 (로그인 필요)")
+                    print("자동으로 로그인하지 못했습니다. '로그인 창 열기'로 한 번 로그인하세요.")
+                    return Result(C.EXIT_LOGIN, error="로그인이 풀렸고 자동으로 다시 로그인하지 못했습니다")
                 req = new_req()
             c = Client(req)
             s = Sync(c, load_manifest(), dry_run)
 
             courses = find_courses(c)
             if courses is None:
-                print("과목 목록 화면을 알아보지 못했습니다. config.COURSE_LIST_URLS 를 확인하세요 (e클래스 화면 구조가 바뀌었을 수 있습니다).")
-                return Result(C.EXIT_ERROR, error="과목 목록을 찾지 못했습니다 — 화면 구조 변경 의심")
+                # 개발자: config.COURSE_LIST_URLS 의 주소와 find_courses 의 선택자를 다시 확인한다
+                print("과목 목록 화면을 알아보지 못했습니다 — e클래스 화면이 바뀌었을 수 있습니다. 앱을 새 버전으로 바꿔 보세요.")
+                return Result(C.EXIT_ERROR, error="과목 목록을 찾지 못했습니다 — e클래스 화면이 바뀌었을 수 있습니다")
             if not courses:
                 # 휴학 · 방학 중 학기 전환처럼 이번 학기 수강 과목이 없는 학생 — 오류로 알리지 않고 빈 목록으로 끝낸다 (G7)
                 print("이번 학기 수강 과목이 없습니다 — 과제·자료 없이 캘린더 일정만 봅니다.")
@@ -1354,8 +1355,8 @@ def run(dry_run: bool = False, courses_only: list[str] | None = None, only: set[
             s.retry_pending_files(watched, only)
             req.dispose()
     except SessionExpired:
-        print("\n수집 도중 세션이 만료되었습니다. 다음 실행에서 자동 재인증을 시도합니다.")
-        return Result(C.EXIT_LOGIN, _counts(s, c), error="수집 도중 세션 만료")
+        print("\n수집 도중 로그인이 풀렸습니다. 다음 수집 때 자동으로 다시 로그인합니다.")
+        return Result(C.EXIT_LOGIN, _counts(s, c), error="수집 도중 로그인이 풀렸습니다")
     except Exception as e:                                  # noqa: BLE001
         if is_network_error(e):
             kind = network_error_kind(e)

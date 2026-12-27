@@ -13,6 +13,7 @@ import os
 import sys
 import traceback
 from pathlib import Path
+from typing import Optional
 
 ROOT = Path(__file__).resolve().parent.parent.parent          # univ_us_local/
 PROJECT_ROOT = ROOT.parent                                    # 26 WE-Meet Project/
@@ -86,3 +87,13 @@ def log_exc(where: str) -> None:
     if _last_exc.get(where) != tb:
         _last_exc[where] = tb
         print(f"[{where}] {tb}", file=sys.stderr, flush=True)
+
+
+def load_failed(name: str, folder: Path, e: Optional[Exception] = None) -> str:
+    """기능 폴더를 붙이지 못한 까닭 — 화면(status 의 error)에는 할 일만 적는다. 어느 폴더에서 무엇이 잘못됐는지는 stderr(=backend.log)로.
+    기능 번호와 폴더 이름은 사용자에게 뜻이 없다 (2026-12-27). name 은 화면에서 부르는 기능 이름."""
+    if e is None:
+        print(f"[{name}] 폴더가 없습니다: {folder}", file=sys.stderr, flush=True)
+        return "앱 파일이 빠져 있습니다. 앱을 다시 설치해 주세요"
+    log_exc(f"{name} 불러오기 {folder}")
+    return "앱을 다시 켜 보세요. 그래도 같으면 다시 설치해 주세요"

@@ -14,6 +14,7 @@ import { navigateQuery } from "@/lib/useQueryState";
 import { api } from "@/lib/api";
 import type { AppNotification, NotificationList } from "@/lib/types";
 import { SETTINGS } from "@/lib/features";
+import { trayPlace } from "@/lib/os";
 import { fmtRelative, parseLocal } from "@/lib/dates";
 import { syncGlance } from "@/lib/eclassSync";
 
@@ -87,7 +88,7 @@ export default function Header() {
             style={{ background: "var(--danger-soft)", borderColor: "color-mix(in oklab, var(--danger) 35%, transparent)" }}
           >
             <WifiSlashIcon className="size-4 flex-none" aria-hidden />
-            로컬 서버에 연결할 수 없습니다 — 트레이에서 유니버스를 종료한 뒤 다시 실행하세요.
+            유니버스가 응답하지 않습니다 — 잠시 뒤에도 그대로면 {trayPlace()}의 유니버스 아이콘을 오른쪽 버튼으로 눌러 &apos;종료&apos;한 뒤 다시 실행하세요.
           </div>
         )}
         {!error && <EclassFailureStrip />}

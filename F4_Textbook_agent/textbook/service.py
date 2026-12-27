@@ -323,7 +323,7 @@ def source_block() -> dict:
     if exists:
         at = datetime.fromtimestamp(C.ECLASS_MANIFEST.stat().st_mtime).isoformat(timespec="seconds")
     return {"eclass": {"available": exists, "dataDir": str(C.ECLASS_DATA_DIR), "manifestAt": at,
-                       "note": "e클래스에서 파일을 받아오는 일은 F6 수집이 합니다 (대시보드의 'e클래스 동기화')"},
+                       "note": "e클래스에서 파일을 받아오는 일은 대시보드의 'e클래스 동기화'가 합니다"},
             "libraryDir": str(C.LIBRARY_DIR),
             "uploadDir": str(C.UPLOAD_DIR)}
 

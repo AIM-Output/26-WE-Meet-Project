@@ -11,6 +11,9 @@ export type ActGrade = "match" | "related" | "other";
 export type ActStatus = "open" | "expired" | "result" | "stale" | "not_for_me";
 export type ActProgress = "saved" | "applied" | "selected" | "not_selected" | "skipped";
 
+/** 모델이 관련 정도를 정했을 때 붙는 이유 칩 (F12_Activity_agent/activity/interests.py 와 같은 글자) */
+export const AI_CHIP = "AI 판단";
+
 export const GRADE_TONE: Record<ActGrade, Tone> = { match: "ok", related: "info", other: "neutral" };
 export const PROGRESS_TONE: Record<ActProgress, Tone> = {
   saved: "primary",
@@ -50,7 +53,7 @@ export interface ActItem {
   gradeLabel: string | null; // 내 관심사 · 관련 있음 · 관심 밖
   flipped: boolean;
   hits: Hit[];
-  chips: string[]; // 이유 칩 — 걸린 태그·“키워드”·LLM 판단·내 학과 관련 원천
+  chips: string[]; // 이유 칩 — 걸린 태그·“키워드”·AI 판단·내 학과 관련 원천
   by: "keyword" | "llm" | "affiliation" | "exclude" | "none" | null;
   status: ActStatus;
   statusLabel: string;

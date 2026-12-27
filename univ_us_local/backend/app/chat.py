@@ -30,7 +30,7 @@ Source = Callable[[Optional[str], Optional[str]], list[dict]]
 def _load():
     global _error
     if not (C.F9_AGENT_DIR / "chat" / "api.py").exists():
-        _error = f"F9_Chat_agent 가 없습니다: {C.F9_AGENT_DIR}"
+        _error = C.load_failed("대화", C.F9_AGENT_DIR)
         return None
     if str(C.F9_AGENT_DIR) not in sys.path:
         sys.path.insert(0, str(C.F9_AGENT_DIR))
@@ -38,7 +38,7 @@ def _load():
         from chat import api as f9_api                     # type: ignore[import-not-found]
         return f9_api
     except Exception as e:                      # noqa: BLE001 — 어떤 이유로든 F9 가 못 뜨면 나머지는 살린다
-        _error = f"F9 모듈을 불러오지 못했습니다: {type(e).__name__}: {e}"
+        _error = C.load_failed("대화", C.F9_AGENT_DIR, e)
         return None
 
 

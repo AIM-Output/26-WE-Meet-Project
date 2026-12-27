@@ -41,7 +41,7 @@ def test_unknown_course_is_empty(db, materials):
 def test_without_f4_folder(db):
     """F4 가 없어도 F5 는 돌아간다 — 사용자가 분량을 직접 넣는다 (F5-R11)."""
     assert scope.available() is False
-    assert "F4_Textbook_agent 가 없습니다" in (scope.error() or "")
+    assert "강의자료 기능의 파일이 없습니다" in (scope.error() or "")
     out = scope.measure("74261")
     assert out["pages"] == 0 and out["available"] is False
     assert "직접 입력" in out["note"]

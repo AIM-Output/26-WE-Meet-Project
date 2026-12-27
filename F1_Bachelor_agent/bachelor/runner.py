@@ -120,7 +120,7 @@ def task_info(force: bool = False) -> dict:
         t = json.loads(text) if text else None
     except Exception as e:                           # noqa: BLE001
         return {"available": False, "registered": False, "at": C.SCHEDULE_AT,
-                "error": f"작업 스케줄러를 읽지 못했습니다: {e}"[:200]}
+                "error": f"예약 실행 상태를 읽지 못했습니다: {e}"[:200]}
     info: dict[str, Any] = {"available": True, "registered": False, "name": n, "at": C.SCHEDULE_AT}
     if isinstance(t, dict):
         args = str(t.get("args") or "").lower()
@@ -164,7 +164,7 @@ def _task_args() -> list[str]:
 
 def _task_script(*extra: str) -> dict:
     if not C.tasks_enabled():
-        return {"ok": False, "error": "이 서버에서는 예약 실행을 쓰지 않습니다 (F1_TASKS=off)"}
+        return {"ok": False, "error": "개발 모드에서는 예약 실행을 쓰지 않습니다"}
     cmd = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
            str(C.ROOT / "register-task.ps1"), *extra]
     try:
@@ -173,7 +173,7 @@ def _task_script(*extra: str) -> dict:
     except Exception as e:                           # noqa: BLE001
         ok, text = False, str(e)
     _task_cache.update(at=0.0, value=None)
-    return {"ok": ok, "output": text[-800:], "error": None if ok else "작업 스케줄러를 바꾸지 못했습니다"}
+    return {"ok": ok, "output": text[-800:], "error": None if ok else "예약 실행을 바꾸지 못했습니다"}
 
 
 def register_task() -> dict:

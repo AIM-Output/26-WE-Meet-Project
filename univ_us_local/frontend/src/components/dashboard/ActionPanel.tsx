@@ -17,7 +17,7 @@ import { CategoryIcon, type MarkPath } from "@/components/ui/CategoryIcon";
 import { useAppData } from "@/components/app/AppData";
 import { fmtRelative } from "@/lib/dates";
 import type { AcademicStatus, Status } from "@/lib/types";
-import { CHAT_EXAMPLES } from "@/lib/demo";
+import { CHAT_EXAMPLES } from "@/lib/chat";
 import { navigateQuery } from "@/lib/useQueryState";
 import { attachmentWarning, hasSyncWarning, syncFailureText, syncGlance, syncRunResult } from "@/lib/eclassSync";
 
@@ -42,7 +42,6 @@ function SyncRow({
   errorTone = "danger",
   onClick,
   disabled,
-  demo,
 }: {
   mark: MarkPath;
   label: string;
@@ -53,7 +52,6 @@ function SyncRow({
   errorTone?: "danger" | "warn";
   onClick: () => void;
   disabled?: boolean;
-  demo?: boolean;
 }) {
   return (
     <div>
@@ -66,10 +64,7 @@ function SyncRow({
         <CategoryIcon of={mark} className="size-6" />
         <span className="min-w-0 flex-1">
           <span className="block text-[14px] font-semibold">{busy ? busyText : label}</span>
-          <span className="block truncate text-[12px] text-faint">
-            {meta}
-            {demo && " · 예시"}
-          </span>
+          <span className="block truncate text-[12px] text-faint">{meta}</span>
         </span>
         <ArrowsClockwiseIcon className={`size-4 flex-none ${busy ? "animate-spin text-primary" : "text-faint group-hover:text-primary"}`} aria-hidden />
       </button>
@@ -235,7 +230,7 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
   );
 }
 
-/** F9 대화 카드 — 모달이 아니라 대시보드에 늘 떠 있다(14-3). 분석 서비스 연결 전이라 입력은 /chat 으로 넘긴다. */
+/** F9 대화 카드 — 모달이 아니라 대시보드에 늘 떠 있다(14-3). 입력은 /chat 으로 넘긴다. */
 function ChatCard() {
   const router = useRouter();
   const { status } = useAppData();

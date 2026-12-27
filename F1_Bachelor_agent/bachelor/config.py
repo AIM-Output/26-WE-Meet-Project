@@ -134,7 +134,6 @@ BUILTIN_SOURCES: list[dict] = [
         "kind": "calendar_table",
         "url": "https://www.jnu.ac.kr/WebApp/web/HOM/TOP/Schedule300.aspx?type=1",
         "priority": 1,
-        "interval": "06·18시",
         "enabled": True,
     },
     {
@@ -146,7 +145,6 @@ BUILTIN_SOURCES: list[dict] = [
         "params": {"boardID": "5", "cate": "5"},     # cate=5 학사안내
         "url": "https://www.jnu.ac.kr/WebApp/web/HOM/COM/Board/board.aspx?boardID=5&cate=5",
         "priority": 2,
-        "interval": "06·18시",
         "enabled": True,
     },
     {
@@ -155,7 +153,6 @@ BUILTIN_SOURCES: list[dict] = [
         "kind": "profile_board",
         "scope": "dept",                 # 프로필의 학과(학부) → 그 홈페이지
         "priority": 3,
-        "interval": "06·18시",
         "enabled": True,
     },
     {
@@ -164,7 +161,6 @@ BUILTIN_SOURCES: list[dict] = [
         "kind": "profile_board",
         "scope": "college",              # 프로필의 단과대학 → 그 홈페이지
         "priority": 4,
-        "interval": "06·18시",
         "enabled": True,
     },
 ]

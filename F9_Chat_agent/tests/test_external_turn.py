@@ -108,6 +108,7 @@ def test_tools_sent_outside_are_cleaned_copies(ext):
     raw = json.dumps(sent, ensure_ascii=False)
     assert [t["function"]["name"] for t in sent] == [t["function"]["name"] for t in T.load()[0]] and len(sent) == 11
     assert '"format"' not in raw and '"required": []' not in raw and "x-kind" not in raw and "_note" not in raw
+    assert "(F" not in raw                                    # 우리 기능 번호는 답에 따라 나올 수 있어 떼고 보낸다
     by = {t["function"]["name"]: t["function"]["parameters"] for t in sent}
     assert set(by["update_event"]["properties"]["patch"]["properties"]) == {"title", "start", "end", "allDay", "category"}
     assert by["run_sync"]["properties"]["source"]["enum"] == ["eclass"]

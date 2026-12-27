@@ -26,6 +26,7 @@ import { closeQuery, navigateQuery, useQueryParam, useQueryValue } from "@/lib/u
 import { useIsXl } from "@/lib/useMediaQuery";
 import { useScholarships } from "@/lib/useScholarships";
 import { api } from "@/lib/api";
+import { plainLog } from "@/lib/plainLog";
 import { fmtRelative, parseLocal } from "@/lib/dates";
 import { FLAG_LABEL, INCOME_BRACKETS, REGIONS, type ProfilePatch } from "@/lib/profile";
 import { termLabel } from "@/lib/term";
@@ -762,7 +763,7 @@ function SourcesTab({ onSync }: { onSync: () => void }) {
       {d.log.length > 0 && (
         <details className="rounded-xl border border-border px-4 py-3 text-[12px] text-muted">
           <summary className="cursor-pointer font-semibold">수집 기록</summary>
-          <pre className="mt-2 whitespace-pre-wrap">{d.log.join("\n")}</pre>
+          <pre className="mt-2 whitespace-pre-wrap">{d.log.map(plainLog).join("\n")}</pre>
         </details>
       )}
     </div>

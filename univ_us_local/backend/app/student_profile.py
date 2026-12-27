@@ -19,7 +19,7 @@ _error: Optional[str] = None
 def _load():
     global _error
     if not (C.C2_AGENT_DIR / "student" / "api.py").exists():
-        _error = f"C2_Profile_agent 가 없습니다: {C.C2_AGENT_DIR}"
+        _error = C.load_failed("프로필", C.C2_AGENT_DIR)
         return None
     if str(C.C2_AGENT_DIR) not in sys.path:
         sys.path.insert(0, str(C.C2_AGENT_DIR))
@@ -27,7 +27,7 @@ def _load():
         from student import api as c2_api        # type: ignore[import-not-found]
         return c2_api
     except Exception as e:                       # noqa: BLE001
-        _error = f"C2 모듈을 불러오지 못했습니다: {type(e).__name__}: {e}"
+        _error = C.load_failed("프로필", C.C2_AGENT_DIR, e)
         return None
 
 

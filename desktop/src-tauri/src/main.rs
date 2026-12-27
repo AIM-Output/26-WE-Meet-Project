@@ -32,6 +32,8 @@ const READY_PREFIX: &str = "UNIVUS_READY ";
 // 디자인 v3 "Paper & Pine" 바탕색 (univ_us_local/frontend/DESIGN.md) — 종이 #F8F4F0 (다크 모드 없음)
 const PAPER: Color = Color(0xf8, 0xf4, 0xf0, 0xff);
 const HIDDEN_ARG: &str = "--hidden"; // 로그인할 때 자동 실행이면 창 없이 트레이로만
+// 창을 닫았을 때 아이콘이 남는 곳 — 안내 문구에 쓴다 (화면 쪽은 frontend/src/lib/os.ts)
+const TRAY_PLACE: &str = if cfg!(target_os = "macos") { "화면 위 메뉴 막대" } else { "작업 표시줄 오른쪽 아래" };
 
 // 뜻밖에 끝난 사이드카를 다시 띄우는 한도 — 이 시간 안에 이만큼 넘게 끝나면 고장으로 보고 그만둔다
 const RESTART_WINDOW: Duration = Duration::from_secs(10 * 60);
@@ -63,7 +65,7 @@ fn sidecar_command(app: &AppHandle) -> Result<Command, String> {
     let exe = if cfg!(windows) { "univus-backend.exe" } else { "univus-backend" };
     match app.path().resource_dir() {
         Ok(dir) if dir.join("sidecar").join(exe).exists() => Ok(exe_command(dir.join("sidecar").join(exe))),
-        _ => Err("로컬 서버 실행 파일을 찾지 못했습니다 — 앱을 다시 설치해 주세요".into()),
+        _ => Err("앱 파일 일부를 찾지 못했습니다 — 유니버스를 다시 설치해 주세요".into()),
     }
 }
 
@@ -119,7 +121,7 @@ fn start_sidecar(app: &AppHandle, restart_note: Option<String>) -> Result<(), St
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW — 콘솔 창을 띄우지 않는다 (디버그 빌드는 tauri dev 콘솔을 같이 쓴다)
     }
-    let mut child = cmd.spawn().map_err(|e| format!("로컬 서버를 시작하지 못했습니다: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| format!("앱 안의 프로그램을 켜지 못했습니다 — 유니버스를 다시 설치해 주세요 ({e})"))?;
     let pid = child.id();
     let stdout = child.stdout.take();
     app.state::<Sidecar>().child.lock().unwrap().replace(child);
@@ -147,7 +149,7 @@ fn start_sidecar(app: &AppHandle, restart_note: Option<String>) -> Result<(), St
                     }
                     let _ = w.navigate(u);
                 }
-                _ => show_status(&handle, "로컬 서버 응답을 읽지 못했습니다"),
+                _ => show_status(&handle, "준비됐다는 신호를 읽지 못했습니다 — 유니버스를 다시 실행해 주세요"),
             }
         }
     });
@@ -208,7 +210,7 @@ fn on_sidecar_exit(app: &AppHandle, status: std::io::Result<ExitStatus>) {
     };
     if !allowed {
         show_splash(app, Some(&format!(
-            "로컬 서버가 계속 멈춥니다 (종료 코드 {code}) — 트레이에서 종료한 뒤 다시 실행해 주세요 (로그: 앱 데이터 폴더/logs/backend.log)"
+            "유니버스가 자꾸 멈춥니다 — {TRAY_PLACE}의 유니버스 아이콘을 오른쪽 버튼으로 눌러 '종료'한 뒤 다시 실행해 주세요 (종료 코드 {code} · 자세한 기록: 앱 데이터 폴더의 logs/backend.log)"
         )));
         return;
     }

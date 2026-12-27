@@ -505,7 +505,7 @@ function ReviewCard({ e, update }: { e: AcademicEvent; update: Update }) {
               {e.title}
             </h3>
             <Chip tone={e.weak ? "danger" : "warn"} square>
-              신뢰도 <span className="num">{e.confidence.toFixed(2)}</span>
+              신뢰도 <span className="num">{Math.round(e.confidence * 100)}%</span>
             </Chip>
             {e.appliesToMe === false && <StatusBadge tone="neutral">해당 없음</StatusBadge>}
           </div>

@@ -67,7 +67,7 @@ function CredsForm({ onChanged }: { onChanged: () => void }) {
     try {
       await api.saveLoginCreds({ username: id, password });
       setPassword("");
-      done("자동 로그인 정보를 저장했습니다 — 세션이 만료돼도 창 없이 다시 로그인합니다");
+      done("자동 로그인 정보를 저장했습니다 — 로그인이 풀려도 창 없이 다시 로그인합니다");
     } catch (e) {
       toast(`저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, { tone: "error" });
     } finally {
@@ -78,7 +78,7 @@ function CredsForm({ onChanged }: { onChanged: () => void }) {
     setBusy(true);
     try {
       await api.clearLoginCreds();
-      done("자동 로그인 정보를 지웠습니다 — 세션이 만료되면 로그인 창이 필요합니다");
+      done("자동 로그인 정보를 지웠습니다 — 로그인이 풀리면 로그인 창이 필요합니다");
     } catch (e) {
       toast(`지우지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, { tone: "error" });
     } finally {
@@ -95,7 +95,7 @@ function CredsForm({ onChanged }: { onChanged: () => void }) {
       }}
     >
       <p className="mb-3 text-[13px] text-muted">
-        전남대 포털(SSO) 아이디·비밀번호를 이 PC 에만 저장합니다({where}). 학교 세션이 만료되면 창을 띄우지 않고 이 정보로 다시 로그인합니다. 휴대폰 2차
+        전남대 포털(SSO) 아이디·비밀번호를 이 PC 에만 저장합니다({where}). 학교 로그인이 풀리면 창을 띄우지 않고 이 정보로 다시 로그인합니다. 휴대폰 2차
         인증은 &apos;로그인 창 열기&apos;로 한 번 통과해 이 PC 가 신뢰 기기로 등록돼 있어야 생략됩니다.
       </p>
       {loadError && (

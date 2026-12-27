@@ -101,7 +101,7 @@ def _check_pairs(s: dict) -> None:
     if ds < minutes(C.DAY_EARLIEST):
         raise Invalid(f"낮 시작은 {C.DAY_EARLIEST} 이후여야 합니다")
     if de > minutes(C.DAY_LATEST):
-        raise Invalid(f"낮 끝은 {C.DAY_LATEST} 까지입니다 — 그 뒤 저녁은 시험 공부 계획(F5) 몫입니다")
+        raise Invalid(f"낮 끝은 {C.DAY_LATEST} 까지입니다 — 그 뒤 저녁은 시험 공부 계획 몫입니다")
     if de - ds < s["minSlotMinutes"]:
         raise Invalid("낮 끝은 낮 시작보다 최소 블록 길이만큼 늦어야 합니다")
     if minutes(s["lunchEnd"]) <= minutes(s["lunchStart"]):

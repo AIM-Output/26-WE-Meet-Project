@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CaretDownIcon, DownloadSimpleIcon, PlusIcon, SignInIcon } from "@/components/ui/icons";
+import { CaretDownIcon, DownloadSimpleIcon, SignInIcon } from "@/components/ui/icons";
 import { CategoryIcon, labelMark, type MarkPath } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader, Section, Toggle } from "@/components/ui/Layout";
 import { Banner, ErrorPanel } from "@/components/ui/Feedback";
@@ -16,7 +16,6 @@ import { DeptPicker } from "@/components/profile/DeptPicker";
 import { useProfile, useProfileImport } from "@/lib/useProfile";
 import { closeQuery, navigateQuery, useQueryValue } from "@/lib/useQueryState";
 import { FEATURE_LABEL, SETTINGS, type FeatureKey } from "@/lib/features";
-import { demoBoards, type SourceRow } from "@/lib/demo";
 import type { SchSource, SchSources } from "@/lib/scholarships";
 import type { ActSources } from "@/lib/activities";
 import { EclassSourceSection } from "@/components/assignments/EclassSource";
@@ -549,44 +548,13 @@ export function ImportProblem({ imp }: { imp: ReturnType<typeof useProfileImport
 
 /* ------------------------------------------------------------------ /settings/sources */
 
-const SRC_STATE: Record<SourceRow["state"], { tone: Tone; label: string }> = {
+type SourceState = "ok" | "login" | "failed";
+
+const SRC_STATE: Record<SourceState, { tone: Tone; label: string }> = {
   ok: { tone: "ok", label: "정상" },
-  retry: { tone: "info", label: "재시도 중" },
   login: { tone: "warn", label: "로그인 필요" },
   failed: { tone: "danger", label: "실패" },
 };
-
-function SourceList({ list, set, onSync }: { list: SourceRow[]; set: (f: (xs: SourceRow[]) => SourceRow[]) => void; onSync: (r: SourceRow) => void }) {
-  return (
-    <ul>
-      {list.map((r) => (
-        <li key={r.key} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-3 last:border-b-0">
-          <div className="min-w-[200px] flex-1">
-            <p className="flex flex-wrap items-center gap-2 text-[14px] font-semibold">
-              {r.name}
-              <Chip square>{r.builtin ? "기본" : "내 추가"}</Chip>
-            </p>
-            <p className="num text-[12px] text-muted">
-              {r.kind} · {r.interval} · {r.last} · {r.count}
-            </p>
-            {r.error && <p className="text-[12px] font-medium text-danger-text">{r.error}</p>}
-          </div>
-          <StatusBadge tone={SRC_STATE[r.state].tone}>{SRC_STATE[r.state].label}</StatusBadge>
-          {r.state === "login" && (
-            <button type="button" className="btn btn-sm">
-              <SignInIcon aria-hidden />
-              로그인 창 열기
-            </button>
-          )}
-          <button type="button" className="btn btn-sm" onClick={() => onSync(r)}>
-            {r.state === "failed" ? "다시 시도" : "지금 수집"}
-          </button>
-          <Toggle checked={r.enabled} label={`${r.name} 사용`} onChange={(v) => set((xs) => xs.map((x) => (x.key === r.key ? { ...x, enabled: v } : x)))} />
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 /* F2 학사정보시스템 기이수성적 — 실제 (GET /api/status 의 graduation, F2-R06) */
 
@@ -595,7 +563,7 @@ function GraduationSource() {
   const g = status?.graduation;
   const imp = useGradImport(refresh);
   const st = g?.import;
-  const state: SourceRow["state"] = imp.problem?.needLogin || st?.needLogin ? "login" : st?.ok === false || imp.problem ? "failed" : "ok";
+  const state: SourceState = imp.problem?.needLogin || st?.needLogin ? "login" : st?.ok === false || imp.problem ? "failed" : "ok";
   // 문제가 없어도 한 번도 안 가져왔으면 '정상'의 초록 체크를 달지 않는다
   const badge: { tone: Tone; label: string } = imp.running
     ? { tone: "info", label: "가져오는 중" }
@@ -651,10 +619,6 @@ function GraduationSource() {
 }
 
 export function SourcesSettings() {
-  const toast = useToast();
-  const [boards, setBoards] = useState(demoBoards);
-  const [adding, setAdding] = useState(false);
-
   return (
     <SettingsShell title="수집 원천" subtitle="어디서 무엇을 가져오는지, 마지막으로 언제 성공했는지">
       <EclassSourceSection />
@@ -671,41 +635,6 @@ export function SourcesSettings() {
       <ScholarshipSourcesSection />
 
       <ActivitySourcesSection />
-
-      <Section
-        title="직접 추가한 게시판 (예시)"
-        icon={<CategoryIcon of="academicSource.notice" />}
-        action={
-          <button type="button" className="btn btn-sm" onClick={() => setAdding(true)}>
-            <PlusIcon aria-hidden />
-            게시판 추가
-          </button>
-        }
-      >
-        <SourceList list={boards} set={setBoards} onSync={(r) => toast(`${r.name} 수집 API 가 아직 없습니다`)} />
-      </Section>
-
-      <Modal
-        open={adding}
-        onClose={() => setAdding(false)}
-        title="게시판 추가"
-        footer={
-          <>
-            <button type="button" className="btn" onClick={() => setAdding(false)}>
-              취소
-            </button>
-            <button type="button" className="btn btn-primary" onClick={() => toast("게시판 목록을 찾지 못했습니다 — 저장하지 않았습니다 (구조 인식 API 연결 전)", { tone: "error" })}>
-              구조 인식
-            </button>
-          </>
-        }
-      >
-        <label className="label" htmlFor="board-url">
-          게시판 주소
-        </label>
-        <input id="board-url" data-autofocus className="field" placeholder="https://…" />
-        <p className="hint">공개 게시판만 지원합니다. 인식에 성공하면 최근 글 3건을 미리 보여 드립니다.</p>
-      </Modal>
     </SettingsShell>
   );
 }
@@ -742,7 +671,7 @@ function ScholarshipSourcesSection() {
           </p>
           <RangeNote>게시판마다 최근 글 2쪽(처음 모을 때는 3쪽). 마감이 지났거나, 신청 기간을 못 읽은 채 60일이 지난 공고는 &lsquo;지난 공지&rsquo;로 접습니다.</RangeNote>
           <p className="text-[13px] text-muted">
-            {last ? `마지막 수집 ${fmtRelative(last)}` : "아직 수집 전"} · {d.autosync ? `앱이 켜져 있으면 매일 ${d.slots.join(" · ")}` : "자동 수집 꺼짐(개발 모드)"} · 공개 게시판만, 로그인 불필요
+            {last ? `마지막 수집 ${fmtRelative(last)}` : "아직 수집 전"} · {d.autosync ? `앱이 켜져 있으면 매일 ${d.slots.join(" · ")}` : "자동 수집 꺼짐"} · 공개 게시판만, 로그인 불필요
           </p>
           {failed.length > 0 && <p className="text-[13px] text-danger-text">읽지 못한 원천 {failed.length}곳: {failed.map((x) => x.name).join(", ")}</p>}
         </div>
@@ -782,7 +711,7 @@ function ActivitySourcesSection() {
           </p>
           <RangeNote>게시판마다 최근 글 목록(처음 모을 때는 최근 45일 글). 마감이 지났거나, 신청 기간을 못 읽은 채 45일이 지난 공고는 &lsquo;지난 공지&rsquo;로 접습니다.</RangeNote>
           <p className="text-[13px] text-muted">
-            {last ? `마지막 수집 ${fmtRelative(last)}` : "아직 수집 전"} · {d.autosync ? `앱이 켜져 있으면 매일 ${d.slots.join(" · ")} (장학 수집 뒤)` : "자동 수집 꺼짐(개발 모드)"} · 공개 게시판만
+            {last ? `마지막 수집 ${fmtRelative(last)}` : "아직 수집 전"} · {d.autosync ? `앱이 켜져 있으면 매일 ${d.slots.join(" · ")} (장학 수집 뒤)` : "자동 수집 꺼짐"} · 공개 게시판만
           </p>
           {failed.length > 0 && <p className="text-[13px] text-danger-text">읽지 못한 원천 {failed.length}곳: {failed.map((x) => x.name).join(", ")}</p>}
         </div>
@@ -795,7 +724,7 @@ function ActivitySourcesSection() {
 
 export function RequirementsSettings() {
   return (
-    <SettingsShell title="졸업요건 기준" subtitle="룰셋 보기·수정 — 값마다 근거(학과 졸업안내·요람·학칙)를 옆에 둡니다">
+    <SettingsShell title="졸업요건 기준" subtitle="졸업에 필요한 학점과 조건을 보고 고칩니다 — 값마다 근거(학과 졸업안내·요람·학칙)를 옆에 적습니다">
       <RequirementsEditor />
     </SettingsShell>
   );
@@ -1044,9 +973,12 @@ function BriefingRows() {
           ))}
         </select>
       </Row>
-      <Row label="맨 위 한 줄 요약" hint="숫자와 제목만 보내 한 문장으로 줄입니다. 없거나 실패하면 그 줄만 빠지고 나머지는 그대로 나옵니다">
-        <span className="text-[13px] text-muted">{cfg ? (cfg.llm ? "LLM 설정됨" : "LLM 없음 — 한 줄 요약 없이") : "—"}</span>
-      </Row>
+      {/* 한 줄 요약용 모델을 따로 연결해 둔 PC 에서만 — 화면에서 켜는 길이 없으므로 없을 때는 줄 자체를 내지 않는다 */}
+      {cfg?.llm && (
+        <Row label="맨 위 한 줄 요약" hint="숫자와 제목만 보내 한 문장으로 줄입니다. 실패하면 그 줄만 빠지고 나머지는 그대로 나옵니다">
+          <span className="text-[13px] text-muted">켜짐</span>
+        </Row>
+      )}
     </>
   );
 }

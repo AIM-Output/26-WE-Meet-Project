@@ -17,7 +17,6 @@ export interface Feature {
   key: FeatureKey;
   label: string;
   href: string;
-  fid: string;
 }
 
 /** 기능 판의 네 묶음 — 묶음 순서·묶음 안 순서가 그대로 판의 순서다 (2026-12-27) */
@@ -25,17 +24,17 @@ export const FEATURE_GROUPS: { label: string; items: Feature[] }[] = [
   {
     label: "수업",
     items: [
-      { key: "assignments", label: "E클래스", href: "/assignments", fid: "F6·F7" }, // 과제·동영상 + 공지·자료 (/eclass/posts)
-      { key: "attendance", label: "출결", href: "/attendance", fid: "F3" },
-      { key: "exams", label: "시험·발표", href: "/exams", fid: "F5" },
-      { key: "courses", label: "강의자료", href: "/courses", fid: "F4" },
+      { key: "assignments", label: "E클래스", href: "/assignments" }, // 과제·동영상 + 공지·자료 (/eclass/posts)
+      { key: "attendance", label: "출결", href: "/attendance" },
+      { key: "exams", label: "시험·발표", href: "/exams" },
+      { key: "courses", label: "강의자료", href: "/courses" },
     ],
   },
   {
     label: "학교",
     items: [
-      { key: "academic", label: "학사일정", href: "/academic", fid: "F1" },
-      { key: "graduation", label: "졸업요건", href: "/graduation", fid: "F2" },
+      { key: "academic", label: "학사일정", href: "/academic" },
+      { key: "graduation", label: "졸업요건", href: "/graduation" },
     ],
   },
   {
@@ -43,15 +42,15 @@ export const FEATURE_GROUPS: { label: string; items: Feature[] }[] = [
     // 팀플(F16, /team) 자리에 대외활동을 둔다(10칸 배치 유지). /team 화면은 남아 있고 판에서만 빠졌다.
     label: "기회",
     items: [
-      { key: "scholarships", label: "장학", href: "/scholarships", fid: "F11" },
-      { key: "opportunities", label: "대외활동", href: "/opportunities", fid: "F12·F13" },
+      { key: "scholarships", label: "장학", href: "/scholarships" },
+      { key: "opportunities", label: "대외활동", href: "/opportunities" },
     ],
   },
   {
     label: "도우미",
     items: [
-      { key: "briefing", label: "브리핑", href: "/briefing", fid: "C4" }, // 공통 기능 (계획서의 F10 아침 브리핑)
-      { key: "chat", label: "대화", href: "/chat", fid: "F9" },
+      { key: "briefing", label: "브리핑", href: "/briefing" }, // 공통 기능 (계획서의 F10 아침 브리핑)
+      { key: "chat", label: "대화", href: "/chat" },
     ],
   },
 ];

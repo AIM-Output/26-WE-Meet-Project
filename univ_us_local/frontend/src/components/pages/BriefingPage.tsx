@@ -174,7 +174,7 @@ export default function BriefingPage() {
                 {current.headline && <p className="mb-4 text-[16px] font-semibold">{current.headline}</p>}
                 <BriefingSections b={current} compact />
                 <BriefingGaps b={current} />
-                <p className="hint mt-5">스냅샷입니다 — 이후 일정이 바뀌어도 이 내용은 그대로입니다.</p>
+                <p className="hint mt-5">이 브리핑을 만든 때의 내용입니다 — 그 뒤에 일정이 바뀌어도 여기는 그대로입니다.</p>
               </>
             ) : isToday ? (
               today.error && !today.data ? (

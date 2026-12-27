@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -100,6 +101,10 @@ def _alerts_since(con: sqlite3.Connection, now: datetime) -> datetime:
 
 # ---------------------------------------------------------------- 화면 모양
 
+# 2026-12-27 전에 만든 스냅샷의 gaps 에는 기능 번호가 붙어 있다('F3 출결(수업)') — 보여 줄 때 뗀다
+_OLD_CODE = re.compile(r"^[CF]\d{1,2} ")
+
+
 def view(row: sqlite3.Row) -> dict:
     counts, sections = store.loads(row["counts"], {}), store.loads(row["sections"], [])
     empty = not counts.get("total")
@@ -109,7 +114,7 @@ def view(row: sqlite3.Row) -> dict:
         "source": row["source"], "firstSource": row["first_source"], "firstGeneratedAt": row["first_generated_at"],
         "missed": row["first_source"] == "catchup",
         "headline": row["headline"], "summary": row["summary"],
-        "sections": sections, "counts": counts, "gaps": store.loads(row["gaps"], []),
+        "sections": sections, "counts": counts, "gaps": [_OLD_CODE.sub("", g) for g in store.loads(row["gaps"], [])],
         "empty": empty, "emptyText": compose.empty_text(sections) if empty else None,
         "model": row["model"], "promptVersion": row["prompt_version"],
     }

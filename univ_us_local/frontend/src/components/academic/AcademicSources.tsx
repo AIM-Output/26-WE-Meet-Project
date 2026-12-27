@@ -15,6 +15,7 @@ import { closeQuery, navigateQuery, useQueryValue } from "@/lib/useQueryState";
 import { fmtRelative, fmtShortStamp } from "@/lib/dates";
 import type { AcademicSchedule, AcademicSync, SourceRowApi } from "@/lib/types";
 import { api } from "@/lib/api";
+import { plainLog } from "@/lib/plainLog";
 import { useToast } from "@/components/ui/Toast";
 
 // F1 학사 수집 원천 4곳 켜고 끄기 (F1-S12).
@@ -134,7 +135,7 @@ export function AcademicSourcesSection() {
       {src.data && src.data.log.length > 0 && (
         <details className="mt-3">
           <summary className="cursor-pointer text-[13px] font-semibold text-muted">자세히 — 실행 기록 끝부분</summary>
-          <pre className="thin-scroll mt-2 max-h-48 overflow-auto rounded-lg bg-surface-2 p-3 text-[12px] leading-relaxed whitespace-pre-wrap">{src.data.log.join("\n")}</pre>
+          <pre className="thin-scroll mt-2 max-h-48 overflow-auto rounded-lg bg-surface-2 p-3 text-[12px] leading-relaxed whitespace-pre-wrap">{src.data.log.map(plainLog).join("\n")}</pre>
         </details>
       )}
       <BoardModal r={editing} src={src} />
@@ -168,7 +169,7 @@ function ScheduleRow({ schedule, retry, onChange }: { schedule: AcademicSchedule
         <div className="min-w-0 flex-1">
           <p className="text-[14px] font-semibold">
             예약 수집 · 매일 {schedule.at}
-            {!schedule.available ? " — 이 서버에서는 쓰지 않음" : on ? "" : stale ? " — 예전 설정이라 다시 켜야 합니다" : " — 꺼져 있음"}
+            {!schedule.available ? " — 지금은 쓸 수 없음" : on ? "" : stale ? " — 예전 설정이라 다시 켜야 합니다" : " — 꺼져 있음"}
           </p>
           <p className="num text-[12px] text-muted">
             {retry?.next_at

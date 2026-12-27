@@ -177,7 +177,7 @@ def build_router(get_profile: Callable[[], Optional[dict]], on_change: Optional[
     def one_ruleset(rid: str) -> dict:
         doc = rules.by_id(rid)
         if not doc:
-            raise HTTPException(404, "룰셋이 없습니다")
+            raise HTTPException(404, "졸업요건 기준이 없습니다")
         doc.pop("_file", None)
         return doc
 

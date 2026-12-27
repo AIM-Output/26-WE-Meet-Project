@@ -22,11 +22,11 @@ def parse(html: str) -> list[dict]:
     """페이지 HTML → [{start, end, title}]. 구조가 바뀌어 데이터를 못 찾으면 FormatChanged."""
     m = _DATA_RE.search(html)
     if not m:
-        raise FormatChanged("학사일정 페이지에서 scheduleData 를 찾지 못했습니다")
+        raise FormatChanged("학사일정 표를 찾지 못했습니다 — 학교 홈페이지 모양이 바뀌었을 수 있습니다")      # scheduleData
     try:
         rows = json.loads(m.group(1))
     except ValueError as e:
-        raise FormatChanged(f"scheduleData JSON 을 읽지 못했습니다: {e}") from e
+        raise FormatChanged(f"학사일정 표를 읽지 못했습니다 — 학교 홈페이지 모양이 바뀌었을 수 있습니다 ({e})") from e
     out = []
     for r in rows:
         if not isinstance(r, dict):

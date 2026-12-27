@@ -26,7 +26,7 @@ _NO_COUNTS = {"total": 0, "todos": 0, "done": 0}
 def _load():
     global _error
     if not (C.C1_AGENT_DIR / "calendar_core" / "api.py").exists():
-        _error = f"C1_Calendar_agent 가 없습니다: {C.C1_AGENT_DIR}"
+        _error = C.load_failed("캘린더", C.C1_AGENT_DIR)
         return None
     if str(C.C1_AGENT_DIR) not in sys.path:
         sys.path.insert(0, str(C.C1_AGENT_DIR))
@@ -34,7 +34,7 @@ def _load():
         from calendar_core import api as c1_api    # type: ignore[import-not-found]
         return c1_api
     except Exception as e:                         # noqa: BLE001 — 어떤 이유로든 C1 이 못 뜨면 나머지는 살린다
-        _error = f"C1 모듈을 불러오지 못했습니다: {type(e).__name__}: {e}"
+        _error = C.load_failed("캘린더", C.C1_AGENT_DIR, e)
         return None
 
 

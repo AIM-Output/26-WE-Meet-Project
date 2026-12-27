@@ -385,7 +385,7 @@ function AcademicDetail({ ev, onClose, mine, onAdd }: { ev: AcademicEvent; onClo
           [
             "신뢰도",
             <span key="c" className="num">
-              {ev.confidence.toFixed(2)}
+              {Math.round(ev.confidence * 100)}%
               {ev.weak && <span className="ml-1.5 text-danger-text">· 근거 약함</span>}
               {ev.sources.length > 1 && <span className="ml-1.5 text-faint">· 원천 {ev.sources.length}곳이 일치</span>}
             </span>,

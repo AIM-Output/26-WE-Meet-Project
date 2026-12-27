@@ -151,7 +151,7 @@ def _enter(page, timeout_s: int = 30) -> bool:
         except Exception:                                   # noqa: BLE001 — 여기서 실패해도 아래 재인증·로그인 창으로 이어진다
             passed = False
         if passed:
-            print("  SSO 로그인 화면 → 저장된 자격증명으로 통과")
+            print("  학교 로그인 화면이 나와 저장해 둔 아이디로 로그인합니다")
             if _on_hakstd_login(page.url):                   # SSO 가 학사정보시스템 로그인 화면으로 돌려보낸 경우
                 with contextlib.suppress(Exception):
                     page.click("#btnLogin", timeout=10_000)
@@ -246,7 +246,7 @@ def hakstd_page(interactive: bool = False):
         if not ok:
             lm = _c3_login()
             if lm is not None and hasattr(lm, "reauthenticate"):
-                print("  SSO 세션 만료 → C3_Login_agent 로 재인증 시도")
+                print("  학교 로그인이 풀려 다시 로그인합니다")
                 if lm.reauthenticate(p) and C.C3_STATE.exists():
                     ok = open_(str(C.C3_STATE))
                     if not ok:

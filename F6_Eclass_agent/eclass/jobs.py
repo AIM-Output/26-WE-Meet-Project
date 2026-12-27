@@ -61,14 +61,14 @@ def login_status() -> dict:
     lm = c3()
     if lm is None:
         return {"available": False, "installed": False, "browsers": False, "hasSession": False, "hasCreds": False,
-                "problem": f"C3_Login_agent 가 없습니다: {C.C3_AGENT_DIR}"}
+                "problem": "학교 로그인에 쓰는 파일이 없습니다 — 앱을 다시 설치해 주세요"}
     return {"available": True, **lm.status(), "problem": lm.problem()}
 
 
 def problem() -> Optional[str]:
     lm = c3()
     if lm is None:
-        return f"C3_Login_agent 가 없습니다: {C.C3_AGENT_DIR}"
+        return "학교 로그인에 쓰는 파일이 없습니다 — 앱을 다시 설치해 주세요"
     return lm.problem(need_login_record=False)
 
 
@@ -270,7 +270,7 @@ def task_info(force: bool = False) -> dict:
                              timeout=20, creationflags=NO_WINDOW)
         found = json.loads(out.stdout.decode("utf-8", "replace") or "[]")
     except Exception as e:                           # noqa: BLE001
-        return {"available": False, "registered": False, "error": f"작업 스케줄러를 읽지 못했습니다: {e}"[:200]}
+        return {"available": False, "registered": False, "error": f"예약 실행 상태를 읽지 못했습니다: {e}"[:200]}
     found = found if isinstance(found, list) else [found]
     root = sys.executable.lower()                                     # 작업이 지금 이 실행 파일(앱 / 개발 venv python)을 부르는가
     info: dict[str, Any] = {"available": True, "registered": False, "name": C.TASK_NAME, "legacy": []}
@@ -288,7 +288,7 @@ def task_info(force: bool = False) -> dict:
 def register_task(interval: int) -> dict:
     """register-task.ps1 로 (다시) 등록 — 주기를 바꾸면 부른다. 예전 eclass_agent 작업이 있으면 스크립트가 지운다."""
     if not tasks_enabled():
-        return {"ok": False, "error": "이 서버에서는 예약 실행을 쓰지 않습니다 (F6_TASKS=off)"}
+        return {"ok": False, "error": "개발 모드에서는 예약 실행을 쓰지 않습니다"}
     if sys.platform != "win32":
         res = _launchd_register(interval)
         _task_cache.update(at=0.0, value=None)
@@ -303,12 +303,12 @@ def register_task(interval: int) -> dict:
     except Exception as e:                           # noqa: BLE001
         ok, text = False, str(e)
     _task_cache.update(at=0.0, value=None)
-    return {"ok": ok, "output": text[-800:], "error": None if ok else "작업 스케줄러에 등록하지 못했습니다"}
+    return {"ok": ok, "output": text[-800:], "error": None if ok else "예약 실행을 등록하지 못했습니다"}
 
 
 def unregister_task() -> dict:
     if not tasks_enabled():
-        return {"ok": False, "error": "이 서버에서는 예약 실행을 쓰지 않습니다 (F6_TASKS=off)"}
+        return {"ok": False, "error": "개발 모드에서는 예약 실행을 쓰지 않습니다"}
     if sys.platform != "win32":
         from osenv import launchd
         res = launchd.unregister(C.LAUNCHD_LABEL)
@@ -323,4 +323,4 @@ def unregister_task() -> dict:
     except Exception as e:                           # noqa: BLE001
         ok, text = False, str(e)
     _task_cache.update(at=0.0, value=None)
-    return {"ok": ok, "output": text[-800:], "error": None if ok else "작업을 지우지 못했습니다"}
+    return {"ok": ok, "output": text[-800:], "error": None if ok else "예약 실행을 끄지 못했습니다"}

@@ -24,8 +24,7 @@ import { EngineBar } from "@/components/chat/EngineBar";
 import { ExternalSetup } from "@/components/chat/ExternalSetup";
 import { closeQuery, navigateQuery, useQueryValue } from "@/lib/useQueryState";
 import { api } from "@/lib/api";
-import { CHAT_EXAMPLES } from "@/lib/demo";
-import { canSend, engineOf } from "@/lib/chat";
+import { canSend, CHAT_EXAMPLES, engineOf } from "@/lib/chat";
 import type { ChatEngine, ChatLocalModel, ChatMsg, ChatPreview, ChatStatus, ChatTurn, PreviewEdits } from "@/lib/chat";
 import type { CategoryInfo, CategoryKey } from "@/lib/types";
 import { addDays, fmtDateTime, fmtTime, parseLocal, toDateStr, toInputDateTime } from "@/lib/dates";
@@ -356,7 +355,7 @@ export default function ChatPage() {
           {local && local.state !== "off" ? (
             <ModelSetup m={local} onDownload={startDownload} onStop={stopDownload} />
           ) : (
-            <Banner tone="neutral">{chatStatus.error ?? "분석 서비스가 설정되지 않았습니다"}</Banner>
+            <Banner tone="neutral">{chatStatus.error ? `대화 기능을 불러오지 못했습니다 — ${chatStatus.error}` : "이 PC 에서는 대화를 꺼 두었습니다"}</Banner>
           )}
         </div>
       )}

@@ -30,7 +30,7 @@ export function TimeAllocator({
 }) {
   const al = preview?.allocation;
   if (!preview || !al) {
-    return <p className="text-[12px] text-faint">{preview ? "이 서버는 시간 배치를 지원하지 않습니다 — 서버를 다시 켜 주세요." : "총 공부 시간을 계산하는 중…"}</p>;
+    return <p className="text-[12px] text-faint">{preview ? "공부 시간을 나누지 못했습니다 — 유니버스를 완전히 종료했다가 다시 켜 주세요." : "총 공부 시간을 계산하는 중…"}</p>;
   }
   const dates = preview.studyDates;
   if (!dates.length) return <p className="text-[12px] text-faint">학습일을 먼저 정하세요.</p>;

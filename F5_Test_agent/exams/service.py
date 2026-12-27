@@ -816,7 +816,7 @@ def set_evening(con: sqlite3.Connection, body: Any) -> dict:
         cur[k] = (C.EVENING_START if k == "start" else C.EVENING_END) if v is None else str(v).strip()
     s, e = _hm_ok(cur["start"], "저녁 시작"), _hm_ok(cur["end"], "저녁 끝", allow_24=True)
     if s < _hhmm_to_min(C.EVENING_EARLIEST):
-        raise Invalid(f"저녁 시작은 {C.EVENING_EARLIEST} 이후여야 합니다 — 낮은 공강 배치(F8) 몫입니다")
+        raise Invalid(f"저녁 시작은 {C.EVENING_EARLIEST} 이후여야 합니다 — 낮은 공강 배치 몫입니다")
     if e - s < 30:
         raise Invalid("저녁 끝은 저녁 시작보다 30분 이상 늦어야 합니다")
     cur = {"start": _min_to_hhmm(s), "end": "24:00" if e == 24 * 60 else _min_to_hhmm(e)}
@@ -944,9 +944,9 @@ def source_block(con: sqlite3.Connection) -> dict:
         "eclass": {"available": C.ECLASS_MANIFEST.exists(), "manifest": str(C.ECLASS_MANIFEST),
                    "stamp": store.get_meta(con, "notice_stamp"),
                    "syncedAt": store.get_meta(con, "notice_synced_at"),
-                   "note": "시험 일정은 e클래스 공지에서 찾습니다 (수집은 F6). 못 찾은 시험은 직접 추가하세요"},
+                   "note": "시험 일정은 e클래스 공지에서 찾습니다. 못 찾은 시험은 직접 추가하세요"},
         "materials": {"available": scope.available(), "error": scope.error(),
-                      "note": "분량은 강의자료(F4)의 쪽수 합계를 기본값으로 씁니다"},
+                      "note": "분량은 강의자료의 쪽수 합계를 기본값으로 씁니다"},
     }
 
 

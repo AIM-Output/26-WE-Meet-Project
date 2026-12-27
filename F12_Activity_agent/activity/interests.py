@@ -224,7 +224,7 @@ def grade(text: Text, i: dict, *, llm: Optional[dict] = None, affiliated: bool =
     if weak:
         return {"grade": "related", "hits": weak, "by": "keyword"}
     if llm and llm.get("grade") in ("match", "related", "other"):
-        return {"grade": llm["grade"], "hits": [{"type": "llm", "label": "LLM 판단", "reason": llm.get("reason")}], "by": "llm"}
+        return {"grade": llm["grade"], "hits": [{"type": "llm", "label": "AI 판단", "reason": llm.get("reason")}], "by": "llm"}
     if affiliated and participation:
         return {"grade": "related", "hits": [{"type": "affiliation", "label": "내 학과 관련 원천"}], "by": "affiliation"}
     return {"grade": "other", "hits": [], "by": "none"}

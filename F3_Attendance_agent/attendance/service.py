@@ -91,7 +91,7 @@ def resolve_semester(con: sqlite3.Connection, cal: dict, sid: str) -> dict:
         holidays = sorted(merged.values(), key=lambda x: x["date"])
         makeup_days = [m for m in cal["makeups"] if start <= m["date"] <= end]
         if not cal["available"]:
-            warnings.append("학사일정(F1)을 읽지 못해 휴업일이 반영되지 않았을 수 있습니다 — 양력 고정 공휴일만 뺐습니다")
+            warnings.append("학사일정을 읽지 못해 휴업일이 반영되지 않았을 수 있습니다 — 양력 고정 공휴일만 뺐습니다")
     return {
         "id": sid, "label": AC.semester_label(sid), "start": start, "end": end,
         "startSource": ("user" if row and row["user_start"] else "academic") if start else None,

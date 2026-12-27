@@ -709,7 +709,7 @@ function Basis({ d }: { d: GraduationStatus }) {
         ))}
         {rs.curriculum?.sources.map((s) => (
           <li key={s.code}>
-            과목 목록: 교육과정검색 {s.code} · {s.year}학년도 {s.origin === "bundled" ? "(기본 스냅숏)" : "(내려받음)"}
+            과목 목록: 교육과정검색 {s.code} · {s.year}학년도 {s.origin === "bundled" ? "(앱에 들어 있던 목록)" : "(내려받은 목록)"}
           </li>
         ))}
         {rs.notes.map((n) => (
@@ -1175,7 +1175,7 @@ function WhatIf({ d, track }: { d: GraduationStatus; track: Track }) {
           </Section>
         )}
       </div>
-      <Section title="현재 → 가정 후" action={<Chip square>백엔드 계산</Chip>}>
+      <Section title="현재 → 가정 후">
         {err && <Banner tone="danger">{err}</Banner>}
         {res ? (
           <table className="w-full text-[14px]">

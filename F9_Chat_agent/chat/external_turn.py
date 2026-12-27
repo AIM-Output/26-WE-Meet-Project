@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Optional
@@ -54,9 +55,15 @@ def specs() -> tuple[list[dict], dict[str, str]]:
     return tools, kinds
 
 
+# 도구 설명에 붙은 우리 기능 번호 '(F2)' — 사용자에게 뜻이 없는 말이라, 답에 따라 나오지 않게 보내기 전에 뗀다
+_CODE = re.compile(r"\([CF]\d{1,2}\)")
+
+
 def _plain(node: Any) -> Any:
     if isinstance(node, dict):
         out = {k: _plain(v) for k, v in node.items() if not (k == "format" and "type" in node)}
+        if isinstance(out.get("description"), str):
+            out["description"] = _CODE.sub("", out["description"])
         if out.get("required") == []:
             del out["required"]
         return out

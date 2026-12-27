@@ -236,7 +236,7 @@ def wait_for_peer(sleep=time.sleep, now=time.monotonic) -> bool:
         if not isinstance(pid, int) or pid == os.getpid() or not C.pid_alive(pid):
             return waited
         if not waited:
-            _log("장학(F11) 수집이 끝나기를 기다립니다 — 같은 게시판을 동시에 읽지 않게")
+            _log("장학 수집이 끝나기를 기다립니다 — 같은 게시판을 동시에 읽지 않게")
         waited = True
         sleep(5)
     _log("장학 수집이 오래 걸려 기다리지 않고 시작합니다")

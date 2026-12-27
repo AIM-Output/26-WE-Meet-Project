@@ -319,7 +319,8 @@ function MaterialList({ courseId, m }: { courseId: string; m: ReturnType<typeof 
       </p>
       {m.data && (
         <p className="hint mt-1 text-center">
-          보관함: <code className="text-faint">{m.data.source.libraryDir}</code> — e클래스에서 받은 자료를 여기로 들여옵니다
+          {/* 보관함 폴더 경로는 적지 않는다 — 경로에 기능 번호가 든 폴더 이름이 있고, 사용자가 그 폴더를 열 일이 없다 (2026-12-27) */}
+          e클래스에서 받은 자료는 이 PC 의 앱 데이터 폴더에 보관합니다
           {m.data.source.eclass.manifestAt && ` · 마지막 수집 ${m.data.source.eclass.manifestAt.replace("T", " ").slice(0, 16)}`}
         </p>
       )}

@@ -23,7 +23,7 @@ _error: Optional[str] = None
 def _load():
     global _error
     if not (C.F6_AGENT_DIR / "eclass" / "api.py").exists():
-        _error = f"F6_Eclass_agent 가 없습니다: {C.F6_AGENT_DIR}"
+        _error = C.load_failed("e클래스", C.F6_AGENT_DIR)
         return None
     if str(C.F6_AGENT_DIR) not in sys.path:
         sys.path.insert(0, str(C.F6_AGENT_DIR))
@@ -31,7 +31,7 @@ def _load():
         from eclass import api as f6_api        # type: ignore[import-not-found]
         return f6_api
     except Exception as e:                      # noqa: BLE001 — 어떤 이유로든 F6 가 못 뜨면 나머지는 살린다
-        _error = f"F6 모듈을 불러오지 못했습니다: {type(e).__name__}: {e}"
+        _error = C.load_failed("e클래스", C.F6_AGENT_DIR, e)
         return None
 
 
@@ -119,7 +119,7 @@ def deliver() -> int:
 
 def sync_state() -> dict:
     if not f6:
-        return {**_IDLE, "error": _error}
+        return {**_IDLE, "error": f"e클래스 기능을 불러오지 못했습니다 — {_error}"}
     try:
         return f6.sync_state()
     except Exception as e:                      # noqa: BLE001 — 수집 상태 문제로 /api/status 전체가 500 이 되지 않게
@@ -129,7 +129,7 @@ def sync_state() -> dict:
 
 def start_sync() -> dict[str, Any]:
     if not f6:
-        return {**_IDLE, "error": _error}
+        return {**_IDLE, "error": f"e클래스 기능을 불러오지 못했습니다 — {_error}"}
     return f6.start_sync()
 
 

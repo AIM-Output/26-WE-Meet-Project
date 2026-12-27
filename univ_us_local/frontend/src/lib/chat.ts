@@ -10,6 +10,9 @@ import type { CategoryKey } from "./types";
 
 export type ChatEngine = "local" | "external";
 
+/** 눌러서 바로 물어보는 문장 — 대시보드 대화 카드와 빈 대화 화면 */
+export const CHAT_EXAMPLES = ["이번 주 마감 뭐 남았어?", "내일 오후 3시 스터디 2시간", "학사일정 열어줘"];
+
 export type ChatMsg =
   | {
       id: string;
