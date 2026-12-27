@@ -16,13 +16,37 @@ def _task_name(folder: Path, package: str) -> str:
     return re.search(r'^TASK_NAME = "([^"]+)"', (folder / package / "config.py").read_text(encoding="utf-8"), re.M).group(1)
 
 
+def _installer() -> tuple[dict, str]:
+    """설치 설정(tauri.conf.json 의 bundle)과 설치 프로그램에 더한 동작(hooks.nsh, 주석 줄은 빼고)."""
+    bundle = json.loads((TAURI / "tauri.conf.json").read_text(encoding="utf-8"))["bundle"]
+    raw = (TAURI / bundle["windows"]["nsis"]["installerHooks"]).read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf"), "BOM 이 없으면 NSIS 가 한글을 시스템 코드 페이지로 읽는다"
+    return bundle, re.sub(r"^\s*;.*\n", "", raw.decode("utf-8-sig").replace("\r\n", "\n"), flags=re.M)
+
+
 def test_uninstall_removes_every_scheduled_task():
     """앱을 지우면 예약 실행도 지운다 — 작업 이름을 바꾸고 여기를 안 고치면 없어진 앱을 몇 시간마다 계속 부른다."""
-    conf = json.loads((TAURI / "tauri.conf.json").read_text(encoding="utf-8"))
-    raw = (TAURI / conf["bundle"]["windows"]["nsis"]["installerHooks"]).read_bytes()
-    assert raw.startswith(b"\xef\xbb\xbf"), "BOM 이 없으면 NSIS 가 한글을 시스템 코드 페이지로 읽는다"
-    removed = set(re.findall(r'/Delete /F /TN "([^"]+)"', raw.decode("utf-8-sig")))
+    removed = set(re.findall(r'/Delete /F /TN "([^"]+)"', _installer()[1]))
     assert removed == {_task_name(C.F1_AGENT_DIR, "bachelor"), _task_name(C.F6_AGENT_DIR, "eclass")}
+
+
+def test_install_empties_the_previous_program_folder():
+    """덮어 깔기 전에 앞 버전의 프로그램 폴더를 비운다 — 새 버전에서 없앤 파일이 남으면 앱이 그것을 읽는다.
+    폴더 · 실행 파일 이름이 묶는 쪽과 어긋나면 말없이 안 비우게 되고, 지우는 곳이 넓어지면 남의 파일까지 지운다."""
+    bundle, hooks = _installer()
+    spec = (SIDECAR / "univus-backend.spec").read_text(encoding="utf-8")
+    (src, dest), = bundle["resources"].items()
+    name, = set(re.findall(r'\bname="([^"]+)"', spec))
+    assert src == f"../sidecar/dist/{name}/"
+    folder = "$INSTDIR\\" + dest.rstrip("/")
+    assert [line.strip() for line in re.findall(r"^\s*(?:Delete|RMDir)\b.*$", hooks, re.M)] == [f'Delete "{folder}\\{name}.exe"', f'RMDir /r "{folder}"']   # 지우는 것은 이 둘뿐
+    assert "contents_directory" not in spec and 'f"univus/{a}"' in spec                    # 묶은 앱 안의 자리 = _internal\univus (우리 폴더인지 이것으로 알아본다)
+    install = re.search(r"^!macro NSIS_HOOK_PREINSTALL\n(.*?)^!macroend", hooks, re.M | re.S).group(1)
+    ours = f'${{If}} ${{FileExists}} "{folder}\\_internal\\univus\\*.*"\n  ${{OrIf}} ${{FileExists}} "{folder}\\{name}.exe"\n'
+    app, clear, server = (install.index(s) for s in (                                      # 우리 폴더인지 보고 → 앱부터 끝내고 → 비우고 → 남은 서버를 끝낸다
+        'CheckIfAppIsRunning "$INSTDIR\\${MAINBINARYNAME}.exe"', "!insertmacro UNIVUS_CLEAR_SIDECAR", f'CheckIfAppIsRunning "{folder}\\{name}.exe"'))
+    assert install.strip().startswith(ours)
+    assert app < clear < server < install.rindex("!insertmacro UNIVUS_CLEAR_SIDECAR")
 
 
 def test_licenses_are_collected_from_what_is_shipped(monkeypatch):

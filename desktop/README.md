@@ -47,6 +47,8 @@ UnivUs (Tauri, Rust)                         univus-backend (PyInstaller onedir,
   물은 날 · 최신 버전 · 닫은 버전은 앱 데이터 폴더의 `update.json` 에 있다. 요청에는 사용자 정보도 지금 버전도 넣지 않는다.
   GitHub 은 로그인하지 않은 요청을 한 주소(IP)에서 한 시간에 60번까지만 받는다. 학교 와이파이처럼 여럿이 한 주소를 쓰면 답을 못 받는 날이 있는데, 그날은 조용히 넘어가고 다음 날 다시 묻는다.
   릴리스하기 전에 이 줄을 보려면 `desktop/.dev-data/update.json` 에 `{"latest": "9.9.9"}` 를 적고 `npm run dev`.
+- **새 버전을 깔면** 앞 버전의 프로그램 폴더(`%LOCALAPPDATA%\UnivUs\sidecar`)를 먼저 비운다 (2026-12-27) — 덮어쓰기만 하면 새 버전에서 없앤 파일이 남고, 앱이 그것을 읽는다.
+  앱이나 예약 수집이 돌고 있으면 묻고 끝낸 뒤에 비우고, '취소'하면 아무것도 지우지 않는다. 자료 폴더는 건드리지 않는다 — `src-tauri/installer/hooks.nsh`(프로그램 폴더나 서버 실행 파일의 이름을 바꾸면 여기도, `test_installer.py` 가 본다). 맥은 앱을 통째로 바꾸므로 남지 않는다.
 - **앱을 지우면** 예약 실행도 함께 지운다 — `src-tauri/installer/hooks.nsh`(작업 이름을 바꾸면 여기도, `test_installer.py` 가 본다). 맥은 제거 프로그램이 없어 사용자가 끄고 지운다(설명서 '맥에서 앱 지우기').
 - **학교 로그인**: 수집 원천 → e클래스 → `로그인 창 열기`(휴대폰 2차 인증 한 번) · `자동 로그인 정보 저장`(아이디·비밀번호를 DPAPI/키체인에 — 완전 무인).
 - **예약 실행**: 대시보드 `켜기` 가 Windows 작업 스케줄러 / 맥 launchd 에 **앱 실행 파일**을 등록한다(`--run-module eclass tick` · `bachelor tick`).
