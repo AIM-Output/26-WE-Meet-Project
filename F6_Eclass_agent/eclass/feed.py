@@ -111,7 +111,14 @@ def sync(con: sqlite3.Connection, now: Optional[datetime] = None, force: bool = 
         return {"new": 0, "skipped": True}
     if not force and store.get_meta(con, "feed_stamp") == stamp:
         return {"new": 0, "skipped": True}
-    ts = (now or datetime.now()).isoformat(timespec="seconds")
+    with store.writing(con):
+        if not force and store.get_meta(con, "feed_stamp") == stamp:
+            return {"new": 0, "skipped": True}       # 기다리는 사이 다른 요청이 반영했다
+        return _sync(con, stamp, now or datetime.now())
+
+
+def _sync(con: sqlite3.Connection, stamp: str, now: datetime) -> dict:
+    ts = now.isoformat(timespec="seconds")
     rows = incoming()
     existing = {r["id"]: r for r in con.execute("SELECT id, url, removed_at FROM feed")}
     baseline = not existing and not store.get_meta(con, "feed_baselined")

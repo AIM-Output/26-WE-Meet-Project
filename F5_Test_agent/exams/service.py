@@ -220,8 +220,15 @@ def sync_notices(con: sqlite3.Connection, today: Optional[date] = None,
     돌려주는 것: {available, stamp, posts, new, updated, postponed: [...], hints: [...], reviewCount,
                  moved: [...] — 과목 설정에 맞춰 시험 ↔ 발표로 옮긴 줄 (F5-R07a)}
     """
-    today = today or date.today()
     courses = course_map(get_courses)
+    with store.writing(con):                    # 첫 화면의 여러 요청이 같은 시험을 함께 넣지 않게
+        out = _read_notices(con, today or date.today(), courses)
+    _notify_postponed(out["postponed"], notify)
+    _notify_confirmed(out["confirmed"], notify)
+    return out
+
+
+def _read_notices(con: sqlite3.Connection, today: date, courses: dict[str, dict]) -> dict:
     stamp = store.now()
     # 과목 설정에서 꺼 둔 시험(중간·기말)을 공지가 말하면 그 날짜는 **발표**다 (2026-11-28 사용자 요청).
     # 먼저 이미 들어와 있던 줄을 설정에 맞추고(_move_no_exam), 공지는 그 설정으로 다시 읽는다.
@@ -232,7 +239,7 @@ def sync_notices(con: sqlite3.Connection, today: Optional[date] = None,
         if moved:
             store.touch(con)
         return {"available": False, "stamp": None, "posts": 0, "new": 0, "updated": 0, "moved": moved,
-                "postponed": [], "hints": [], "error": f"e클래스 게시판 목록이 없습니다: {C.ECLASS_MANIFEST}"}
+                "postponed": [], "confirmed": [], "hints": [], "error": f"e클래스 게시판 목록이 없습니다: {C.ECLASS_MANIFEST}"}
 
     manual = {(r["course_id"], r["date"]): r["id"] for r in store.exam_rows(con) if r["source"] == "manual"}
     new = updated = 0
@@ -329,8 +336,6 @@ def sync_notices(con: sqlite3.Connection, today: Optional[date] = None,
     if new or updated or postponed or moved:
         store.touch(con)
     store.set_meta(con, notice_stamp=found["stamp"], notice_synced_at=stamp, notice_basis=_notice_basis(off))
-    _notify_postponed(postponed, notify)
-    _notify_confirmed(confirmed, notify)
     review = sum(1 for r in store.exam_rows(con) if r["status"] == "review")
     return {"available": True, "stamp": found["stamp"], "posts": found["posts"], "new": new, "updated": updated,
             "postponed": postponed, "confirmed": confirmed, "hints": hints, "reviewCount": review, "syncedAt": stamp,

@@ -200,29 +200,32 @@ def set_period_map(con: sqlite3.Connection, body: Optional[dict]) -> dict:
 def sync_courses(con: sqlite3.Connection, current: str, eclass: list[dict]) -> int:
     """e클래스 과목 목록을 **그 과목의 학기**에 넣는다 (F3-R01·R19). 목록이 학기를 안 말하면 지금 학기(current).
     이름·분반이 바뀌면 id 로 찾아 이름만 고친다(9절). 설정은 건드리지 않는다."""
-    added = 0
-    for i, c in enumerate(eclass):
-        cid = str(c.get("id") or "").strip()
-        if not cid:
-            continue
-        sid = c["semester"] if terms.valid(c.get("semester")) else current
-        if c.get("semester") == sid:
-            added += _move_course(con, cid, sid)
-        name, short = c.get("name") or "", c.get("short") or c.get("name") or ""
-        code, section, color = (c.get("code") or "").upper(), str(c.get("section") or ""), c.get("color")
-        row = con.execute("SELECT * FROM courses WHERE semester = ? AND id = ?", (sid, cid)).fetchone()
-        if row is None:
-            con.execute("INSERT INTO courses(semester, id, name, short, code, section, source, color, seq, created_at, "
-                        "updated_at) VALUES (?, ?, ?, ?, ?, ?, 'eclass', ?, ?, ?, ?)",
-                        (sid, cid, name, short, code, section, color, i, now_iso(), now_iso()))
-            added += 1
-        elif (row["name"], row["short"], row["code"], row["section"], row["color"], row["seq"]) != \
-                (name, short, code, section, color, i):
-            con.execute("UPDATE courses SET name = ?, short = ?, code = ?, section = ?, color = ?, seq = ?, "
-                        "updated_at = ? WHERE semester = ? AND id = ?",
-                        (name, short, code, section, color, i, now_iso(), sid, cid))
-    if added:
-        store.touch(con)
+    with store.writing(con):                    # 첫 화면의 여러 요청이 같은 과목을 함께 넣지 않게
+        added = sum(_sync_course(con, current, i, c) for i, c in enumerate(eclass))
+        if added:
+            store.touch(con)
+    return added
+
+
+def _sync_course(con: sqlite3.Connection, current: str, i: int, c: dict) -> int:
+    cid = str(c.get("id") or "").strip()
+    if not cid:
+        return 0
+    sid = c["semester"] if terms.valid(c.get("semester")) else current
+    added = _move_course(con, cid, sid) if c.get("semester") == sid else 0
+    name, short = c.get("name") or "", c.get("short") or c.get("name") or ""
+    code, section, color = (c.get("code") or "").upper(), str(c.get("section") or ""), c.get("color")
+    row = con.execute("SELECT * FROM courses WHERE semester = ? AND id = ?", (sid, cid)).fetchone()
+    if row is None:
+        con.execute("INSERT INTO courses(semester, id, name, short, code, section, source, color, seq, created_at, "
+                    "updated_at) VALUES (?, ?, ?, ?, ?, ?, 'eclass', ?, ?, ?, ?)",
+                    (sid, cid, name, short, code, section, color, i, now_iso(), now_iso()))
+        added += 1
+    elif (row["name"], row["short"], row["code"], row["section"], row["color"], row["seq"]) != \
+            (name, short, code, section, color, i):
+        con.execute("UPDATE courses SET name = ?, short = ?, code = ?, section = ?, color = ?, seq = ?, "
+                    "updated_at = ? WHERE semester = ? AND id = ?",
+                    (name, short, code, section, color, i, now_iso(), sid, cid))
     return added
 
 

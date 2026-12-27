@@ -209,14 +209,17 @@ def ensure(con: sqlite3.Connection, now: Optional[datetime] = None) -> Optional[
     되돌린다(restore). 이미 했으면 None."""
     if store.get_meta(con, "terms_version") == VERSION:
         return None
-    now = now or datetime.now()
-    n = backfill(con, now)
-    state = sync(con, now)
-    restored = restore(con, state, now)
-    store.set_meta(con, "terms_version", VERSION)
-    if n or restored:
-        store.touch(con)
-    return {"courses": n, "restored": restored}
+    with store.writing(con):
+        if store.get_meta(con, "terms_version") == VERSION:
+            return None                          # 기다리는 사이 다른 요청이 채웠다
+        now = now or datetime.now()
+        n = backfill(con, now)
+        state = sync(con, now)
+        restored = restore(con, state, now)
+        store.set_meta(con, "terms_version", VERSION)
+        if n or restored:
+            store.touch(con)
+        return {"courses": n, "restored": restored}
 
 
 def backfill(con: sqlite3.Connection, now: datetime) -> int:

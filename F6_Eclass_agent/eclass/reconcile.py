@@ -154,8 +154,13 @@ FIELDS = ("cmid", "mod", "type", "source", "course", "course_id", "name", "url",
 
 
 def apply(con: sqlite3.Connection, full: bool = True, now: Optional[datetime] = None, force: bool = False) -> dict:
-    """JSON → 원장. full=False(과목·부분만 돌린 수집)면 '사라진 과제' 판정을 하지 않는다. 결과 건수."""
-    now = now or datetime.now()
+    """JSON → 원장. full=False(과목·부분만 돌린 수집)면 '사라진 과제' 판정을 하지 않는다. 결과 건수.
+    앱의 여러 요청과 수집기가 함께 부를 수 있다 — 하나가 반영하는 동안 나머지는 기다렸다가 건너뛴다."""
+    with store.writing(con):
+        return _apply(con, full, now or datetime.now(), force)
+
+
+def _apply(con: sqlite3.Connection, full: bool, now: datetime, force: bool) -> dict:
     ts = now.isoformat(timespec="seconds")
     rows, info = incoming(now)
     result = {"new": 0, "changed": 0, "removed": 0, "restored": 0, "submitted": 0, "promoted": 0, "total": len(rows),

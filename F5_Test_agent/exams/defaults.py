@@ -144,10 +144,21 @@ def ensure(con: sqlite3.Connection, today: Optional[date] = None,
     mine = service.current_courses(courses, today)
     # 임의 일정이 있으면 안 되는 과목 — 수강 취소 · 계절학기
     stray = [cid for cid, c in courses.items() if c["dropped"] or terms.is_seasonal(c["semester"] or (sid if cid in mine else None))]
-    stamp = _stamp(con, today, sid, list(mine), stray)
-    if not force and store.get_meta(con, "defaults_stamp") == stamp:
-        return {"skipped": True, "semester": sid, "created": [], "moved": [], "removed": [], "timed": [],
-                "hints": store.jload(store.get_meta(con, "defaults_hints"), [])}
+
+    def unchanged() -> bool:
+        return not force and store.get_meta(con, "defaults_stamp") == _stamp(con, today, sid, list(mine), stray)
+
+    if not unchanged():
+        with store.writing(con):
+            if not unchanged():                                 # 기다리는 사이 다른 요청이 맞춰 놓았으면 그대로 쓴다
+                return _fill(con, today, courses, sid, seasonal, mine, stray)
+    return {"skipped": True, "semester": sid, "created": [], "moved": [], "removed": [], "timed": [],
+            "hints": store.jload(store.get_meta(con, "defaults_hints"), [])}
+
+
+def _fill(con: sqlite3.Connection, today: date, courses: dict[str, dict], sid: str, seasonal: bool,
+          mine: dict[str, dict], stray: list[str]) -> dict:
+    from . import service
 
     per = academic.periods(sid)
     sess = classes.sessions(sid)
