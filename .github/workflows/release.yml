@@ -64,6 +64,28 @@ jobs:
         shell: bash
         run: python desktop/sidecar/build.py
 
+      # 묶인 앱을 처음 설치한 상태로 켜서 모든 화면을 연다 — 하나라도 비거나 깨지면 설치 파일을 만들지 않는다.
+      # 앱 창이 쓰는 엔진으로 본다: Windows 는 Edge(WebView2 와 같은 엔진), 맥은 WebKit.
+      - name: 모든 화면 열어 보기
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            PY=desktop/sidecar/.venv/Scripts/python.exe; ENGINE=msedge; EXE=.exe
+          else
+            PY=desktop/sidecar/.venv/bin/python; ENGINE=webkit; EXE=
+            "$PY" -m playwright install webkit
+          fi
+          "$PY" -X utf8 desktop/check_screens.py --engine "$ENGINE" --app "desktop/sidecar/dist/univus-backend/univus-backend$EXE" --shots screens
+
+      - name: 화면 그림 보관
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens-${{ runner.os }}
+          path: screens
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Tauri CLI
         working-directory: desktop
         run: npm ci

@@ -1,4 +1,4 @@
-# 맥에서도 도는지 — 실제 macOS 러너에서 단위 테스트 + 화면 빌드 + 데스크톱 사이드카 빌드·실행.
+# 맥에서도 도는지 — 실제 macOS 러너에서 단위 테스트 + 대화 모델 서버 + 데스크톱 사이드카 빌드·실행 + 모든 화면 열기 + 앱 껍데기(Rust) 검사.
 # 팀에 맥이 없어도 맥 지원이 깨지지 않게 지킨다 (WE-Meet_데스크톱앱_맥지원_계획.md).
 # 학교 사이트에는 접속하지 않는다 — 테스트는 가짜 데이터, 사이드카는 준비 줄과 세션 확인(403)만 본다.
 name: macOS
@@ -33,6 +33,12 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: univ_us_local/frontend/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
 
       - name: 개발·빌드 venv (desktop/sidecar/requirements.txt — 저장소의 유일한 python venv)
         run: |
@@ -69,7 +75,11 @@ jobs:
       - name: 사이드카 빌드 (화면 npm run build → PyInstaller)
         run: desktop/sidecar/.venv/bin/python desktop/sidecar/build.py
 
-      - name: 사이드카 실행 — 준비 줄 · 앱 창 밖 요청은 403
+      - name: 화면 테스트 (설명서 · 화면 글 · 이동용 파일)
+        working-directory: univ_us_local/frontend
+        run: node --test tests/*.test.mjs
+
+      - name: 사이드카 실행 — 준비 줄 · 앱 창 밖 요청은 403 · 앱 창에서는 대화 모델을 받을 수 있다
         run: |
           set -e
           DATA="$RUNNER_TEMP/univus-data"
@@ -86,3 +96,23 @@ jobs:
           grep -q '"state":"absent"' model.json                # 'unsupported' 면 맥에서 대화가 잠긴 것이다
           exec 3>&-
           wait
+
+      # 앱 창은 맥에서 사파리와 같은 엔진(WebKit)으로 화면을 그린다 — 처음 설치한 상태로 모든 화면을 연다.
+      - name: 모든 화면 열어 보기 (WebKit)
+        run: |
+          PY=desktop/sidecar/.venv/bin/python
+          "$PY" -m playwright install webkit
+          "$PY" desktop/check_screens.py --engine webkit --app desktop/sidecar/dist/univus-backend/univus-backend --shots screens
+
+      - name: 화면 그림 보관
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens-macos
+          path: screens
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: 앱 껍데기 (맥에서만 쓰는 코드 — 트레이 · 새 창 · 내려받기)
+        working-directory: desktop/src-tauri
+        run: cargo check --locked

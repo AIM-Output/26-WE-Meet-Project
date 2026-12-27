@@ -126,6 +126,12 @@ npx tauri build                        # Windows: src-tauri/target/release/bundl
 
 설치본을 새로 깔기 전에 트레이 → **종료**. `frontend/out` 은 커밋하지 않습니다 — `build.py` 가 매번 만듭니다.
 
+설치하지 않고 모든 화면을 한 번씩 열어 보려면 (1분 안팎 · 진짜 데이터는 쓰지 않습니다 · 옵션은 [desktop/README.md](desktop/README.md#빌드-설치-파일)):
+
+```bash
+desktop/sidecar/.venv/Scripts/python.exe -X utf8 desktop/check_screens.py --app desktop/sidecar/dist/univus-backend/univus-backend.exe
+```
+
 ---
 
 ## 6. 릴리스 (팀원에게 배포)
@@ -138,7 +144,7 @@ npx tauri build                        # Windows: src-tauri/target/release/bundl
    git tag v0.2.0
    git push origin v0.2.0
    ```
-3. Actions 의 **Release** 가 Windows(`.exe`)·맥(`.dmg`) 설치 파일을 만들어 **초안(Draft)** 릴리스에 올립니다 (20~30분). 태그와 `tauri.conf.json` 버전이 다르면 실패합니다.
+3. Actions 의 **Release** 가 Windows(`.exe`)·맥(`.dmg`) 설치 파일을 만들어 **초안(Draft)** 릴리스에 올립니다 (20~30분). 태그와 `tauri.conf.json` 버전이 다르면 실패합니다. 묶인 앱으로 모든 화면을 열어 보고 하나라도 깨져 있으면 설치 파일을 만들지 않습니다(그림은 그 실행의 Artifacts 에).
 4. Releases 화면에서 초안을 열어 설명을 고치고 **Publish release** — 그때부터 README 의 "최신 버전 받기" 링크가 이 버전을 가리킵니다.
 
 `desktop/sidecar/requirements.txt` 의 `playwright` 는 판을 **고정**해 둡니다. Playwright 는 판마다 정해진 Chromium 만 띄우므로, 판이 바뀐 릴리스로 올린 사용자는 앱을 켤 때 브라우저를 다시 받습니다. 올릴 때는 그 줄을 일부러 바꾸고, 개발 모드에서 로그인·수집이 되는지 본 뒤 릴리스합니다.

@@ -64,6 +64,8 @@ npx tauri build                       # → src-tauri/target/release/bundle/ (Wi
 - `npm run build` 뒤에는 `scripts/segment-files.mjs` 가 저절로 돈다(`postbuild`) — 윈도우에서 만들면 화면 이동용 파일의 이름이 어긋나 404 가 나던 것을 바로잡는다.
 - `build.py` 는 마지막에 묶은 실행 파일로 `--self-check`(기능 폴더의 모든 모듈 import)를 돌린다 — PyInstaller 가 놓친 모듈은 그 기능을 쓸 때에야 터지므로(2026-10-08 `osenv.creds`) 실패하면 빌드도 실패한다.
   기능 코드(`osenv` 포함)는 PYZ 가 아니라 원본 `.py` 로 묶는다(`univus-backend.spec`).
+- **모든 화면 열어 보기** — `desktop/check_screens.py` 가 빈 데이터(처음 설치한 상태)로 서버를 켜고 화면을 하나씩 열어 스크립트 오류 · 404 · 빈 화면 · 가로 넘침 · 서버 오류를 센다. 묶은 앱은 `--app`, 그림은 `--shots <폴더>`.
+  맥의 앱 창과 같은 엔진은 `--engine webkit`(한 번 `python -m playwright install webkit`). 맥 자동 검사와 릴리스가 이것을 돌리고, 릴리스는 하나라도 걸리면 설치 파일을 만들지 않는다.
 - 설치본을 새로 깔기 전에 트레이 → 종료. 아이콘: `src-tauri/icons/source.png` 를 바꾸고 `npm run icon`.
 
 ## 개발 모드 (`npm run dev`)
