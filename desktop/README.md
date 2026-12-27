@@ -43,6 +43,10 @@ UnivUs (Tauri, Rust)                         univus-backend (PyInstaller onedir,
 - **기록 파일**(`logs/` · 기능 폴더의 `*.log`)은 2MB 를 넘으면 `.1` 로 접는다(C0 `osenv.rotate_log`) — 몇 달 켜 두어도 끝없이 커지지 않는다.
 - **바깥 링크**(e클래스·학교 공지)는 기본 브라우저로, 강의자료 원문 등 로컬 주소는 앱 창으로.
 - **내려받기**: Windows 는 앱 창이 스스로 저장하고 진행도 보여 준다. 맥의 앱 창은 맡아 주는 곳이 없으면 조용히 취소하므로 `main.rs` 의 `on_download` 가 '다운로드' 폴더에 저장하고 화면에 알린다.
+- **새 버전 안내** (2026-12-27): 서버가 하루 한 번 GitHub 의 최신 릴리스를 묻고, 지금 버전(`tauri.conf.json` 의 `version`)보다 높으면 대시보드 맨 위에 한 줄로 알린다 — `univ_us_local/backend/app/updates.py`. 내려받는 곳을 여는 데까지만 하고 설치는 사람이 한다(아래 '코드 서명').
+  물은 날 · 최신 버전 · 닫은 버전은 앱 데이터 폴더의 `update.json` 에 있다. 요청에는 사용자 정보도 지금 버전도 넣지 않는다.
+  GitHub 은 로그인하지 않은 요청을 한 주소(IP)에서 한 시간에 60번까지만 받는다. 학교 와이파이처럼 여럿이 한 주소를 쓰면 답을 못 받는 날이 있는데, 그날은 조용히 넘어가고 다음 날 다시 묻는다.
+  릴리스하기 전에 이 줄을 보려면 `desktop/.dev-data/update.json` 에 `{"latest": "9.9.9"}` 를 적고 `npm run dev`.
 - **앱을 지우면** 예약 실행도 함께 지운다 — `src-tauri/installer/hooks.nsh`(작업 이름을 바꾸면 여기도, `test_installer.py` 가 본다). 맥은 제거 프로그램이 없어 사용자가 끄고 지운다(설명서 '맥에서 앱 지우기').
 - **학교 로그인**: 수집 원천 → e클래스 → `로그인 창 열기`(휴대폰 2차 인증 한 번) · `자동 로그인 정보 저장`(아이디·비밀번호를 DPAPI/키체인에 — 완전 무인).
 - **예약 실행**: 대시보드 `켜기` 가 Windows 작업 스케줄러 / 맥 launchd 에 **앱 실행 파일**을 등록한다(`--run-module eclass tick` · `bachelor tick`).
@@ -103,6 +107,7 @@ tauri dev ─ beforeDevCommand ─▶ next dev 127.0.0.1:3000 (univ_us_local/fro
 | Chromium | 앱 데이터 폴더 `pw-browsers/` | `desktop/sidecar/.venv/pw-browsers` (첫 실행 때 받는다) |
 | 서버 로그 | `logs/backend.log` | tauri dev 터미널 |
 | 예약 실행 | 켜기/끄기 됨 | **꺼짐** (`--dev` → `F1_TASKS`·`F6_TASKS=off`) — 같은 작업 이름이라 설치본 등록을 덮어쓰지 않게 |
+| 새 버전 확인 | 하루 한 번 | **묻지 않는다** (`UNIVUS_UPDATE_CHECK=off`) — 적어 둔 답이 있으면 보여 주기는 한다 |
 
 - **개발 데이터 채우기**: `.dev-data` 를 지운 뒤 `C0_Platform_agent` 에서 `python -m osenv copy-data --to ../desktop/.dev-data`
   (설치된 앱의 데이터를 복사, 덮어쓰지 않음). 비워 두면 첫 설정(온보딩) 화면부터 시작한다.
@@ -139,7 +144,7 @@ Windows 는 파일과 서명자의 [평판](https://learn.microsoft.com/en-us/wi
 ## 아직 안 한 것 (계획 문서 4단계)
 
 - 코드 서명 — 위 절에서 길을 고르고 팀이 신청해야 한다
-- 자동 업데이트(tauri-plugin-updater) — 서명 키·배포 위치(GitHub Releases) 결정 필요
+- 자동 업데이트(tauri-plugin-updater) — 서명 키·배포 위치(GitHub Releases) 결정 필요. 지금은 새 버전이 나왔다고 알리기만 한다(위 '새 버전 안내')
 - 인텔 맥용 설치 파일 (CI 는 Apple Silicon 만 만든다)
 
 설치 파일·릴리스는 `.github/workflows/release.yml` — 버전 태그(`v*`)를 push 하면 Windows `.exe`·맥 `.dmg` 를 만들어 Releases 초안에 올린다. 순서는 [DEVELOPMENT.md](../DEVELOPMENT.md) 6절.

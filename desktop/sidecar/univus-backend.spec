@@ -43,6 +43,7 @@ for src, dest in TREES:
             datas.append((str(p), str(Path(dest) / p.parent.relative_to(src))))
             if p.suffix == ".py":
                 sources.append(p)
+datas.append((str(REPO / "desktop" / "src-tauri" / "tauri.conf.json"), "univus/desktop/src-tauri"))   # 지금 버전 — 새 버전 안내가 견준다 (app/updates.py)
 
 # 기능 폴더 안의 패키지 이름(osenv·eclass·login·bachelor …) — 원본 파일로 쓰므로 PYZ 에 넣지 않는다.
 # osenv 도 마찬가지다: PYZ 에 넣으면 진입점이 import 한 모듈(__init__·appdata)만 들어가고 그것이 원본보다 먼저 잡혀서,

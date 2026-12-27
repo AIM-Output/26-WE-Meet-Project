@@ -24,7 +24,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 OUT = REPO / "univ_us_local" / "frontend" / "out"
 EXTRA = ["/study-calendar", "/guide?topic=courses", "/?new=1"]          # 폴더로 나뉘지 않는 화면 — 공부 캘린더 · 설명서 주제 · 일정 추가 창
-OFF = {k: "off" for k in ("F1_TASKS", "F6_TASKS", "F2_AUTOSYNC", "F11_AUTOSYNC", "F12_AUTOSYNC")}
+OFF = {k: "off" for k in ("F1_TASKS", "F6_TASKS", "F2_AUTOSYNC", "F11_AUTOSYNC", "F12_AUTOSYNC", "UNIVUS_UPDATE_CHECK")}
 MEASURE = """() => {
   const d = document.documentElement, wide = [];
   if (d.scrollWidth > d.clientWidth + 1)

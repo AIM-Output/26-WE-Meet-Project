@@ -40,6 +40,12 @@ def test_licenses_are_collected_from_what_is_shipped(monkeypatch):
     assert "앱 껍데기 (" not in text
 
 
+def test_version_is_packed_where_the_app_reads_it():
+    """새 버전 안내(app/updates.py)가 견주는 지금 버전 — 설치본에 빠지면 아무 말 없이 안내만 사라진다. 묶은 뒤에는 --self-check 가 다시 본다."""
+    spec = (SIDECAR / "univus-backend.spec").read_text(encoding="utf-8")
+    assert '"desktop" / "src-tauri" / "tauri.conf.json"), "univus/desktop/src-tauri")' in spec
+
+
 def test_licenses_are_made_before_packing():
     """설명서의 '오픈소스 고지'가 여는 파일 — 화면을 만든 뒤, 묶기 전에 만들어야 설치본에 들어간다."""
     build = (SIDECAR / "build.py").read_text(encoding="utf-8")

@@ -27,6 +27,7 @@ univ_us_local/
 │   ├── app/activity.py ../F12_Activity_agent 의 API(activity.api)를 붙인다 — 관심사 등급·담기·원천·알림, 마감·서류 → C1 (F12) · 초안은 2026-11-19 폐기(걷어냄)
 │   ├── app/briefing.py ../C4_Briefing_agent 의 API(briefing.api)를 붙인다 — 각 기능의 브리핑 재료·수집 중 여부·알림 센터 한 줄을 넘겨준다 (C4)
 │   ├── app/terms.py    오늘의 학기 · 이번 학기 과목 수 · 과목이 없는 까닭 — C1 `calendar_core.terms`·`empty` 를 `/api/status` 의 `term` 으로 (전역 G8)
+│   ├── app/updates.py  새 버전이 나왔는지 하루 한 번 묻고 `/api/status` 의 `update` 로 알린다 — 내려받기·설치는 하지 않는다 (전역 G10)
 │   ├── app/config.py   기능 폴더 경로·포트·허용 Origin·과목 색·세션 쿠키
 │   └── tests/          사이드카 세션(실행 코드·쿠키·앱 데이터 폴더) — 개발 venv 로 pytest
 ├── frontend/           Next.js 16 + Tailwind 4 + FullCalendar 7 + motion + @phosphor-icons/react
@@ -53,7 +54,7 @@ univ_us_local/
 
 | 라우트 | 화면 | 데이터 |
 |---|---|---|
-| `/` | 브리핑 카드 → 3단(등록·빠른 실행·확인 필요·대화 카드 / 캘린더 월·주·목록·학기 / 먼저 할 것·할 일) → 기능 타일 10개. `?event=` 상세 · `?new=event` 새 일정 · `?place=preview` 공강 배치 | **실제**(일정·마감·학사일정·동기화 2종 · 공강 배치 F8_Plan_agent — 학습 블록 `자동` 칩, 끌어 옮기면 고정) |
+| `/` | 브리핑 카드 → 3단(등록·빠른 실행·확인 필요·대화 카드 / 캘린더 월·주·목록·학기 / 먼저 할 것·할 일) → 기능 타일 10개. 새 버전이 나오면 맨 위에 한 줄. `?event=` 상세 · `?new=event` 새 일정 · `?place=preview` 공강 배치 | **실제**(일정·마감·학사일정·동기화 2종 · 공강 배치 F8_Plan_agent — 학습 블록 `자동` 칩, 끌어 옮기면 고정) |
 | `/assignments` | 진행 중/완료/지난 마감 · 급한 순 그룹(F7 — 놓친 마감·지금 해야 함·이번 주·나중에·마감 없음, 이유 한 줄, 오늘 남은 시간 막대) · 소요시간 편집 · 내가 체크함 · `?setup=priority` 우선순위 설정 | **실제** (F6 원장 · F7_Task_agent — 순위는 서버 계산) |
 | `/academic` | 학기 선택 · 전체/내 해당/확인 필요/숨김 · 월 묶음 · 확인 필요 카드(날짜 고쳐 승인) · 내 캘린더에 담기 | **실제** (F1_Bachelor_agent) |
 | 헤더 🔔 | 알림 팝오버 — 놓친 알림 / 최근, 같은 시각 알림 묶음, 모두 읽음 | **실제** (학사일정 알림 · 출결 경고 · e클래스 마감 · 새 장학) |
@@ -82,7 +83,8 @@ univ_us_local/
 | POST | `/api/events` | 내 일정/할 일 추가 `{title, start, end, all_day, category, memo, is_todo, done, origin?}` — `origin='ac:…'` 은 학사 일정 '내 일정에 넣기'(같은 학사 일정이면 409) |
 | PATCH / DELETE | `/api/events/{id}` | 내 일정만 (`dl:`·`ac:`·`cl:` 로 시작하는 id 는 거부) — 나머지는 [C1_Calendar_agent/README.md](../C1_Calendar_agent/README.md) |
 | GET | `/api/courses?semester=` | 과목 + 색 + 학기 — 비우면 이번 학기, `2026-2` 그 학기, `all` 전부 (2026-12-26) |
-| GET | `/api/status` | `updated_at`(마지막 e클래스 수집 성공), 동기화 진행 상태 `sync`, 건수, 분류표, sync.log 끝부분, **`term`**(오늘의 학기·이번 학기 과목 수·학기 목록·캘린더 `학기` 보기의 달 `spans`·과목이 없는 까닭 `reason` — 2026-12-26, 전역 G8), **`calendar`**(내 일정 DB 자리·건수·분류표, C1), **`eclass`**(진행 중·지난 마감 수·연속 실패·로그인 필요·재시도·다음 주기·updatedAt, F6), **`academic`**(학사 원천 상태·확인 필요 건수·마지막 수집의 신규 건수 `newCount`·`lastRunAt`·updatedAt), **`graduation`**(남은 학점·판정·한 줄 요약·updatedAt — 기능 타일) |
+| GET | `/api/status` | `updated_at`(마지막 e클래스 수집 성공), 동기화 진행 상태 `sync`, 건수, 분류표, sync.log 끝부분, **`term`**(오늘의 학기·이번 학기 과목 수·학기 목록·캘린더 `학기` 보기의 달 `spans`·과목이 없는 까닭 `reason` — 2026-12-26, 전역 G8), **`calendar`**(내 일정 DB 자리·건수·분류표, C1), **`eclass`**(진행 중·지난 마감 수·연속 실패·로그인 필요·재시도·다음 주기·updatedAt, F6), **`academic`**(학사 원천 상태·확인 필요 건수·마지막 수집의 신규 건수 `newCount`·`lastRunAt`·updatedAt), **`graduation`**(남은 학점·판정·한 줄 요약·updatedAt — 기능 타일), **`update`**(새 버전 `{version, url}` — 없거나 닫았으면 `null`, 전역 G10) |
+| POST | `/api/update/dismiss` | `{version}` 새 버전 안내 닫기 — 그 버전은 다시 알리지 않는다 |
 | POST | `/api/sync` | e클래스 수집 시작(F6). 이미 돌고 있으면 띄우지 않고 `already_running: true` 를 붙여 상태만 반환 |
 | GET / PATCH | `/api/assignments/{id}` | F6 과제 상세(변경 이력) · `{userDone}` 내가 체크함 · `{estimatedHours}` 소요시간. 목록 `GET /api/assignments?tab=`, 알림 시점 `GET/PUT /api/assignments/settings` — 나머지는 [F6_Eclass_agent/README.md](../F6_Eclass_agent/README.md) |
 | GET / PATCH | `/api/sources/eclass` | e클래스 수집 원천 — 주기·예약 작업·최근 실행·연속 실패·로그인 상태 · `{intervalHours}` 주기 변경(작업 스케줄러 재등록) · `{scheduled}` 예약 켜기/끄기 |
@@ -148,6 +150,7 @@ univ_us_local/
 - LLM: 공용 슬롯 `LLM_MAIN_*`(F1·F12·C4 — F11 은 초안 폐기로 2026-11-19 뺐다)은 비어 있다. **사용자 정보는 외부 AI API 로 보내지 않는다**(요구사항정의서 G6, 2026-11-19) — 외부로 보낼 수 있는 것은 F1 의 공개 공지 원문뿐. F9 대화는 로컬 모델(`F9_LLM_BASE_URL`, llama-server)로 따로 붙는다(2026-11-18, ~~연결 전~~ 2026-11-29 연결). **2026-12-26 예외 하나**: 대화(F9)에 한해, 사용자가 동의하고 자기 API 키를 넣어 `외부 AI` 를 고른 메시지는 질문과 정해 둔 칸(일정 · 과제 · 시험 · 출결 · 졸업 학점)이 사용자가 연결한 곳으로 나간다(G6 개정 · F9 D6). 그 연결(`F9_Chat_agent/data/external.json` + OS 금고의 키)은 대화만 읽고 `LLM_MAIN_*` 과 섞이지 않는다 — F1·F12·C4 는 그대로다.
 - 브리핑(C4)은 `C4_Briefing_agent` 의 코드·DB(`data/briefing.db` — 날짜별 스냅샷·설정). 재료는 각 기능이 브리핑용으로 내놓은 함수(F3 `today` · F7 `brief` · F1 `upcoming`·알림 목록 · F5 `today_block` · F8 `today` · F11·F12 `brief`)와 `/api/events` 와 같은 합치기(오늘 ~ D-3)를 `app/briefing.py` 가 넘겨준다. 스케줄러는 따로 없고 `/api/status`(1분)·`GET /api/briefing/today` 가 '예정 시각이 지났는데 오늘 것이 없으면' 만든다(수집 중이면 최대 5분 기다림). 만들면 알림 센터(F1 notifications, kind=briefing)에 1건. 그 폴더가 없으면 `/api/status` 의 `briefing.available=false` 이고 카드가 뜨지 않는다.
 - 기능 DB 를 **처음 여는 일**(표 만들기 · 나중에 더한 칸 붙이기 · WAL 로 바꾸기)은 각 `store.py` 의 `_init_lock` 으로 한 번에 한 요청만 한다(2026-12-26). 앱을 켜면 첫 화면의 여러 요청이 같은 순간에 같은 DB 를 연다 — 함께 하면 새로 깐 앱은 `database is locked`(고치기 전 처음 켜기 12번 중 3번), 새 판으로 올린 앱은 `duplicate column name` 이 날 수 있고 그 요청은 500 이 된다. DB 를 쓰는 새 기능을 붙이면 `backend/tests/test_first_open.py` 의 `STORES` 에 더한다.
+- 새 버전 확인(`app/updates.py`)은 하루 한 번 공개 릴리스 주소 하나만 묻고, 요청에 사용자 정보도 지금 버전도 싣지 않는다. 안내가 여는 주소는 코드에 적힌 것뿐이다 — 답에 든 주소는 쓰지 않는다(전역 G10).
 - `data/`·`.venv/`·`node_modules/`·`frontend/out/`(빌드 결과 — 사이드카 빌드가 매번 만든다)은 커밋하지 않는다. 데이터는 앱 데이터 폴더(`%LOCALAPPDATA%\kr.univus.desktop\data` / `~/Library/Application Support/kr.univus.desktop/data`)에 기능 폴더와 같은 모양으로 있다.
 
 ## 다음 단계 (아래 Features 칸 순서)

@@ -16,14 +16,14 @@ import traceback
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import academic, activity, attendance, briefing, calendar_events, chat, exams, graduation, materials, placement, priority, scholarship
 from . import config as C
-from . import eclass_data, login_creds, student_profile, terms
+from . import eclass_data, login_creds, student_profile, terms, updates
 
 
 @asynccontextmanager
@@ -124,9 +124,17 @@ def get_status() -> dict:
         "scholarship": scholarship.status(),  # F11: 해당 · 확인 필요 · 마감 임박 · 수집 상태 (겸사겸사 새 장학 알림 배달 · 06·18시 자동 수집)
         "activity": activity.status(),        # F12: 내 관심사 · 관련 있음 · 담은 것 · 마감 임박 (겸사겸사 관심 기회 알림 · 장학 다음 06·18시 수집)
         "chat": chat.status(),               # F9: 대화 가능 여부 · LLM 설정 · 모델 이름 (설정이 없으면 화면이 입력창을 잠근다)
+        "update": updates.status(),          # 새 버전이 나왔으면 {version, url}, 아니면 null (겸사겸사 하루 한 번 묻는다 — 전역 결정 G10)
         # C4: 오늘 브리핑 상태 · 건수 · updatedAt (겸사겸사 예정 시각이 지났으면 만든다 — 위 기능들이 알림을 배달한 뒤라 맨 끝에 둔다)
         "briefing": briefing.status(),
     }
+
+
+@app.post("/api/update/dismiss")
+def dismiss_update(version: str = Body(embed=True, pattern=updates.VERSION)) -> dict:
+    """새 버전 안내를 닫는다 — 화면에 떠 있던 그 버전은 다시 알리지 않는다."""
+    updates.dismiss(version)
+    return {"update": updates.status()}
 
 
 @app.post("/api/sync")

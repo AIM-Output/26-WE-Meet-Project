@@ -266,7 +266,7 @@ def self_check() -> int:
     import tempfile
     import traceback
     os.environ.update(F1_TASKS="off", F6_TASKS="off", F2_AUTOSYNC="off", F11_AUTOSYNC="off", F12_AUTOSYNC="off",
-                      UNIVUS_NO_BROWSER_INSTALL="1")
+                      UNIVUS_UPDATE_CHECK="off", UNIVUS_NO_BROWSER_INSTALL="1")
     appdata.apply(Path(tempfile.mkdtemp(prefix="univus-check-")))
     roots = [d for d in sorted(BUNDLE.iterdir()) if d.is_dir() and (d.name[:1] in "CF") and d.name.endswith("_agent")]
     roots.append(BACKEND_DIR)
@@ -285,6 +285,8 @@ def self_check() -> int:
             failed.append((name, traceback.format_exc(limit=1).strip().splitlines()[-1]))
     if not _browsers_key():                              # 묶음에 이 파일이 빠지면 앱을 올린 뒤 Chromium 판이 바뀐 것을 가리지 못한다
         failed.append(("playwright", "드라이버의 browsers.json 을 읽지 못했습니다 (_browsers_key)"))
+    if not getattr(sys.modules.get("app.updates"), "CURRENT", None):   # 묶음에 이 파일이 빠지면 새 버전이 나와도 알리지 못한다
+        failed.append(("app.updates", "지금 버전을 읽지 못했습니다 (desktop/src-tauri/tauri.conf.json)"))
     for name, err in failed:
         print(f"self-check 실패: {name}: {err}", file=sys.stderr)
     print(f"self-check: 모듈 {len(names)}개 · 실패 {len(failed)}", file=sys.stderr, flush=True)
@@ -302,6 +304,7 @@ def serve(a: argparse.Namespace) -> int:
         os.environ.setdefault("F11_AUTOSYNC", "off")     # 장학 06·18시 자동 수집도 개발 모드에서는 끈다 ('지금 수집'은 된다)
         os.environ.setdefault("F12_AUTOSYNC", "off")     # 대외활동도 같다
         os.environ.setdefault("F2_AUTOSYNC", "off")      # 졸업요건의 교육과정 자동 받기도 끈다 ('교육과정 받기' 버튼은 된다)
+        os.environ.setdefault("UNIVUS_UPDATE_CHECK", "off")   # 새 버전도 묻지 않는다 — 소스로 도는 앱은 설치 파일로 바꾸는 것이 아니다
     # 묶인 앱은 Tauri 가 stderr 를 버리므로 기본으로 앱 데이터 폴더/logs/backend.log 에 쓴다
     log = Path(a.log) if a.log else (root / "logs" / "backend.log" if FROZEN else None)
     if log:

@@ -17,6 +17,7 @@ import BriefingCard from "./BriefingCard";
 import FeatureTiles from "./FeatureTiles";
 import PlacementPreview from "./PlacementPreview";
 import TodoPanel, { TopPriority } from "./TodoPanel";
+import UpdateNotice from "./UpdateNotice";
 import type { CalView } from "./CalendarView";
 import { api } from "@/lib/api";
 import { closeQuery, navigateQuery, useQueryParam, useQueryValue } from "@/lib/useQueryState";
@@ -178,6 +179,7 @@ export default function Dashboard() {
         </dl>
       </div>
 
+      <UpdateNotice />
       <FirstSteps />
 
       <div className="mb-5">

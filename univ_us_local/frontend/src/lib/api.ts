@@ -103,6 +103,8 @@ export const api = {
   updateEvent: (id: string, body: Partial<UserEventInput>) => req<CalEvent>(`/events/${enc(id)}`, json("PATCH", body)),
   deleteEvent: (id: string) => req<void>(`/events/${enc(id)}`, { method: "DELETE" }),
   startSync: () => req<SyncState>("/sync", { method: "POST" }),
+  /** 새 버전 안내 닫기 — 그 버전은 다시 나오지 않는다 (G10) */
+  dismissUpdate: (version: string) => req<Pick<Status, "update">>("/update/dismiss", json("POST", { version })),
 
   // F6 과제·마감 (Frontend-Route 11-8) — 목록은 /api/events 의 deadline 을 그대로 쓰고, 바꾸는 요청만 여기로.
   assignments: (q: { tab?: "open" | "done" | "past"; semester?: string | null } = {}) => req<AssignmentList>(`/assignments${query(q)}`),
