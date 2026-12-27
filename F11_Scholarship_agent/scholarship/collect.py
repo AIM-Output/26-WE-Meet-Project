@@ -242,6 +242,7 @@ def run(keys: Optional[list[str]] = None, profile: Optional[dict] = None, *, by:
     if not dry_run and not _lock():
         _log("이미 수집 중입니다 (state/sync.lock)")
         return 3
+    C.rotate_log(C.LOG_FILE)
     if not dry_run:
         _wait_for_peer()
     started = store.now_iso()

@@ -1,4 +1,4 @@
-"""desktop.py 견고화 — backend.log 회전 · 미리 bind 한 포트 · stdin 닫힘 때 자식 정리를 먼저."""
+"""desktop.py 견고화 — 미리 bind 한 포트 · stdin 닫힘 때 자식 정리를 먼저."""
 import io
 import socket
 import sys
@@ -7,16 +7,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import desktop  # noqa: E402
-
-
-def test_rotate_moves_big_log_aside(tmp_path):
-    log = tmp_path / "backend.log"
-    log.write_bytes(b"x" * 11)
-    desktop._rotate(log, limit=10)
-    assert not log.exists() and (tmp_path / "backend.log.1").read_bytes() == b"x" * 11
-    log.write_bytes(b"y" * 5)
-    desktop._rotate(log, limit=10)                       # 작으면 그대로
-    assert log.read_bytes() == b"y" * 5
 
 
 def test_bound_socket_keeps_port_reserved():

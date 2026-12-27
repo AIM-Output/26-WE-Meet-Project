@@ -87,7 +87,7 @@ def _sync_processes() -> list[int]:
                   "ForEach-Object { $_.ProcessId }")
         cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", script]
     else:
-        cmd = ["ps", "-Ao", "pid=,args="]
+        cmd = ["ps", "-ww", "-Ao", "pid=,args="]     # -ww 가 없으면 맥은 한 줄을 79글자에서 잘라 뒤쪽 인자가 안 보인다
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=15,
                              env={**_env(), "UNIVUS_PROC_PREFIX": prefix}, creationflags=NO_WINDOW).stdout

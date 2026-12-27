@@ -28,7 +28,7 @@ def _read_json(path) -> Any:
         return None
 
 
-_pid_alive = C.pid_alive         # C0 osenv (Windows tasklist · 그 외 os.kill)
+_pid_alive = C.pid_alive         # C0 osenv — 살아 있는 python 프로세스인가
 
 
 def sync_state() -> dict:

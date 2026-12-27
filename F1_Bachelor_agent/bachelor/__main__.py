@@ -25,6 +25,7 @@ def _redirect(path: str) -> None:
     """출력을 로그 파일에 덧붙인다 (예약 작업·대시보드 버튼 실행은 창이 없으므로)."""
     from datetime import datetime
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    C.rotate_log(path)
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o644)
     os.dup2(fd, 1)
     os.dup2(fd, 2)

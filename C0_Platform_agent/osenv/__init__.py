@@ -3,8 +3,10 @@
 기능 폴더는 OS 를 직접 묻지 않고 이 함수를 부른다 (WE-Meet_데스크톱앱_맥지원_계획.md 3·6절).
 
     venv_python(dir)   가상환경 안의 python   Windows .venv\\Scripts\\python.exe / 그 외 .venv/bin/python
-    pid_alive(pid)     그 pid 가 살아 있는 python 프로세스인가   Windows tasklist / 그 외 os.kill(pid, 0)
+    pid_alive(pid)     그 pid 가 살아 있는 python 프로세스인가   Windows OpenProcess(안 되면 tasklist) / 그 외 os.kill(pid, 0) + ps 로 이름
+    process_path(pid)  그 pid 의 실행 파일 경로 (맥·리눅스 — ps)
     NO_WINDOW          subprocess creationflags — Windows 는 콘솔 창을 띄우지 않고, 그 외는 0
+    rotate_log(path)   기록 파일이 커졌으면 <이름>.1 로 접어 둔다 (수집·서버를 시작할 때)
     run_group(cmd, timeout, **kw)   자식을 새 프로세스 그룹으로 띄워 기다림 — 시간 초과·kill_children()(사이드카 종료) 때 그룹째 끈다
     venv.ensure(...)   가상환경 만들기·패키지·Chromium (osenv/venv.py — 사이드카 빌드·개발용 desktop/sidecar/.venv)
 
@@ -35,6 +37,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from typing import Optional
 
 IS_WINDOWS = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
@@ -82,11 +85,53 @@ def chromium_state(path: str | os.PathLike) -> str:
     return "ready" if p.is_dir() else "missing"
 
 
+def process_path(pid: int) -> Optional[str]:
+    """맥·리눅스 — 그 pid 의 실행 파일 경로(리눅스는 이름). 없는 프로세스면 "", 알아내지 못했으면 None.
+    -ww 를 빼면 안 된다: 맥의 ps 는 터미널이 아닌 곳에서 부르면 한 줄을 79글자에서 자른다 — 앱 데이터 폴더 안의
+    실행 파일은 경로가 그보다 길어 이름이 잘려 나간다."""
+    try:
+        p = subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "comm="], capture_output=True, text=True,
+                           errors="replace", timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return p.stdout.strip()
+
+
+def _windows_name(pid: int) -> Optional[str]:
+    """Windows — 그 pid 의 실행 파일 이름. 없거나 이미 끝난 프로세스면 "", 알아내지 못했으면 None.
+    tasklist 를 띄우면 한 번에 0.4초가 넘게 걸려, 재시도를 기다리거나 수집하는 동안 상태를 물을 때마다 화면이 그만큼 늦었다."""
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.argtypes, k32.OpenProcess.restype = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD), wintypes.HANDLE
+    k32.WaitForSingleObject.argtypes, k32.WaitForSingleObject.restype = (wintypes.HANDLE, wintypes.DWORD), wintypes.DWORD
+    k32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD))
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    h = k32.OpenProcess(0x00100000 | 0x1000, False, pid)    # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return "" if ctypes.get_last_error() == 87 else None    # ERROR_INVALID_PARAMETER — 그런 번호의 프로세스가 없다
+    try:
+        if k32.WaitForSingleObject(h, 0) != 258:            # WAIT_TIMEOUT 이어야 아직 돌고 있다 (끝난 것도 누가 쥐고 있으면 열린다)
+            return ""
+        buf = ctypes.create_unicode_buffer(32768)
+        size = wintypes.DWORD(len(buf))
+        return buf.value.rsplit("\\", 1)[-1] if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else None
+    finally:
+        k32.CloseHandle(h)
+
+
 def pid_alive(pid: int) -> bool:
     """pid 가 살아 있는 python 프로세스인가.
-    Windows 는 tasklist 로 본다 (os.kill 은 Windows 에서 신호 확인이 아니라 프로세스를 죽인다).
-    이름에 python 이 있는지까지 보는 것은 pid 재사용으로 남의 프로세스를 잠금 주인으로 오인하지 않기 위해서다."""
+    Windows 는 OpenProcess 로 본다 (os.kill 은 Windows 에서 신호 확인이 아니라 프로세스를 죽인다). 열지 못하면 tasklist 로.
+    이름에 python 이 있는지까지 보는 것은 pid 재사용으로 남의 프로세스를 잠금 주인으로 오인하지 않기 위해서다
+    — 맥도 같다: 수집 도중 맥이 꺼지면 다시 켠 뒤 그 번호를 다른 앱이 쓰는 일이 흔하고, 그대로 믿으면 그 앱이 끝날 때까지 수집이 막힌다."""
     if IS_WINDOWS:
+        try:
+            name = _windows_name(pid)
+        except Exception:                                   # noqa: BLE001
+            name = None
+        if name is not None:
+            return "python" in name.lower() or (FROZEN and name.lower() == Path(sys.executable).name.lower())
         try:
             out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
                                  capture_output=True, text=True, errors="replace", timeout=10,
@@ -103,7 +148,25 @@ def pid_alive(pid: int) -> bool:
         return False                                        # pid 가 재사용된 것 (그대로 두면 sync.lock 이 영영 안 풀린다)
     except OSError:
         return False
-    return True
+    path = process_path(pid)
+    if path is None:                                       # ps 를 못 부름 — 살아 있다는 것까지만 안다
+        return True
+    name = path.rsplit("/", 1)[-1].lower()
+    return "python" in name or (FROZEN and name == Path(sys.executable).name.lower())
+
+
+LOG_MAX_BYTES = 2 * 1024 * 1024
+
+
+def rotate_log(path: str | os.PathLike, limit: int = LOG_MAX_BYTES) -> None:
+    """기록 파일이 limit 를 넘었으면 path → path.1 (하나만 남긴다). 실행을 시작할 때 부른다 —
+    기록은 몇 시간마다 덧붙고 화면은 상태를 물을 때마다 그 끝을 읽으므로, 그냥 두면 쓸수록 커지고 느려진다."""
+    p = Path(path)
+    try:
+        if p.stat().st_size > limit:
+            os.replace(p, p.with_name(p.name + ".1"))
+    except OSError:                                         # 없거나, 다른 실행이 쓰는 중(Windows) — 다음에 접는다
+        pass
 
 
 _children: set = set()
@@ -153,4 +216,4 @@ def kill_children() -> None:
 atexit.register(kill_children)
 
 __all__ = ["IS_WINDOWS", "IS_MAC", "NO_WINDOW", "FROZEN", "venv_python", "module_cmd", "task_command", "browsers_dir",
-           "INSTALLING_MARK", "chromium_state", "pid_alive", "run_group", "kill_children"]
+           "INSTALLING_MARK", "chromium_state", "process_path", "pid_alive", "rotate_log", "run_group", "kill_children"]

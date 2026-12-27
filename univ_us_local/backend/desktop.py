@@ -71,18 +71,6 @@ def _bound_socket(port: int = 0) -> socket.socket:
     return s
 
 
-LOG_MAX_BYTES = 5 * 1024 * 1024
-
-
-def _rotate(log: Path, limit: int = LOG_MAX_BYTES) -> None:
-    """시작할 때 limit 를 넘었으면 log → log.1 (하나만 남긴다) — 로그가 끝없이 커지지 않게."""
-    try:
-        if log.stat().st_size > limit:
-            os.replace(log, log.with_name(log.name + ".1"))
-    except OSError:
-        pass
-
-
 def _wait_for(url: str, timeout: float = 120.0) -> None:
     """개발 모드: next dev 가 포트를 열 때까지 기다린다 (그동안 앱 창은 시작 화면)."""
     u = urlsplit(url)
@@ -278,7 +266,7 @@ def serve(a: argparse.Namespace) -> int:
     log = Path(a.log) if a.log else (root / "logs" / "backend.log" if FROZEN else None)
     if log:
         log.parent.mkdir(parents=True, exist_ok=True)
-        _rotate(log)
+        osenv.rotate_log(log)
         sys.stderr = open(log, "a", encoding="utf-8", buffering=1)        # noqa: SIM115 — 프로세스 끝까지 쓴다
         faulthandler.enable(sys.stderr)                  # 파이썬 밖(네이티브)에서 죽어도 그때의 스택을 남긴다
     # 개발 모드는 Chromium 을 데이터 폴더가 아니라 venv(desktop/sidecar/.venv/pw-browsers)에 둔다 — .dev-data 를 지워도 다시 받지 않게

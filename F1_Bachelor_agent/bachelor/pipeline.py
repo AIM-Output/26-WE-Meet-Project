@@ -34,7 +34,7 @@ from .textutil import parse_board_url, short_hash
 
 # ── 잠금 (F6_Eclass_agent/eclass/runs.py 와 같은 방식) ─────────────────
 
-pid_alive = C.pid_alive          # C0 osenv (Windows tasklist · 그 외 os.kill)
+pid_alive = C.pid_alive          # C0 osenv — 살아 있는 python 프로세스인가
 
 
 def read_lock() -> dict:
