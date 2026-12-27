@@ -16,10 +16,10 @@ import {
 import { CategoryIcon, type MarkPath } from "@/components/ui/CategoryIcon";
 import { useAppData } from "@/components/app/AppData";
 import { fmtRelative } from "@/lib/dates";
-import type { AcademicStatus } from "@/lib/types";
+import type { AcademicStatus, Status } from "@/lib/types";
 import { CHAT_EXAMPLES } from "@/lib/demo";
 import { navigateQuery } from "@/lib/useQueryState";
-import { attachmentWarning, hasSyncWarning, syncFailureText, syncRunResult } from "@/lib/eclassSync";
+import { attachmentWarning, hasSyncWarning, syncFailureText, syncGlance, syncRunResult } from "@/lib/eclassSync";
 
 // 왼쪽 컬럼 — 일정·할 일 등록 / 빠른 실행(원천별 동기화) / 확인 필요 / 대화 카드 (Frontend-Route 6-2 · 11-5 · 14-3).
 
@@ -90,6 +90,14 @@ function academicMeta(a: AcademicStatus | undefined): string {
   return `${fmtRelative(last)} · ${n}건`;
 }
 
+/** e클래스 — 마지막 성공 시각과 과제 수. 아직 성공한 수집이 없으면 학사일정 칸과 같은 말로 */
+function eclassMeta(s: Status | null | undefined): string {
+  if (!s) return "상태 확인 중";
+  if (s.eclass?.retry) return `${syncRunResult(s.sync).label} · 재시도 대기 중`;
+  const { at } = syncGlance(s);
+  return at ? `${fmtRelative(at)} · 과제 ${s.counts.deadlines}건` : "아직 수집하지 않았습니다";
+}
+
 export default function ActionPanel({ reviewCount, onNew }: { reviewCount: number; onNew: (kind: "event" | "todo") => void }) {
   const { status, syncing, error, startSync, academicSyncing, startAcademicSync, startLogin, loginRunning } = useAppData();
   const failed = status && !syncing && status.sync.exit_code !== null && status.sync.exit_code !== 0 && status.sync.exit_code !== 3;
@@ -119,13 +127,7 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
             label="e클래스 동기화"
             busy={syncing}
             busyText={status?.sync.source === "external" ? "예약 동기화 진행 중…" : "동기화 중…"}
-            meta={
-              status
-                ? status.eclass?.retry
-                  ? `${syncRunResult(status.sync).label} · 재시도 대기 중`
-                  : `${fmtRelative(status.eclass?.lastOkAt ?? status.updated_at)} · 과제 ${status.counts.deadlines}건`
-                : "상태 확인 중"
-            }
+            meta={eclassMeta(status)}
             disabled={!!error}
             onClick={startSync}
             errorTone={partial ? "warn" : "danger"}

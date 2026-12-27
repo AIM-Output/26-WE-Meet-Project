@@ -596,6 +596,12 @@ function GraduationSource() {
   const imp = useGradImport(refresh);
   const st = g?.import;
   const state: SourceRow["state"] = imp.problem?.needLogin || st?.needLogin ? "login" : st?.ok === false || imp.problem ? "failed" : "ok";
+  // 문제가 없어도 한 번도 안 가져왔으면 '정상'의 초록 체크를 달지 않는다
+  const badge: { tone: Tone; label: string } = imp.running
+    ? { tone: "info", label: "가져오는 중" }
+    : state === "ok" && !g?.importedAt
+      ? { tone: "neutral", label: "수집 전" }
+      : SRC_STATE[state];
   return (
     <>
       {imp.problem && (
@@ -632,7 +638,7 @@ function GraduationSource() {
         {g?.available === false ? (
           <StatusBadge tone="danger">쓸 수 없음</StatusBadge>
         ) : (
-          <StatusBadge tone={imp.running ? "info" : SRC_STATE[state].tone}>{imp.running ? "가져오는 중" : g?.importedAt ? SRC_STATE[state].label : "수집 전"}</StatusBadge>
+          <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
         )}
         <button type="button" className="btn btn-sm" disabled={imp.running || g?.available === false} onClick={() => void imp.start()}>
           {imp.running ? <span className="spin spin-dark" aria-hidden /> : <DownloadSimpleIcon aria-hidden />}
