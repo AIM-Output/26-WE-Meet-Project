@@ -2,28 +2,30 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { motion } from "motion/react";
-import { FEATURES } from "@/lib/features";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
+import { FEATURE_GROUPS } from "@/lib/features";
 import { useAssignments } from "@/lib/useAssignments";
 import { useAcademic } from "@/lib/useAcademic";
+import { useTerm } from "@/lib/useTerm";
 import { isOpen } from "@/lib/priority";
 import { useAppData } from "@/components/app/AppData";
 import { hm } from "@/lib/exams";
 
-// 기능 타일 = 메뉴(GNB 대신). 단순 링크가 아니라 숫자가 살아 있는 타일이다(Frontend-Route 3절).
+// 기능 판 = 메뉴(GNB 대신). 단순 링크가 아니라 숫자가 살아 있는 칸이다(Frontend-Route 3절).
+// 하루에도 몇 번씩 보는 판이라 나타나는 움직임은 두지 않는다.
 
 type Tone = "default" | "warn" | "danger" | "ok";
 interface TileData {
   value: string;
   sub: string;
   tone?: Tone;
-  demo?: boolean;
 }
 
 const VALUE_TONE: Record<Tone, string> = { default: "text-text", warn: "text-warn-text", danger: "text-danger-text", ok: "text-ok-text" };
 
 export default function FeatureTiles() {
-  const { list } = useAssignments();
+  const { current } = useAssignments();
+  const why = useTerm()?.reason; // 이번 학기 과목이 없는 까닭 — 과목에 딸린 타일이 같은 말을 쓴다 (G8)
   const { reviewCount, status: academicStatus } = useAcademic();
   const { status } = useAppData();
   const grad = status?.graduation;
@@ -37,10 +39,12 @@ export default function FeatureTiles() {
   const chatSt = status?.chat; // F9 — 대화(내장 모델) 상태
 
   const data = useMemo<Record<string, TileData>>(() => {
-    const openList = list.filter(isOpen);
+    const openList = current.filter(isOpen);
     const soon = openList.filter((a) => a.remainingHours !== null && a.remainingHours >= 0 && a.remainingHours <= 72).length;
     const urgent = openList.filter((a) => a.group === "now").length; // F7 '지금 해야 함' (서버 계산)
     const risky = attd?.risky ?? [];
+    // 끝난 학기 성적이 아직 안 들어 있다 — 남은 학점이 옛 값이라는 것을 숨기지 않는다 (F2-R09)
+    const gradesAt = grad?.refresh ? `${grad.refresh.label} 성적 ${grad.refresh.ready ? "다시 가져오기" : "나오기 전 기준"}` : null;
     return {
       academic: reviewCount
         ? { value: `확인 필요 ${reviewCount}건`, sub: "공지에서 찾은 일정", tone: "warn" }
@@ -49,7 +53,7 @@ export default function FeatureTiles() {
           : { value: "—", sub: "학사일정 수집 전" },
       assignments: {
         value: `과제 ${openList.length}건`,
-        sub: [urgent ? `지금 해야 함 ${urgent}건` : soon ? `3일 안 마감 ${soon}건` : "진행 중인 과제", feedUnread ? `새 공지·자료 ${feedUnread}건` : null]
+        sub: [urgent ? `지금 해야 함 ${urgent}건` : soon ? `3일 안 마감 ${soon}건` : why && !openList.length ? why.short : "진행 중인 과제", feedUnread ? `새 공지·자료 ${feedUnread}건` : null]
           .filter(Boolean)
           .join(" · "),
         tone: urgent || soon ? "warn" : "default",
@@ -63,13 +67,13 @@ export default function FeatureTiles() {
             : grad.unmapped
               ? { value: `미분류 ${grad.unmapped}건`, sub: "과목 구분을 지정하세요", tone: "warn" }
               : grad.verdict === "충족"
-                ? { value: "요건 충족", sub: "참고용 · 공식 졸업사정 아님", tone: "ok" }
-                : { value: grad.remaining === null || grad.remaining === undefined ? "—" : `${grad.remaining}학점`, sub: `참고용 · ${grad.headline || "졸업까지 남은 학점"}` },
+                ? { value: "요건 충족", sub: gradesAt ?? "참고용 · 공식 졸업사정 아님", tone: "ok" }
+                : { value: grad.remaining === null || grad.remaining === undefined ? "—" : `${grad.remaining}학점`, sub: gradesAt ?? `참고용 · ${grad.headline || "졸업까지 남은 학점"}` },
       // F3-S08 — 위험·초과가 있으면 빨강 요약, 없으면 '출결 이상 없음'
       attendance: !attd?.available
         ? { value: "—", sub: "출결 계산 전" }
         : !attd.courses
-          ? { value: "—", sub: "e클래스 동기화 후 과목이 생깁니다" }
+          ? { value: "—", sub: why?.short ?? "이번 학기 과목이 아직 없습니다" }
           : risky.length
             ? { value: `위험 ${risky.length}과목`, sub: risky.map((c) => `${c.name} ${c.levelLabel}`).join(", "), tone: "danger" }
             : !attd.withTimetable
@@ -81,7 +85,10 @@ export default function FeatureTiles() {
       courses: !mats?.available
         ? { value: "—", sub: "강의자료를 아직 훑지 않았습니다" }
         : !mats.files
-          ? { value: "없음", sub: mats.eclassAvailable ? "e클래스에 받은 자료가 없습니다" : "e클래스 동기화가 먼저입니다" }
+          ? {
+              value: "없음",
+              sub: [why?.short ?? (mats.eclassAvailable ? "아직 올라온 자료가 없습니다" : "e클래스 동기화가 먼저입니다"), mats.allFiles ? `지난 학기 ${mats.allFiles}개` : null].filter(Boolean).join(" · "),
+            }
           : {
               value: `자료 ${mats.files}개`,
               sub: `${mats.pages ?? 0}쪽${mats.attention ? ` · 확인 필요 ${mats.attention}건` : " · 열기·내려받기"}`,
@@ -101,7 +108,7 @@ export default function FeatureTiles() {
                 }
               : exams.nextExam
                 ? { value: exams.nextExam.ddayLabel, sub: `${exams.nextExam.course} ${exams.nextExam.typeLabel}` }
-                : { value: "없음", sub: exams.eclassAvailable ? "등록된 시험이 없습니다" : "e클래스 동기화가 먼저입니다" },
+                : { value: "없음", sub: why?.short ?? (exams.eclassAvailable ? "다가오는 시험이 없습니다" : "e클래스 동기화가 먼저입니다") },
       // F11-S02 — 해당이 먼저, 그다음 확인 필요. 마감 임박(D-3)이 있으면 주황
       scholarships: !sch?.available
         ? { value: "—", sub: "장학 기능을 불러오지 못했습니다" }
@@ -132,57 +139,60 @@ export default function FeatureTiles() {
             : brf.state === "pending"
               ? { value: "만드는 중", sub: `${(brf.waitingFor ?? []).join(" · ")} 수집이 끝나면 만듭니다` }
               : { value: `${brf.time ?? "08:00"} 예정`, sub: "지난 브리핑 보기" },
-      // F9 대화 — 이 PC 안의 내장 모델이 답한다. 모델을 아직 안 받았으면 그것부터 알린다
+      // F9 대화 — 이 PC 안의 내장 모델이 답한다. 모델을 아직 안 받았으면 그것부터 알린다.
+      // 사용자가 외부 AI 를 골라 둔 동안에는(동의 + 내 API 키) 어디로 보내는지를 적는다 — 내장 모델이 없어도 물어볼 수 있다
       chat:
-        chatSt?.llmConfigured || !chatSt?.local
-          ? { value: "물어보기", sub: "내장 모델 · 일정 등록 · 조회" }
-          : chatSt.local.state === "absent"
-            ? { value: "모델 받기", sub: "처음 한 번 · 이 PC 안에서 답합니다", tone: "warn" }
-            : chatSt.local.state === "downloading"
-              ? { value: "받는 중", sub: "대화 모델을 내려받고 있습니다" }
-              : chatSt.local.state === "unsupported"
-                ? { value: "—", sub: chatSt.local.message || "이 PC 에서는 쓸 수 없습니다" }
-                : { value: "물어보기", sub: "내장 모델 · 일정 등록 · 조회" },
+        chatSt?.engine === "external" && chatSt.external?.ready
+          ? { value: "물어보기", sub: `외부 AI · ${chatSt.external.model || chatSt.external.provider || "내 API 키"}` }
+          : chatSt?.llmConfigured || !chatSt?.local
+            ? { value: "물어보기", sub: "내장 모델 · 일정 등록 · 조회" }
+            : chatSt.local.state === "absent"
+              ? { value: "모델 받기", sub: "처음 한 번 · 이 PC 안에서 답합니다", tone: "warn" }
+              : chatSt.local.state === "downloading"
+                ? { value: "받는 중", sub: "대화 모델을 내려받고 있습니다" }
+                : chatSt.local.state === "unsupported"
+                  ? { value: "—", sub: chatSt.local.message || "이 PC 에서는 쓸 수 없습니다" }
+                  : { value: "물어보기", sub: "내장 모델 · 일정 등록 · 조회" },
     };
-  }, [list, academicStatus, reviewCount, grad, attd, mats, exams, sch, act, brf, feedUnread, chatSt]);
+  }, [current, why, academicStatus, reviewCount, grad, attd, mats, exams, sch, act, brf, feedUnread, chatSt]);
 
   return (
     <section aria-labelledby="features-title">
-      <h2 id="features-title" className="mb-3 text-[13px] font-bold tracking-wide text-muted">
+      <h2 id="features-title" className="sr-only">
         기능
       </h2>
-      <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        {FEATURES.map((f, i) => {
-          const d = data[f.key];
-          const Icon = f.icon;
+      {/* 종이 한 장을 네 묶음으로 나눈다 — 묶음 사이 선은 1px 틈으로 비치는 바탕색이다 */}
+      <div className="card grid gap-px overflow-hidden bg-border md:grid-cols-3 xl:grid-cols-5">
+        {FEATURE_GROUPS.map((g) => {
+          const wide = g.items.length > 2;
           return (
-            <motion.li
-              key={f.key}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.03, type: "spring", bounce: 0, visualDuration: 0.3 }}
-            >
-              <Link
-                href={f.href}
-                className="group card card-hover flex h-full flex-col gap-3 p-4 hover:bg-surface-2"
-                aria-label={`${f.label} — ${d.value}, ${d.sub}`}
-              >
-                <span className="flex items-center gap-2">
-                  <span className="grid size-8 flex-none place-items-center rounded-lg bg-primary-soft text-primary transition-colors group-hover:bg-primary group-hover:text-on-primary">
-                    <Icon className="size-4" aria-hidden />
-                  </span>
-                  <span className="text-[14px] font-bold">{f.label}</span>
-                  {d.demo && <span className="ml-auto rounded bg-surface-3 px-1.5 text-[11px] font-semibold text-faint">예시</span>}
-                </span>
-                <span>
-                  <span className={`num block text-[20px] font-bold tracking-tight ${VALUE_TONE[d.tone ?? "default"]}`}>{d.value}</span>
-                  <span className="block truncate text-[12px] text-muted">{d.sub}</span>
-                </span>
-              </Link>
-            </motion.li>
+            <div key={g.label} className={`bg-surface p-2 ${wide ? "md:col-span-3 xl:col-span-2" : ""}`}>
+              <h3 className="px-3 pt-2 pb-1 text-[13px] font-semibold text-muted">{g.label}</h3>
+              <ul className={`grid grid-cols-2 ${wide ? "md:grid-cols-4 xl:grid-cols-2" : "md:grid-cols-1"}`}>
+                {g.items.map((f) => {
+                  const d = data[f.key];
+                  return (
+                    <li key={f.key}>
+                      <Link
+                        href={f.href}
+                        className="flex h-full items-start gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-surface-2"
+                        aria-label={`${f.label} — ${d.value}, ${d.sub}`}
+                      >
+                        <CategoryIcon of={`feature.${f.key}`} className="mt-0.5 size-8" />
+                        <span className="min-w-0">
+                          <span className="block text-[14px] font-bold">{f.label}</span>
+                          <span className={`num block truncate text-[17px] leading-snug font-bold tracking-tight ${VALUE_TONE[d.tone ?? "default"]}`}>{d.value}</span>
+                          <span className="block truncate text-[12px] text-muted">{d.sub}</span>
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           );
         })}
-      </ul>
+      </div>
     </section>
   );
 }

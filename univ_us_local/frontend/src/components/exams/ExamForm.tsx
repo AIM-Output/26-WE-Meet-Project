@@ -5,9 +5,12 @@ import { Modal } from "@/components/ui/Modal";
 import { Banner } from "@/components/ui/Feedback";
 import { useAppData } from "@/components/app/AppData";
 import type { Exam, ExamInput, ExamType } from "@/lib/exams";
+import type { Course } from "@/lib/types";
+import { useTerm } from "@/lib/useTerm";
 
 // 시험 추가·수정 (F5-S03). 과목·유형·날짜·시각·장소·범위.
 // 과목은 **수정할 수 없다**(서버가 422) — 잘못 넣었으면 지우고 새로 넣는다.
+// 고를 수 있는 과목 = 이번 학기 + 바로 앞 학기(종강 뒤에 잡힌 추가 시험). 학기마다 묶어 보여 준다 (G8).
 
 const TYPES: { key: ExamType; label: string }[] = [
   { key: "midterm", label: "중간고사" },
@@ -57,6 +60,20 @@ export function parseWeeks(raw: string): number[] {
   return [...out].filter((w) => w >= 1 && w <= 30).sort((a, b) => a - b);
 }
 
+/** 시험을 넣을 수 있는 과목 — 학기별 묶음 */
+function useCourseGroups(): { name: string; courses: Course[] }[] {
+  const { courses, allCourses } = useAppData();
+  const term = useTerm();
+  return useMemo(() => {
+    const now = new Set(courses.map((c) => c.id));
+    const last = allCourses.filter((c) => c.semester === term?.prev?.id && !now.has(c.id));
+    return [
+      { name: term?.name ?? "이번 학기", courses },
+      { name: term?.prev?.name ?? "지난 학기", courses: last },
+    ].filter((g) => g.courses.length > 0);
+  }, [courses, allCourses, term]);
+}
+
 export function ExamForm(props: {
   open: boolean;
   /** 있으면 수정, 없으면 추가 */
@@ -65,13 +82,13 @@ export function ExamForm(props: {
   onClose: () => void;
   onSubmit: (body: ExamInput, id?: string) => Promise<boolean>;
 }) {
-  const { courses } = useAppData();
+  const first = useCourseGroups()[0]?.courses[0]?.id ?? "";
   const { exam, open, onClose } = props;
   return (
     <Modal open={open} onClose={onClose} title={exam ? `${exam.course} 시험 수정` : "시험 추가"}>
       {/* key 로 열릴 때마다 입력값을 새로 잡는다 (EventForm 과 같은 방식) — 효과 안에서 setState 하지 않는다.
           과목 목록은 나중에 도착할 수 있어 key 에 넣는다 — 그래야 첫 과목이 기본값으로 들어간다. */}
-      <FormBody key={exam?.id ?? `new:${courses[0]?.id ?? ""}`} {...props} initial={exam ? fromExam(exam) : empty(courses[0]?.id ?? "")} />
+      <FormBody key={exam?.id ?? `new:${first}`} {...props} initial={exam ? fromExam(exam) : empty(first)} />
     </Modal>
   );
 }
@@ -89,13 +106,13 @@ function FormBody({
   onSubmit: (body: ExamInput, id?: string) => Promise<boolean>;
   initial: ExamFormValue;
 }) {
-  const { courses } = useAppData();
+  const groups = useCourseGroups();
+  const reason = useTerm()?.reason;
   const [v, setV] = useState<ExamFormValue>(initial);
   const [error, setError] = useState<string | null>(null);
   const editing = !!exam;
 
   const set = <K extends keyof ExamFormValue>(k: K, value: ExamFormValue[K]) => setV((p) => ({ ...p, [k]: value }));
-  const courseName = useMemo(() => courses.find((c) => c.id === v.courseId)?.short ?? exam?.course ?? "", [courses, v.courseId, exam]);
 
   const submit = async () => {
     if (!v.courseId) return setError("과목을 고르세요");
@@ -132,14 +149,18 @@ function FormBody({
               과목
             </label>
             {editing ? (
-              <input id="ex-course" className="field" value={courseName} disabled readOnly />
+              <input id="ex-course" className="field" value={exam!.course} disabled readOnly />
             ) : (
               <select id="ex-course" data-autofocus className="field" value={v.courseId} onChange={(ev) => set("courseId", ev.target.value)}>
-                {courses.length === 0 && <option value="">과목이 없습니다 — e클래스 동기화 먼저</option>}
-                {courses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.short}
-                  </option>
+                {groups.length === 0 && <option value="">{reason?.title ?? "과목이 없습니다"}</option>}
+                {groups.map((g) => (
+                  <optgroup key={g.name} label={g.name}>
+                    {g.courses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.short}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             )}

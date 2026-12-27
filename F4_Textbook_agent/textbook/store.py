@@ -18,6 +18,7 @@ F5 는 올라온 시각(`uploaded_at` → `collected_at`·`added_at`)도 읽는�
 from __future__ import annotations
 
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Iterator, Optional
@@ -79,6 +80,7 @@ _ADDED_COLUMNS = (
 )
 
 _initialized: set[str] = set()
+_init_lock = threading.Lock()          # 처음 여는 일은 한 번에 한 요청만 — 첫 화면은 여러 요청이 같은 순간에 연다
 
 
 def _migrate(con: sqlite3.Connection) -> None:
@@ -96,15 +98,29 @@ def connect() -> Iterator[sqlite3.Connection]:
     con.execute("PRAGMA foreign_keys = ON")
     try:
         key = str(C.DB_PATH)
-        if key not in _initialized:
-            con.executescript(SCHEMA)
-            _migrate(con)
-            con.commit()
-            _initialized.add(key)
+        with _init_lock:
+            if key not in _initialized:
+                con.executescript(SCHEMA)
+                _migrate(con)
+                con.commit()
+                _initialized.add(key)
         yield con
         con.commit()
     finally:
         con.close()
+
+
+@contextmanager
+def writing(con: sqlite3.Connection) -> Iterator[None]:
+    """읽어 보고 쓰는 일을 한 번에 하나만 — 쓰기 잠금을 먼저 잡고 끝나면 바로 푼다(이미 쓰는 중이면 그대로 이어 쓴다).
+    첫 화면은 여러 요청이 같은 순간에 같은 일을 시작한다. '없다'고 읽은 것을 넣기 전에 다른 요청이 먼저 넣으면
+    'UNIQUE constraint failed' 로 깨진다 (F6 store.writing 과 같다, 2026-12-27)."""
+    mine = not con.in_transaction
+    if mine:
+        con.execute("BEGIN IMMEDIATE")
+    yield
+    if mine:
+        con.commit()
 
 
 def now() -> str:

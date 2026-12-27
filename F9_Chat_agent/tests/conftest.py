@@ -2,13 +2,18 @@
 
 LLM 은 부르지 않는다 — 슬롯을 비워 두고(F9_LLM_* · LLM_MAIN_* = ""), 대화 루프는 Deps.chat 에 가짜 LLM(Script)을 끼워서 시험한다.
 C1 캘린더도 가짜(FakeC1)다 — 백엔드 app 패키지는 import 하지 않고, build_router 를 맨 FastAPI 앱에 붙인다.
+
+외부 AI 도 부르지 않는다 — 대화 루프는 Deps.external_chat 에 가짜(Script)를, HTTP 모양은 이 PC 안에 띄운 가짜 서버(fake_llm)로 시험한다.
+API 키 금고는 메모리(vault)로 바꿔 끼운다 — 내 PC 의 DPAPI 파일 · 키체인을 건드리지 않는다.
 """
 import json
 import os
 import re
 import sys
 import tempfile
+import threading
 from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -30,6 +35,7 @@ NOW = datetime(2026, 11, 2, 10, 0)          # 월요일 10:00
 @pytest.fixture(autouse=True)
 def clean_db():
     from chat import config as C
+    C.DB_PATH.parent.mkdir(parents=True, exist_ok=True)      # 한 파일만 따로 돌려도 되게 (DATA_DIR 를 바꿔 끼우는 테스트가 있다)
     if C.DB_PATH.exists():
         C.DB_PATH.unlink()
     yield
@@ -174,6 +180,7 @@ class World:
         self.grad = {"available": True, "hasData": True, "remaining": 32.0, "earned": 98.0, "required": 130,
                      "headline": "전공필수 2과목", "verdict": "진행 중"}
         self.courses = []
+        self.no_courses = None                       # 이번 학기 과목이 없는 까닭 {title, text}
         self.ranked = []
         self.exam_view = {"exams": [], "past": []}
         self.loaded = []
@@ -189,7 +196,8 @@ class World:
     def deps(self, chat=None, **over):
         from chat.tools import Deps
         kw = dict(load_events=self.load_events, c1=self.c1, graduation=lambda: self.grad,
-                  attendance=lambda: self.courses, assignments=lambda: self.ranked, exams=lambda: self.exam_view,
+                  attendance=lambda: self.courses, no_courses=lambda: self.no_courses,
+                  assignments=lambda: self.ranked, exams=lambda: self.exam_view,
                   start_sync=self.start_sync, sync_state=lambda: {"running": False}, chat=chat, now=lambda: self.now)
         kw.update(over)
         return Deps(**kw)
@@ -215,3 +223,124 @@ def make(world):
     def _make(script=None, **over):
         return client(world.deps(chat=script, **over))
     return _make
+
+
+# ---------------------------------------------------------------- 외부 AI — 메모리 키 금고 · 가짜 서버
+
+EXT_URL = "https://ai.example.test/v1"          # 실제로 가지 않는 주소 — 대화 루프는 가짜 external_chat 이 받는다
+EXT_KEY = "test-key-abcd1234"
+# /api/chat/status 의 엔진 칸 — 외부 AI 를 한 번도 켜지 않은 처음 상태
+EXT_OFF = {"engine": "local", "external": {"consented": False, "configured": False, "ready": False, "model": "",
+                                           "provider": "", "local": False}}
+_EXT_FILES = ("external.json", "external.tmp", "external-key.bin", "external-key.tmp")
+
+
+class Vault:
+    """메모리 키 금고 — available=False 는 금고가 없는 OS, fail=True 는 금고가 잠겨 쓰지 못하는 때."""
+
+    def __init__(self):
+        self.value: Optional[str] = None
+        self.available = True
+        self.fail = False
+
+    def get(self):
+        return self.value
+
+    def set(self, value):
+        if self.fail:
+            raise OSError("vault is locked")
+        self.value = value
+
+    def delete(self):
+        self.value = None
+
+
+def _drop_external_files():
+    from chat import config as C
+    for name in _EXT_FILES:
+        (C.DATA_DIR / name).unlink(missing_ok=True)
+
+
+@pytest.fixture(autouse=True)
+def vault(monkeypatch):
+    """테스트마다 빈 외부 AI 설정 + 메모리 금고."""
+    from chat import external as X
+    v = Vault()
+    monkeypatch.setattr(X, "_key_get", v.get)
+    monkeypatch.setattr(X, "_key_set", v.set)
+    monkeypatch.setattr(X, "_key_delete", v.delete)
+    monkeypatch.setattr(X, "vault_available", lambda: v.available)
+    _drop_external_files()
+    yield v
+    _drop_external_files()
+
+
+@pytest.fixture
+def connected(vault):
+    """동의하고 연결까지 저장한 상태 (바깥 주소 · 키 있음)."""
+    from chat import external as X
+    X.agree(NOW)
+    X.save("custom", EXT_URL, "ext-model", EXT_KEY)
+    return X
+
+
+class FakeLLM:
+    """이 PC 안의 가짜 OpenAI 호환 서버 — 요청을 기록하고 정해 둔 응답을 준다.
+    reply = dict(JSON) · int(오류 코드) · (코드, 본문) · ("redirect", 주소). replies 에 넣어 두면 요청마다 앞에서부터 하나씩 쓴다."""
+
+    def __init__(self):
+        self.requests: list[dict] = []
+        self.reply = None
+        self.replies: list = []
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def _send(self, reply):
+                if isinstance(reply, tuple) and reply[0] == "redirect":
+                    self.send_response(302)
+                    self.send_header("Location", reply[1])
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                elif isinstance(reply, tuple):
+                    raw = json.dumps(reply[1], ensure_ascii=False).encode("utf-8")
+                    self.send_response(reply[0])
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                elif isinstance(reply, int):
+                    self.send_response(reply)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                else:
+                    raw = json.dumps(reply, ensure_ascii=False).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.requests.append({"path": self.path, "auth": self.headers.get("Authorization"), "body": body})
+                self._send(fake.replies.pop(0) if fake.replies else fake.reply)
+
+            def do_GET(self):
+                fake.requests.append({"path": self.path, "auth": self.headers.get("Authorization"), "body": None})
+                self._send(fake.replies.pop(0) if fake.replies else fake.reply)
+
+            def log_message(self, *a):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/v1"
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+
+
+@pytest.fixture
+def fake_llm(monkeypatch):
+    from chat import config as C
+    monkeypatch.setattr(C, "EXTERNAL_TIMEOUT", 5.0)
+    fake = FakeLLM()
+    yield fake
+    fake.server.shutdown()
+    fake.server.server_close()

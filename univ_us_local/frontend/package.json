@@ -5,12 +5,13 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "postbuild": "node scripts/segment-files.mjs",
     "start": "next start",
     "lint": "eslint"
   },
   "dependencies": {
     "@fullcalendar/react": "^7.1.0",
-    "lucide-react": "^1.48.0",
+    "@phosphor-icons/react": "^2.1.10",
     "motion": "^13.4.4",
     "next": "16.3.5",
     "pretendard": "^1.3.9",

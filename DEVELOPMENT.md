@@ -110,6 +110,7 @@ npm run dev
 | 명령줄로 기능 돌려 보기 | 개발 venv 를 켜고(`desktop\sidecar\.venv\Scripts\activate` / `source desktop/sidecar/.venv/bin/activate`) 프로젝트 폴더에서 `python desktop/cli.py eclass sync --dry-run` · `bachelor list` · `login status` … (`--app` 을 앞에 붙이면 설치본 데이터) |
 | 테스트 | 기능 폴더에서 개발 venv 로 `python -m pytest tests -q` (C0 는 `python -m pytest C0_Platform_agent/tests -q`) |
 | 화면 타입 검사·린트 | `univ_us_local/frontend` 에서 `npx tsc --noEmit -p .` · `npx eslint src` |
+| 화면 테스트 | `univ_us_local/frontend` 에서 `node --test tests/` — 버튼 이름·주소를 바꾸면 사용 설명서(`src/lib/guide/topics`)도 함께 고쳐야 통과한다. 화면·서버 글에 기능 번호(`F6` 등)를 쓰면 걸린다 |
 
 자세한 동작(세션 쿠키·포트·데이터 폴더·앱 창 함정)은 [desktop/README.md](desktop/README.md).
 
@@ -125,6 +126,12 @@ npx tauri build                        # Windows: src-tauri/target/release/bundl
 
 설치본을 새로 깔기 전에 트레이 → **종료**. `frontend/out` 은 커밋하지 않습니다 — `build.py` 가 매번 만듭니다.
 
+설치하지 않고 모든 화면을 한 번씩 열어 보려면 (1분 안팎 · 진짜 데이터는 쓰지 않습니다 · 옵션은 [desktop/README.md](desktop/README.md#빌드-설치-파일)):
+
+```bash
+desktop/sidecar/.venv/Scripts/python.exe -X utf8 desktop/check_screens.py --app desktop/sidecar/dist/univus-backend/univus-backend.exe
+```
+
 ---
 
 ## 6. 릴리스 (팀원에게 배포)
@@ -137,13 +144,14 @@ npx tauri build                        # Windows: src-tauri/target/release/bundl
    git tag v0.2.0
    git push origin v0.2.0
    ```
-3. Actions 의 **Release** 가 Windows(`.exe`)·맥(`.dmg`) 설치 파일을 만들어 **초안(Draft)** 릴리스에 올립니다 (20~30분). 태그와 `tauri.conf.json` 버전이 다르면 실패합니다.
+3. Actions 의 **Release** 가 Windows(`.exe`)·맥(`.dmg`) 설치 파일을 만들어 **초안(Draft)** 릴리스에 올립니다 (20~30분). 태그와 `tauri.conf.json` 버전이 다르면 실패합니다. 묶인 앱으로 모든 화면을 열어 보고 하나라도 깨져 있으면 설치 파일을 만들지 않습니다(그림은 그 실행의 Artifacts 에).
 4. Releases 화면에서 초안을 열어 설명을 고치고 **Publish release** — 그때부터 README 의 "최신 버전 받기" 링크가 이 버전을 가리킵니다.
+   이미 쓰는 사람에게는 늦어도 다음 날 앱 대시보드에 **새 버전이 나왔습니다** 가 뜹니다(초안과 pre-release 는 알리지 않습니다). 앱은 태그에서 버전을 읽으므로 태그는 `v` + 숫자 셋이어야 합니다 — [어떻게 확인하는지](desktop/README.md#동작).
 
 `desktop/sidecar/requirements.txt` 의 `playwright` 는 판을 **고정**해 둡니다. Playwright 는 판마다 정해진 Chromium 만 띄우므로, 판이 바뀐 릴리스로 올린 사용자는 앱을 켤 때 브라우저를 다시 받습니다. 올릴 때는 그 줄을 일부러 바꾸고, 개발 모드에서 로그인·수집이 되는지 본 뒤 릴리스합니다.
 
 이미 있는 태그로 다시 만들려면 Actions → Release → **Run workflow** 에 태그를 넣습니다.
-아직 없는 것: 코드 서명(Windows SmartScreen 경고 · 맥 공증 — 인증서·Apple 개발자 계정 필요), 자동 업데이트, 인텔 맥용.
+아직 없는 것: 코드 서명([고를 수 있는 길과 고칠 곳](desktop/README.md#코드-서명--설치할-때-나오는-보안-경고-2026-12-27-조사)), 자동 업데이트(새 버전이 나왔다고 알리기만 합니다), 인텔 맥용.
 
 ---
 

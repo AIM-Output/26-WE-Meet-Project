@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from . import homepages
+from . import config as C, homepages
 from .service import Invalid, NotFound
 from .store import get_source, list_sources, set_user_config, source_config
 from .textutil import parse_board_url
@@ -26,7 +26,7 @@ def row_out(r: sqlite3.Row, profile: Optional[dict] = None, live: Optional[dict[
     cfg = source_config(r)
     out = {
         "key": r["key"], "name": r["name"], "kind": r["kind"], "kindLabel": KIND_LABEL.get(r["kind"], r["kind"]),
-        "url": cfg.get("url"), "interval": cfg.get("interval", "06·18시"),
+        "url": cfg.get("url"), "interval": f"매일 {C.SCHEDULE_AT}",
         "enabled": bool(r["enabled"]), "builtin": bool(r["builtin"]),
         "lastRunAt": r["last_run_at"], "lastOkAt": r["last_ok_at"], "state": r["last_result"] or "never",
         "count": r["last_count"], "error": r["last_error"], "items": (live or {}).get(r["key"], 0),

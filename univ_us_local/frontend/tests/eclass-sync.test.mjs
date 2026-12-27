@@ -68,3 +68,26 @@ test('complete success, skipped runs and pending runs keep existing semantics', 
   assert.equal(api.syncRunResult(null).label, '진행 중');
   assert.equal(api.syncRunResult(undefined).label, '진행 중');
 });
+
+const glance = (exit_code, lastOkAt, extra = {}) => {
+  const {dot, at} = api.syncGlance({sync: {exit_code, ...extra.sync}, eclass: {lastOkAt, warn: false, ...extra.eclass}, updated_at: extra.updated_at ?? null});
+  return [dot, at];
+};
+
+test('a first run with nothing collected is not shown as healthy', () => {
+  assert.deepEqual(glance(null, null), ['none', null]);
+  assert.deepEqual(glance(3, null), ['none', null]);
+  assert.deepEqual(glance(2, null), ['warn', null]);
+  assert.deepEqual(glance(4, null, {eclass: {warn: true}}), ['danger', null]);
+});
+
+test('after a successful run the dot follows the latest result and keeps the last success time', () => {
+  const at = '2026-12-27T00:05:00';
+  assert.deepEqual(glance(0, at), ['ok', at]);
+  assert.deepEqual(glance(null, at), ['ok', at]);
+  assert.deepEqual(glance(3, at), ['ok', at]);
+  assert.deepEqual(glance(2, at), ['warn', at]);
+  assert.deepEqual(glance(0, at, {sync: {partial: true}}), ['warn', at]);
+  assert.deepEqual(glance(4, at, {eclass: {warn: true}}), ['danger', at]);
+  assert.deepEqual(glance(0, null, {updated_at: at}), ['ok', at]);
+});

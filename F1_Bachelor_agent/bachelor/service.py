@@ -26,15 +26,15 @@ from .store import dumps, enabled_map, get_meta, loads, now_iso, set_meta, sourc
 from .textutil import parse_iso_date
 
 TYPE_META = {
-    "registration": ("학적", "#334155"),
-    "tuition": ("등록·납부", "#B45309"),
-    "course_reg": ("수강신청·정정", "#4338CA"),
-    "grade": ("성적", "#0F766E"),
-    "exam": ("시험", "#9A3412"),
-    "vacation": ("개강·방학", "#64748B"),
-    "holiday": ("휴업일", "#9F1239"),
-    "event": ("행사", "#7E22CE"),
-    "etc": ("기타", "#475569"),
+    "registration": ("학적", "#3F5468"),
+    "tuition": ("등록·납부", "#8A5F12"),
+    "course_reg": ("수강신청·정정", "#46598C"),
+    "grade": ("성적", "#2F6F66"),
+    "exam": ("시험", "#9C441F"),
+    "vacation": ("개강·방학", "#66705F"),
+    "holiday": ("휴업일", "#93394F"),
+    "event": ("행사", "#74508C"),
+    "etc": ("기타", "#5B625D"),
 }
 REMINDER_LABEL = {"d7": "D-7", "d3": "D-3", "d1": "D-1", "end1": "종료 전날", "m30": "시작 30분 전"}
 CHANGED_CHIP_DAYS = 30          # '변경됨' 칩을 보여 주는 기간

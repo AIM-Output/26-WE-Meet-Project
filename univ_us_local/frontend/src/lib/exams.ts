@@ -6,6 +6,7 @@
 // `preview` 는 저장하지 않는 계산 결과이고, `createPlan` 만 캘린더를 바꾼다.
 
 import type { Tone } from "@/components/ui/Chip";
+import type { TermMark, TermOption } from "./term";
 
 export type ExamType = "midterm" | "final" | "quiz" | "presentation" | "etc";
 export type Difficulty = "easy" | "normal" | "hard";
@@ -109,7 +110,7 @@ export interface StudyMaterials {
   updatedAt: string | null;
 }
 
-export interface Exam {
+export interface Exam extends TermMark {
   id: string; // ex:<과목>:<해시8>
   courseId: string;
   courseName: string;
@@ -464,8 +465,8 @@ export interface PeriodPart {
 }
 
 export interface ExamsOverview {
-  semester: { id: string; label: string; start: string; end: string };
-  semesters: string[];
+  semester: TermOption; // 보고 있는 학기
+  semesters: TermOption[]; // 시험이 있는 학기 + 지금 학기
   exams: Exam[]; // 다가오는 시험
   past: Exam[];
   review: Exam[]; // 확인 필요 (공지에서 찾았지만 신뢰도가 낮다)
@@ -545,6 +546,8 @@ export interface ExamsStatus {
   materialsAvailable?: boolean;
   noticeSyncedAt?: string | null;
   auto?: number;
+  semester?: string;
+  semesters?: TermOption[];
 }
 
 /** GET·PUT /api/exams/settings — 난이도별 쪽당 시간 + 저녁 시간대(계획 분량이 놓이는 곳, 2026-10-07) */

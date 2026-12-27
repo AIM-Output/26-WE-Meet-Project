@@ -26,9 +26,9 @@ _open = urllib.request.build_opener(_NoRedirect).open
 
 
 def _spawn(root: Path, **extra_env):
-    # 예약 실행·06·18시 자동 수집은 끈다 — 켜 두면 /api/status 가 장학(F11)·대외활동(F12) 수집을 띄워 학교 사이트에 접속한다
+    # 예약 실행·06·18시 자동 수집은 끈다 — 켜 두면 /api/status 가 장학(F11)·대외활동(F12) 수집을 띄워 학교 사이트에 접속한다. 새 버전도 묻지 않는다
     env = {**__import__("os").environ, "F1_TASKS": "off", "F6_TASKS": "off", "F2_AUTOSYNC": "off", "F11_AUTOSYNC": "off", "F12_AUTOSYNC": "off",
-           "PYTHONUTF8": "1", **extra_env}
+           "UNIVUS_UPDATE_CHECK": "off", "PYTHONUTF8": "1", **extra_env}
     # 실행 래퍼가 '..'를 포함해도 기능별 저장소에는 하나의 정규 경로를 전달해야 한다.
     launch_root = root / "launcher" / ".."
     p = subprocess.Popen([sys.executable, str(BACKEND / "desktop.py"), "--data-root", str(launch_root), "--exit-with-stdin",
@@ -78,6 +78,46 @@ def test_session_flow(sidecar):
     assert (root / "C1_Calendar_agent" / "data" / "univus.db").exists()   # 저장소가 아니라 앱 데이터 폴더에
     p.stdin.close()                                                # 앱이 끝나면
     assert p.wait(timeout=20) == 0
+
+
+def test_second_start_uses_the_same_address(tmp_path):
+    """앱을 다시 켜도 화면 주소가 같다 — 창에 저장된 보기·정렬·접힘이 그대로 남는다 (2026-12-27)."""
+    ports = []
+    for _ in range(2):
+        p, ready = _spawn(tmp_path)
+        ports.append(ready["port"])
+        p.stdin.close()
+        assert p.wait(timeout=20) == 0
+    assert ports[0] == ports[1]
+
+
+def test_new_version_reaches_the_screen_until_closed(tmp_path):
+    """앱 데이터 폴더에 적힌 새 버전이 /api/status 로 나가고, 닫으면 앱을 다시 켜도 나오지 않는다 (app/updates.py)."""
+    note = tmp_path / "update.json"
+    note.write_text('{"asked": "2026-12-27", "latest": "99999.0.0"}', encoding="utf-8")
+
+    def ask(base, cookie, path, body=None):
+        req = urllib.request.Request(base + path, None if body is None else json.dumps(body).encode(),
+                                     {"Cookie": cookie, "Content-Type": "application/json", "Origin": base})
+        with _open(req, timeout=10) as r:
+            return json.load(r)["update"]
+
+    for close in (True, False):                                    # 켜서 닫고, 다시 켠다
+        p, ready = _spawn(tmp_path)
+        try:
+            base = f"http://127.0.0.1:{ready['port']}"
+            cookie = _get(base, ready["launchUrl"][len(base):])[1]["Set-Cookie"].split(";")[0]
+            if close:
+                told = ask(base, cookie, "/api/status")
+                assert told["version"] == "99999.0.0" and told["url"].startswith("https://github.com/")
+                with pytest.raises(urllib.error.HTTPError, match="422"):
+                    ask(base, cookie, "/api/update/dismiss", {"version": "아무 말"})
+                assert ask(base, cookie, "/api/update/dismiss", {"version": told["version"]}) is None
+            assert ask(base, cookie, "/api/status") is None
+        finally:
+            p.kill()
+            p.wait(10)
+    assert json.loads(note.read_text(encoding="utf-8")) == {"asked": "2026-12-27", "latest": "99999.0.0", "dismissed": "99999.0.0"}
 
 
 @pytest.mark.parametrize("nxt, want", [

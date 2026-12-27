@@ -114,7 +114,7 @@ def build_router(get_profile: ProfileGetter, add_event: Optional[AddEvent] = Non
     @r.post("/items/{nid}/calendar")
     def to_calendar(nid: str) -> dict:
         if add_event is None:
-            raise HTTPException(503, "캘린더(C1)를 불러오지 못했습니다")
+            raise HTTPException(503, "캘린더를 불러오지 못했습니다")
         with store.connect() as con:
             try:
                 service.add_calendar(con, nid, get_profile(), add_event)
@@ -127,7 +127,7 @@ def build_router(get_profile: ProfileGetter, add_event: Optional[AddEvent] = Non
     @r.post("/items/{nid}/todos")
     def to_todo(nid: str, body: TodoIn) -> dict:
         if add_event is None:
-            raise HTTPException(503, "캘린더(C1)를 불러오지 못했습니다")
+            raise HTTPException(503, "캘린더를 불러오지 못했습니다")
         with store.connect() as con:
             try:
                 service.add_todo(con, nid, body.index, get_profile(), add_event)

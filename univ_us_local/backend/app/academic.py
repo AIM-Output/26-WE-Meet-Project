@@ -22,7 +22,7 @@ _error: Optional[str] = None
 def _load():
     global _error
     if not (C.F1_AGENT_DIR / "bachelor" / "api.py").exists():
-        _error = f"F1_Bachelor_agent 가 없습니다: {C.F1_AGENT_DIR}"
+        _error = C.load_failed("학사일정", C.F1_AGENT_DIR)
         return None
     if str(C.F1_AGENT_DIR) not in sys.path:
         sys.path.insert(0, str(C.F1_AGENT_DIR))
@@ -30,7 +30,7 @@ def _load():
         from bachelor import api as f1_api   # type: ignore[import-not-found]
         return f1_api
     except Exception as e:                   # noqa: BLE001 — 어떤 이유로든 F1 이 못 뜨면 나머지는 살린다
-        _error = f"F1 모듈을 불러오지 못했습니다: {type(e).__name__}: {e}"
+        _error = C.load_failed("학사일정", C.F1_AGENT_DIR, e)
         return None
 
 

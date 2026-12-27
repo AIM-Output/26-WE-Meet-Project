@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>공부 캘린더 · 유니버스</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <!--
   F5 시험 공부 일정 — 공부만 보는 캘린더 (2026-10-01 사용자 요청).
   캘린더만 봐도 오늘 무엇을 얼마나 공부할지 한 번에 알 수 있게: 날짜마다 **과목 · 시간 · 분량**만.
@@ -17,171 +18,326 @@
     공강 공부의 체크·삭제는 F8 API — PATCH/DELETE /api/placement/blocks/{pb:n}
   - 이 파일은 F5_Test_agent/web 에 있고, 대시보드 서버가 /study-calendar 로 준다(같은 출처라 로그인·CORS 가 필요 없다).
   - 전체 캘린더와 달리 날짜가 확정되지 않은 시험(임의 일정·확인 필요)도 표시를 달아 보여 준다 — 그 날짜에 맞춰 공부하고 있으니까.
-  - 표시 색은 대시보드 디자인 토큰(globals.css)과 같다. 바깥 라이브러리를 쓰지 않는다.
+  - 모양은 앱의 다른 화면과 같다 (2026-12-27). 색은 frontend/src/app/globals.css 의 토큰을 그대로 옮긴 것이라
+    거기를 고치면 여기도 함께 고친다(tests/test_web_page.py 가 값이 같은지 본다). 글꼴은 앱에 묶인 것을 백엔드가 /fonts 로 준다.
+    그림은 Phosphor Icons(MIT) — 같은 뜻은 frontend/src/components/ui/CategoryIcon.tsx 와 같은 그림을 쓴다. 바깥 라이브러리는 없다.
 -->
 <style>
+  @font-face {
+    font-family: "Pretendard Variable";
+    font-weight: 45 920;
+    font-display: swap;
+    src: url("/fonts/pretendard.woff2") format("woff2");
+  }
   :root {
-    --bg: #f3f6f5; --surface: #ffffff; --surface-2: #f7f9f9; --surface-3: #edf2f1;
-    --border: #dce4e2; --border-strong: #c3cfcc;
-    --text: #11302c; --muted: #4a5e5a; --faint: #677a76;
-    --primary: #0f766e; --primary-soft: #e3f4f1;
-    --accent: #ea580c; --accent-text: #c2410c; --accent-soft: #fff0e5;
-    --danger: #dc2626; --danger-text: #b91c1c; --danger-soft: #feecec;
-    --ok-text: #047857; --study: #4d7c0f; --study-soft: #eef7dc;
-    --ring: rgba(15, 118, 110, 0.32);
+    color-scheme: light;
+    --bg: #f8f4f0; --surface: #fffdfa; --surface-2: #faf6f1; --surface-3: #f2ebe3;
+    --border: #e7dfd5; --border-strong: #d4c8b9;
+    --text: #1f2b25; --muted: #4b524d; --faint: #646b66;
+    --primary: #33644d; --primary-soft: #e9f0ec; --on-primary: #fbf8f3;
+    --sand: #cbaf94; --sand-text: #7a5c40;
+    --danger: #c0392f; --danger-text: #9f2f2d; --danger-soft: #fbeceb;
+    --warn-text: #8a5d00; --warn-soft: #faf1d9;
+    --ok: #4f7d52;
+    --study: #5c6b22;
+    --crayon-green: #d2ddd8; --crayon-blue: #c5d5e0; --crayon-yellow: #e8d6ae; --crayon-apricot: #f0cdbb; --crayon-sand: #e6d6c2;
+    --scrim: rgba(28, 32, 27, 0.42);
+    --shadow-card: 0 1px 2px rgba(74, 58, 38, 0.05);
+    --shadow-lift: 0 10px 28px -14px rgba(74, 58, 38, 0.28), 0 2px 6px -2px rgba(74, 58, 38, 0.08);
+    --shadow-overlay: 0 30px 70px -20px rgba(40, 34, 24, 0.38), 0 2px 8px rgba(40, 34, 24, 0.1);
+    --inner-hi: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    --grain-opacity: 0.05;
+    --glow: rgba(203, 175, 148, 0.34);
+    --danger-line: color-mix(in oklab, var(--danger) 35%, transparent);
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font-family: Pretendard, "Pretendard Variable", -apple-system, "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
-    font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased;
+    margin: 0; min-height: 100dvh; color: var(--text);
+    background:
+      radial-gradient(1100px 520px at 12% -12%, var(--glow), transparent 70%),
+      radial-gradient(900px 480px at 100% 0%, color-mix(in oklab, var(--glow) 55%, transparent), transparent 70%),
+      var(--bg);
+    background-attachment: fixed;
+    font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", sans-serif;
+    font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; word-break: keep-all; overflow-wrap: anywhere;
   }
+  /* 종이 결 — 앱의 다른 화면과 같은 고정 층 */
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: var(--grain-opacity);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.2 0 0 0 0 0.16 0 0 0 0 0.1 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  h1, h2, h3, p, ul { margin: 0; }
+  a { color: inherit; text-decoration: none; }
+  button, input { font: inherit; color: inherit; }
   .num { font-variant-numeric: tabular-nums; }
-  a { color: var(--primary); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  button { font: inherit; color: inherit; }
+  .muted { color: var(--muted); }
   :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
 
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 20px 16px 48px; }
-  header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
-  header.top .back { font-size: 13px; font-weight: 600; color: var(--muted); }
-  header.top h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
-  header.top .sub { color: var(--muted); font-size: 13px; }
-  .grow { flex: 1; }
+  /* ---------- 그림 — 제목은 펜 선 + 색연필 칠, 칸 안의 작은 것은 채움, 단추는 굵은 선 ---------- */
+  .sprite { position: absolute; width: 0; height: 0; }
+  .i, .mark { flex: none; fill: currentColor; }
+  .i { width: 16px; height: 16px; }
+  .mark { width: 24px; height: 24px; color: var(--primary); --crayon: var(--crayon-sand); }
+  .mark-green { --crayon: var(--crayon-green); }
+  .mark-blue { --crayon: var(--crayon-blue); }
+  .mark-yellow { --crayon: var(--crayon-yellow); }
+  .mark-apricot { --crayon: var(--crayon-apricot); }
+  .tint { fill: var(--crayon); }
+
+  /* ---------- 단추 (globals.css .btn 과 같은 모양) ---------- */
   .btn {
-    display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px;
-    border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-weight: 600; font-size: 13px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; padding: 0 16px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-card);
+    font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; user-select: none; touch-action: manipulation;
+    transition: background-color 0.2s var(--ease-out), border-color 0.2s var(--ease-out), color 0.2s var(--ease-out), transform 0.12s var(--ease-out);
   }
-  .btn:hover { background: var(--surface-2); }
-  .btn.icon { width: 32px; padding: 0; justify-content: center; }
-  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
-  .seg button { border: 0; background: transparent; height: 30px; padding: 0 12px; cursor: pointer; font-weight: 600; font-size: 13px; color: var(--muted); }
-  .seg button[aria-pressed="true"] { background: var(--primary); color: #fff; }
+  .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
+  .btn:active:not(:disabled) { transform: translateY(1px) scale(0.985); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-sm { height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
+  .btn-sm .i { width: 14px; height: 14px; }
+  .btn-icon { width: 32px; padding: 0; }
+  .btn-ghost { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+  .btn-ghost:hover { border-color: transparent; background: var(--surface-3); color: var(--text); }
+  .btn-danger { color: var(--danger-text); }
+  .btn-danger:hover { background: var(--danger-soft); border-color: var(--danger-line); color: var(--danger-text); }
 
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
-  .today { padding: 16px; margin-bottom: 16px; display: grid; gap: 10px; }
-  .today h2 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; }
-  .today h2 .tag { font-size: 12px; font-weight: 700; color: var(--study); background: var(--study-soft); padding: 2px 8px; border-radius: 999px; }
-  .today .sum { color: var(--muted); font-size: 13px; margin-left: auto; }
-  .items { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .item { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
-  .item .what, .item .amount { white-space: nowrap; }
-  .item.exam .what { white-space: normal; min-width: 0; flex: 1 1 auto; }
-  .item input { width: 18px; height: 18px; accent-color: var(--study); flex: none; }
-  .item .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--surface-3); }
+  .seg button { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-card); }
+
+  .chip { display: inline-flex; align-items: center; gap: 4px; min-height: 22px; padding: 2px 8px; border-radius: 7px; background: var(--surface-3); color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1.4; }
+  .chip .i { width: 12px; height: 12px; }
+  .chip-warn { background: var(--warn-soft); color: var(--warn-text); }
+  .chip-danger { background: var(--danger-soft); color: var(--danger-text); }
+  .chip-ok { background: var(--primary-soft); color: var(--primary); }
+
+  /* ---------- 머리 — 떠 있는 섬 헤더 · 되돌아가는 줄 · 제목 ---------- */
+  .top { position: sticky; top: 0; z-index: 40; padding: 12px 20px 8px; }
+  .island {
+    display: flex; align-items: center; max-width: 1560px; height: 56px; margin: 0 auto; padding: 0 16px;
+    border: 1px solid var(--border); border-radius: 22px; background: color-mix(in oklab, var(--surface) 80%, transparent);
+    backdrop-filter: blur(24px); box-shadow: var(--shadow-lift), var(--inner-hi);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; padding-right: 8px; border-radius: 16px; }
+  .brand svg { width: 32px; height: 32px; border-radius: 7px; box-shadow: var(--shadow-card); }
+  .brand b { font-size: 17px; font-weight: 800; letter-spacing: -0.025em; }
+  .brand span { color: var(--sand-text); font-size: 12px; font-weight: 600; letter-spacing: 0.025em; }
+  .help { margin-left: auto; }
+  .help .i { width: 18px; height: 18px; }
+
+  main { max-width: 1200px; margin: 0 auto; padding: 32px 40px 96px; }
+  .back { display: inline-flex; align-items: center; gap: 4px; height: 32px; margin-bottom: 12px; padding-right: 8px; border-radius: 8px; color: var(--muted); font-size: 13px; font-weight: 600; transition: color 0.15s var(--ease-out); }
+  .back:hover { color: var(--primary); }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 24px; }
+  .head .mark { width: 44px; height: 44px; }
+  .head h1 { font-size: 28px; font-weight: 700; line-height: 1.25; letter-spacing: -0.025em; }
+  .head p { margin-top: 2px; color: var(--muted); }
+  .head .btn { margin-left: auto; }
+
+  .card { border: 1px solid var(--border); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-card), var(--inner-hi); }
+  .err { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; padding: 12px 16px; border: 1px solid var(--danger-line); border-radius: 16px; background: var(--danger-soft); color: var(--danger-text); font-weight: 600; }
+
+  /* ---------- 고른 날 ---------- */
+  .day-card { margin-bottom: 16px; padding: 16px 20px 12px; scroll-margin-top: 92px; }
+  .day-card h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 15px; font-weight: 700; letter-spacing: -0.015em; }
+  .day-card h2 .date { color: var(--muted); font-weight: 600; }
+  .day-card h2 .sum { margin-left: auto; color: var(--muted); font-size: 13px; font-weight: 600; letter-spacing: 0; }
+  .items { margin-top: 8px; padding: 0; list-style: none; }
+  .item { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--border); }
+  .item input { flex: none; width: 18px; height: 18px; margin: 0 1px; accent-color: var(--primary); cursor: pointer; }
+  .item input:disabled { cursor: not-allowed; }
+  .item .kind { width: 18px; height: 18px; color: var(--cc, var(--study)); }
   .item .what { font-weight: 700; }
-  .item .amount { font-weight: 700; color: var(--study); }
-  .item .meta { color: var(--muted); font-size: 13px; margin-left: auto; white-space: nowrap; }
-  .item.done .what, .item.done .amount { text-decoration: line-through; color: var(--faint); }
-  .del {
-    flex: none; border: 1px solid var(--border); background: var(--surface); color: var(--muted);
-    border-radius: 7px; height: 26px; padding: 0 8px; font-size: 12px; font-weight: 600; cursor: pointer;
-  }
-  .del:hover { color: var(--danger-text); border-color: var(--danger); background: var(--danger-soft); }
-  .item.exam { background: var(--danger-soft); border-color: #f5c2c2; }
-  .item.exam .what { color: var(--danger-text); }
-  .item.exam.unsure { background: var(--surface); border-style: dashed; border-color: var(--danger); }
-  .empty { color: var(--muted); padding: 6px 2px; }
+  .item .amount { color: var(--study); font-weight: 700; white-space: nowrap; }
+  .item .meta { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .item .btn-danger:not(:hover) { color: var(--muted); }   /* 줄마다 빨강이면 공부량보다 삭제가 먼저 보인다 — 빨강은 가리킬 때와 확인창에서 */
+  .item.exam .what { flex: 0 1 auto; min-width: 0; }
+  .item.done .what, .item.done .amount { color: var(--faint); font-weight: 600; text-decoration: line-through; }
+  .empty { padding: 10px 0 8px; color: var(--muted); }
+  .empty a { color: var(--primary); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
-  .bar h2 { margin: 0 6px; font-size: 18px; min-width: 128px; text-align: center; }
+  /* ---------- 달력 (대시보드 달력과 같은 결) ---------- */
+  .cal { padding: 16px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 12px; }
+  .bar h2 { margin: 0 16px 0 8px; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+  .bar .seg { margin-left: auto; }
 
-  .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); overflow: hidden; }
-  .wd { padding: 8px; font-size: 12px; font-weight: 700; color: var(--muted); text-align: center; border-bottom: 1px solid var(--border); background: var(--surface-2); }
-  .wd.sun { color: var(--danger-text); } .wd.sat { color: var(--primary); }
+  .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 10px; overflow: clip; }
+  .wd { padding: 9px 4px; color: var(--muted); font-size: 12px; font-weight: 700; text-align: center; }
   .cell {
-    min-height: 118px; padding: 6px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
-    display: flex; flex-direction: column; gap: 3px; cursor: pointer; background: var(--surface); text-align: left;
-    border-top: 0; border-left: 0; font: inherit; color: inherit;
+    display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 96px; padding: 3px 4px 6px;
+    border: 0 solid var(--border); border-width: 1px 0 0 1px; background: var(--surface); text-align: left; cursor: pointer;
   }
-  .cell:nth-child(7n) { border-right: 0; }
+  .cell:nth-child(7n + 1) { border-left-width: 0; }
+  .cell:nth-child(7n + 1), .cell:nth-child(7n) { background: color-mix(in oklab, var(--sand) 9%, var(--surface)); }
   .cell:hover { background: var(--surface-2); }
-  .cell.out { background: var(--surface-2); color: var(--faint); }
   .cell.sel { box-shadow: inset 0 0 0 2px var(--primary); }
-  .cell .d { font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
-  .cell.todayc .d span { background: var(--primary); color: #fff; border-radius: 999px; padding: 0 7px; }
-  .cell .tot { margin-left: auto; font-size: 11px; color: var(--study); font-weight: 700; }
-  .ln { font-size: 12px; line-height: 1.3; padding: 2px 5px; border-radius: 5px; overflow: hidden; }
-  .ln .c { font-weight: 700; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ln .a { color: var(--muted); white-space: nowrap; }
-  .ln.study { background: var(--study-soft); box-shadow: inset 3px 0 0 var(--cc, var(--study)); }
-  .ln.study .a b { color: var(--study); }
-  .ln.review { background: var(--surface-3); box-shadow: inset 3px 0 0 var(--cc, var(--study)); }
-  .ln.gap { background: var(--primary-soft); box-shadow: inset 3px 0 0 var(--cc, var(--primary)); }
-  .item.gap { background: var(--primary-soft); border-color: #c4e6e0; }
-  .item .src { font-size: 11px; font-weight: 700; color: var(--primary); background: var(--surface); border-radius: 999px; padding: 1px 7px; }
-  .item .src.warn { color: var(--danger-text); background: var(--danger-soft); white-space: normal; }
-  .ln.conflict { box-shadow: inset 3px 0 0 var(--cc, var(--primary)), inset 0 0 0 1px var(--danger); }
-  .ln.done { opacity: .5; } .ln.done .c { text-decoration: line-through; }
-  .ln.exam { background: var(--danger-soft); color: var(--danger-text); }
-  .ln.exam.unsure { background: transparent; border: 1px dashed var(--danger); }
-  .more { font-size: 11px; color: var(--muted); padding-left: 5px; }
+  .cell:focus-visible { outline-offset: -4px; }
+  .cell .d { display: flex; align-items: center; justify-content: space-between; min-height: 26px; padding: 0 2px 0 4px; }
+  .cell .d .n { margin-left: auto; min-width: 24px; padding: 0 4px; border-radius: 999px; color: var(--muted); font-size: 13px; font-weight: 600; line-height: 24px; text-align: center; }
+  .cell.out .d .n { color: var(--faint); opacity: 0.6; }
+  .cell.today .d .n { background: var(--primary); color: var(--on-primary); opacity: 1; }
+  .cell .tot { color: var(--study); font-size: 11px; font-weight: 700; }
 
-  .list { padding: 6px 12px; }
-  .day { padding: 12px 4px; border-bottom: 1px solid var(--border); display: grid; gap: 6px; }
-  .day:last-child { border-bottom: 0; }
-  .day h3 { margin: 0; font-size: 14px; display: flex; gap: 8px; align-items: baseline; }
-  .day h3 small { color: var(--muted); font-weight: 600; }
-  .legend { display: flex; flex-wrap: wrap; gap: 14px; color: var(--muted); font-size: 12px; margin-top: 10px; }
-  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
-  .err { padding: 14px 16px; border-radius: 12px; background: var(--danger-soft); color: var(--danger-text); margin-bottom: 12px; display: none; }
+  .ln { --tone: var(--study); display: block; min-width: 0; padding: 3px 6px 4px; border-radius: 6px; background: color-mix(in oklab, var(--tone) 14%, var(--surface)); font-size: 12px; line-height: 16px; }
+  .ln .c { display: flex; align-items: center; gap: 4px; }
+  .ln .c .i { width: 13px; height: 13px; color: var(--cc, var(--tone)); }
+  .ln .c b { min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  .ln .a { display: block; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+  .ln.review { background: var(--surface-3); }
+  .ln.gap { --tone: var(--primary); }
+  .ln.exam { --tone: var(--danger); background: color-mix(in oklab, var(--tone) 20%, var(--surface)); color: var(--danger-text); }
+  .ln.exam .a { color: inherit; }
+  .ln.exam.unsure { background: var(--surface); outline: 1px dashed var(--danger-line); outline-offset: -1px; }
+  .ln.conflict { box-shadow: inset 0 0 0 1px var(--danger-line); }
+  .ln.conflict .c .i { color: var(--danger); }
+  .ln.done { background: var(--surface-3); color: var(--faint); }
+  .ln.done .c .i { color: var(--ok); }
+  .ln.done .c b { text-decoration: line-through; }
+  .ln.done .a { color: inherit; }
+  .more { padding-left: 6px; color: var(--muted); font-size: 11px; font-weight: 600; }
 
+  /* ---------- 목록 ---------- */
+  .day { padding: 16px 0 4px; border-top: 1px solid var(--border); }
+  .day h3 { display: flex; align-items: baseline; gap: 8px; font-size: 14px; font-weight: 700; }
+  .day h3 small { color: var(--muted); font-size: 13px; font-weight: 600; }
+  .day h3 .now { color: var(--primary); }
+  .day .item:first-child { border-top: 0; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 4px 0; padding: 0; color: var(--muted); font-size: 12px; list-style: none; }
+  .legend li { display: inline-flex; align-items: center; gap: 5px; }
+  .legend .i { width: 14px; height: 14px; }
+  .legend .dash { width: 16px; height: 12px; border: 1px dashed var(--danger); border-radius: 4px; }
+  .note { margin: 6px 4px 0; color: var(--muted); font-size: 12px; }
+  .note a { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+  /* ---------- 확인창 ---------- */
+  dialog { width: min(420px, calc(100vw - 32px)); padding: 20px 24px 0; border: 0; border-radius: 22px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-overlay); }
+  dialog::backdrop { background: var(--scrim); }
+  dialog h2 { font-size: 19px; font-weight: 700; line-height: 1.375; letter-spacing: -0.02em; }
+  dialog p { margin-top: 8px; }
+  dialog .foot { display: flex; justify-content: flex-end; gap: 8px; margin: 20px -24px 0; padding: 12px 24px; border-top: 1px solid var(--border); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html { scroll-behavior: smooth; }
+    dialog[open] { opacity: 1; transform: none; transition: opacity 0.2s var(--ease-out), transform 0.24s var(--ease-out); }
+    @starting-style { dialog[open] { opacity: 0; transform: translateY(16px); } }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+  @media (max-width: 767px) {
+    .top { padding: 12px 12px 8px; }
+    main { padding: 24px 16px 72px; }
+    .head h1 { font-size: 24px; }
+    .head .mark { width: 40px; height: 40px; }
+  }
   @media (max-width: 720px) {
-    /* 좁은 화면: 시각·시간·시험은 둘째 줄로 내린다 — 과목명이 세로로 쪼개지고 오른쪽이 넘치던 것 */
-    .item .meta { flex-basis: 100%; margin-left: 38px; white-space: normal; }
-    .item.exam .meta { margin-left: 0; }
-    .cell { min-height: 64px; padding: 4px; }
-    .ln .a, .cell .tot { display: none; }
+    /* 좁은 화면: 삭제는 첫 줄 끝에 두고 시각·시간·시험은 다음 줄로 내린다 — 과목명이 세로로 쪼개지고 오른쪽이 넘치던 것 */
+    .item .btn { margin-left: auto; }
+    .item .chip-danger { order: 1; margin-left: 58px; }
+    .item .meta { order: 2; flex-basis: 100%; margin-left: 58px; white-space: normal; }
+    .item.exam .meta { margin-left: 34px; }
+    .cell { min-height: 64px; padding: 2px; }
     .ln { padding: 1px 4px; font-size: 11px; }
-    header.top h1 { font-size: 20px; }
+    .ln .a, .cell .tot { display: none; }
+  }
+  @media (pointer: coarse) {
+    .btn, .seg button { min-height: 44px; }
+    .btn-icon { min-width: 44px; }
   }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header class="top">
+<!-- 그림 모음 — Phosphor Icons 2 (MIT). 이름 끝: 없음 = 펜 선+칠 · -s = 채움 · -b = 굵은 선 -->
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="study" viewBox="0 0 256 256"><path d="M232,56V200H160a32,32,0,0,0-32,32V88a32,32,0,0,1,32-32Z" class="tint"/><path d="M232,48H160a40,40,0,0,0-32,16A40,40,0,0,0,96,48H24a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H96a24,24,0,0,1,24,24,8,8,0,0,0,16,0,24,24,0,0,1,24-24h72a8,8,0,0,0,8-8V56A8,8,0,0,0,232,48ZM96,192H32V64H96a24,24,0,0,1,24,24V200A39.81,39.81,0,0,0,96,192Zm128,0H160a39.81,39.81,0,0,0-24,8V88a24,24,0,0,1,24-24h64ZM160,88h40a8,8,0,0,1,0,16H160a8,8,0,0,1,0-16Zm48,40a8,8,0,0,1-8,8H160a8,8,0,0,1,0-16h40A8,8,0,0,1,208,128Zm0,32a8,8,0,0,1-8,8H160a8,8,0,0,1,0-16h40A8,8,0,0,1,208,160Z"/></symbol>
+  <symbol id="exam" viewBox="0 0 256 256"><path d="M224,56V216l-32-16-32,16-32-16L96,216,64,200,32,216V56a8,8,0,0,1,8-8H216A8,8,0,0,1,224,56Z" class="tint"/><path d="M216,40H40A16,16,0,0,0,24,56V216a8,8,0,0,0,11.58,7.16L64,208.94l28.42,14.22a8,8,0,0,0,7.16,0L128,208.94l28.42,14.22a8,8,0,0,0,7.16,0L192,208.94l28.42,14.22A8,8,0,0,0,232,216V56A16,16,0,0,0,216,40Zm0,163.06-20.42-10.22a8,8,0,0,0-7.16,0L160,207.06l-28.42-14.22a8,8,0,0,0-7.16,0L96,207.06,67.58,192.84a8,8,0,0,0-7.16,0L40,203.06V56H216ZM60.42,167.16a8,8,0,0,0,10.74-3.58L76.94,152h38.12l5.78,11.58a8,8,0,1,0,14.32-7.16l-32-64a8,8,0,0,0-14.32,0l-32,64A8,8,0,0,0,60.42,167.16ZM96,113.89,107.06,136H84.94ZM136,128a8,8,0,0,1,8-8h16V104a8,8,0,0,1,16,0v16h16a8,8,0,0,1,0,16H176v16a8,8,0,0,1-16,0V136H144A8,8,0,0,1,136,128Z"/></symbol>
+  <symbol id="quiz" viewBox="0 0 256 256"><path d="M232,128c0,12.51-17.82,21.95-22.68,33.69-4.68,11.32,1.42,30.64-7.78,39.85s-28.53,3.1-39.85,7.78C150,214.18,140.5,232,128,232s-22-17.82-33.69-22.68c-11.32-4.68-30.65,1.42-39.85-7.78s-3.1-28.53-7.78-39.85C41.82,150,24,140.5,24,128s17.82-22,22.68-33.69C51.36,83,45.26,63.66,54.46,54.46S83,51.36,94.31,46.68C106.05,41.82,115.5,24,128,24S150,41.82,161.69,46.68c11.32,4.68,30.65-1.42,39.85,7.78s3.1,28.53,7.78,39.85C214.18,106.05,232,115.5,232,128Z" class="tint"/><path d="M225.86,102.82c-3.77-3.94-7.67-8-9.14-11.57-1.36-3.27-1.44-8.69-1.52-13.94-.15-9.76-.31-20.82-8-28.51s-18.75-7.85-28.51-8c-5.25-.08-10.67-.16-13.94-1.52-3.56-1.47-7.63-5.37-11.57-9.14C146.28,23.51,138.44,16,128,16s-18.27,7.51-25.18,14.14c-3.94,3.77-8,7.67-11.57,9.14C88,40.64,82.56,40.72,77.31,40.8c-9.76.15-20.82.31-28.51,8S41,67.55,40.8,77.31c-.08,5.25-.16,10.67-1.52,13.94-1.47,3.56-5.37,7.63-9.14,11.57C23.51,109.72,16,117.56,16,128s7.51,18.27,14.14,25.18c3.77,3.94,7.67,8,9.14,11.57,1.36,3.27,1.44,8.69,1.52,13.94.15,9.76.31,20.82,8,28.51s18.75,7.85,28.51,8c5.25.08,10.67.16,13.94,1.52,3.56,1.47,7.63,5.37,11.57,9.14C109.72,232.49,117.56,240,128,240s18.27-7.51,25.18-14.14c3.94-3.77,8-7.67,11.57-9.14,3.27-1.36,8.69-1.44,13.94-1.52,9.76-.15,20.82-.31,28.51-8s7.85-18.75,8-28.51c.08-5.25.16-10.67,1.52-13.94,1.47-3.56,5.37-7.63,9.14-11.57C232.49,146.28,240,138.44,240,128S232.49,109.73,225.86,102.82Zm-11.55,39.29c-4.79,5-9.75,10.17-12.38,16.52-2.52,6.1-2.63,13.07-2.73,19.82-.1,7-.21,14.33-3.32,17.43s-10.39,3.22-17.43,3.32c-6.75.1-13.72.21-19.82,2.73-6.35,2.63-11.52,7.59-16.52,12.38S132,224,128,224s-9.15-4.92-14.11-9.69-10.17-9.75-16.52-12.38c-6.1-2.52-13.07-2.63-19.82-2.73-7-.1-14.33-.21-17.43-3.32s-3.22-10.39-3.32-17.43c-.1-6.75-.21-13.72-2.73-19.82-2.63-6.35-7.59-11.52-12.38-16.52S32,132,32,128s4.92-9.15,9.69-14.11,9.75-10.17,12.38-16.52c2.52-6.1,2.63-13.07,2.73-19.82.1-7,.21-14.33,3.32-17.43S70.51,56.9,77.55,56.8c6.75-.1,13.72-.21,19.82-2.73,6.35-2.63,11.52-7.59,16.52-12.38S124,32,128,32s9.15,4.92,14.11,9.69,10.17,9.75,16.52,12.38c6.1,2.52,13.07,2.63,19.82,2.73,7,.1,14.33.21,17.43,3.32s3.22,10.39,3.32,17.43c.1,6.75.21,13.72,2.73,19.82,2.63,6.35,7.59,11.52,12.38,16.52S224,124,224,128,219.08,137.15,214.31,142.11ZM140,180a12,12,0,1,1-12-12A12,12,0,0,1,140,180Zm28-72c0,17.38-13.76,31.93-32,35.28V144a8,8,0,0,1-16,0v-8a8,8,0,0,1,8-8c13.23,0,24-9,24-20s-10.77-20-24-20-24,9-24,20v4a8,8,0,0,1-16,0v-4c0-19.85,17.94-36,40-36S168,88.15,168,108Z"/></symbol>
+  <symbol id="presentation" viewBox="0 0 256 256"><path d="M224,56V176a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8H216A8,8,0,0,1,224,56Z" class="tint"/><path d="M216,40H136V24a8,8,0,0,0-16,0V40H40A16,16,0,0,0,24,56V176a16,16,0,0,0,16,16H79.36L57.75,219a8,8,0,0,0,12.5,10l29.59-37h56.32l29.59,37a8,8,0,1,0,12.5-10l-21.61-27H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40Zm0,136H40V56H216V176ZM104,120v24a8,8,0,0,1-16,0V120a8,8,0,0,1,16,0Zm32-16v40a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm32-16v56a8,8,0,0,1-16,0V88a8,8,0,0,1,16,0Z"/></symbol>
+  <symbol id="etc" viewBox="0 0 256 256"><path d="M229.66,98.34,172.39,155.8c11.46,22.93-1.72,45.86-10.11,57a8,8,0,0,1-12,.83L42.34,105.76A8,8,0,0,1,43,93.85c29.65-23.92,57.4-10,57.4-10l57.27-57.46a8,8,0,0,1,11.31,0L229.66,87A8,8,0,0,1,229.66,98.34Z" class="tint"/><path d="M235.32,81.37,174.63,20.69a16,16,0,0,0-22.63,0L98.37,74.49c-10.66-3.34-35-7.37-60.4,13.14a16,16,0,0,0-1.29,23.78L85,159.71,42.34,202.34a8,8,0,0,0,11.32,11.32L96.29,171l48.29,48.29A16,16,0,0,0,155.9,224c.38,0,.75,0,1.13,0a15.93,15.93,0,0,0,11.64-6.33c19.64-26.1,17.75-47.32,13.19-60L235.33,104A16,16,0,0,0,235.32,81.37ZM224,92.69h0l-57.27,57.46a8,8,0,0,0-1.49,9.22c9.46,18.93-1.8,38.59-9.34,48.62L48,100.08c12.08-9.74,23.64-12.31,32.48-12.31A40.13,40.13,0,0,1,96.81,91a8,8,0,0,0,9.25-1.51L163.32,32,224,92.68Z"/></symbol>
+  <symbol id="study-s" viewBox="0 0 256 256"><path d="M232,48H168a32,32,0,0,0-32,32v87.73a8.17,8.17,0,0,1-7.47,8.25,8,8,0,0,1-8.53-8V80A32,32,0,0,0,88,48H24a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H96a24,24,0,0,1,24,23.94,7.9,7.9,0,0,0,5.12,7.55A8,8,0,0,0,136,232a24,24,0,0,1,24-24h72a8,8,0,0,0,8-8V56A8,8,0,0,0,232,48ZM208,168H168.27a8.17,8.17,0,0,1-8.25-7.47,8,8,0,0,1,8-8.53h39.73a8.17,8.17,0,0,1,8.25,7.47A8,8,0,0,1,208,168Zm0-32H168.27a8.17,8.17,0,0,1-8.25-7.47,8,8,0,0,1,8-8.53h39.73a8.17,8.17,0,0,1,8.25,7.47A8,8,0,0,1,208,136Zm0-32H168.27A8.17,8.17,0,0,1,160,96.53,8,8,0,0,1,168,88h39.73A8.17,8.17,0,0,1,216,95.47,8,8,0,0,1,208,104Z"/></symbol>
+  <symbol id="review-s" viewBox="0 0 256 256"><path d="M24,128A72.08,72.08,0,0,1,96,56h96V40a8,8,0,0,1,13.66-5.66l24,24a8,8,0,0,1,0,11.32l-24,24A8,8,0,0,1,192,88V72H96a56.06,56.06,0,0,0-56,56,8,8,0,0,1-16,0Zm200-8a8,8,0,0,0-8,8,56.06,56.06,0,0,1-56,56H64V168a8,8,0,0,0-13.66-5.66l-24,24a8,8,0,0,0,0,11.32l24,24A8,8,0,0,0,64,216V200h96a72.08,72.08,0,0,0,72-72A8,8,0,0,0,224,120Z"/></symbol>
+  <symbol id="gap-s" viewBox="0 0 256 256"><path d="M165.78,224H208a16,16,0,0,0,16-16V170.35A8,8,0,0,0,212.94,163a23.37,23.37,0,0,1-8.94,1.77c-13.23,0-24-11.1-24-24.73s10.77-24.73,24-24.73a23.37,23.37,0,0,1,8.94,1.77A8,8,0,0,0,224,109.65V72a16,16,0,0,0-16-16H171.78a35.36,35.36,0,0,0,.22-4,36,36,0,0,0-72,0,35.36,35.36,0,0,0,.22,4H64A16,16,0,0,0,48,72v32.22a35.36,35.36,0,0,0-4-.22,36,36,0,0,0,0,72,35.36,35.36,0,0,0,4-.22V208a16,16,0,0,0,16,16h42.22"/></symbol>
+  <symbol id="exam-s" viewBox="0 0 256 256"><path d="M96,113.89,107.06,136H84.94ZM232,56V216a8,8,0,0,1-11.58,7.16L192,208.94l-28.42,14.22a8,8,0,0,1-7.16,0L128,208.94,99.58,223.16a8,8,0,0,1-7.16,0L64,208.94,35.58,223.16A8,8,0,0,1,24,216V56A16,16,0,0,1,40,40H216A16,16,0,0,1,232,56ZM135.16,156.42l-32-64a8,8,0,0,0-14.32,0l-32,64a8,8,0,0,0,14.32,7.16L76.94,152h38.12l5.78,11.58a8,8,0,1,0,14.32-7.16ZM208,128a8,8,0,0,0-8-8H184V104a8,8,0,0,0-16,0v16H152a8,8,0,0,0,0,16h16v16a8,8,0,0,0,16,0V136h16A8,8,0,0,0,208,128Z"/></symbol>
+  <symbol id="quiz-s" viewBox="0 0 256 256"><path d="M225.86,102.82c-3.77-3.94-7.67-8-9.14-11.57-1.36-3.27-1.44-8.69-1.52-13.94-.15-9.76-.31-20.82-8-28.51s-18.75-7.85-28.51-8c-5.25-.08-10.67-.16-13.94-1.52-3.56-1.47-7.63-5.37-11.57-9.14C146.28,23.51,138.44,16,128,16s-18.27,7.51-25.18,14.14c-3.94,3.77-8,7.67-11.57,9.14C88,40.64,82.56,40.72,77.31,40.8c-9.76.15-20.82.31-28.51,8S41,67.55,40.8,77.31c-.08,5.25-.16,10.67-1.52,13.94-1.47,3.56-5.37,7.63-9.14,11.57C23.51,109.72,16,117.56,16,128s7.51,18.27,14.14,25.18c3.77,3.94,7.67,8,9.14,11.57,1.36,3.27,1.44,8.69,1.52,13.94.15,9.76.31,20.82,8,28.51s18.75,7.85,28.51,8c5.25.08,10.67.16,13.94,1.52,3.56,1.47,7.63,5.37,11.57,9.14C109.72,232.49,117.56,240,128,240s18.27-7.51,25.18-14.14c3.94-3.77,8-7.67,11.57-9.14,3.27-1.36,8.69-1.44,13.94-1.52,9.76-.15,20.82-.31,28.51-8s7.85-18.75,8-28.51c.08-5.25.16-10.67,1.52-13.94,1.47-3.56,5.37-7.63,9.14-11.57C232.49,146.28,240,138.44,240,128S232.49,109.73,225.86,102.82ZM128,192a12,12,0,1,1,12-12A12,12,0,0,1,128,192Zm8-48.72V144a8,8,0,0,1-16,0v-8a8,8,0,0,1,8-8c13.23,0,24-9,24-20s-10.77-20-24-20-24,9-24,20v4a8,8,0,0,1-16,0v-4c0-19.85,17.94-36,40-36s40,16.15,40,36C168,125.38,154.24,139.93,136,143.28Z"/></symbol>
+  <symbol id="presentation-s" viewBox="0 0 256 256"><path d="M216,40H136V24a8,8,0,0,0-16,0V40H40A16,16,0,0,0,24,56V176a16,16,0,0,0,16,16H79.36L57.75,219a8,8,0,0,0,12.5,10l29.59-37h56.32l29.59,37a8,8,0,1,0,12.5-10l-21.61-27H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM104,144a8,8,0,0,1-16,0V120a8,8,0,0,1,16,0Zm32,0a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm32,0a8,8,0,0,1-16,0V88a8,8,0,0,1,16,0Z"/></symbol>
+  <symbol id="etc-s" viewBox="0 0 256 256"><path d="M235.33,104l-53.47,53.65c4.56,12.67,6.45,33.89-13.19,60A15.93,15.93,0,0,1,157,224c-.38,0-.75,0-1.13,0a16,16,0,0,1-11.32-4.69L96.29,171,53.66,213.66a8,8,0,0,1-11.32-11.32L85,159.71l-48.3-48.3A16,16,0,0,1,38,87.63c25.42-20.51,49.75-16.48,60.4-13.14L152,20.7a16,16,0,0,1,22.63,0l60.69,60.68A16,16,0,0,1,235.33,104Z"/></symbol>
+  <symbol id="warn-s" viewBox="0 0 256 256"><path d="M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM120,104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm8,88a12,12,0,1,1,12-12A12,12,0,0,1,128,192Z"/></symbol>
+  <symbol id="ok-s" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z"/></symbol>
+  <symbol id="left-b" viewBox="0 0 256 256"><path d="M168.49,199.51a12,12,0,0,1-17,17l-80-80a12,12,0,0,1,0-17l80-80a12,12,0,0,1,17,17L97,128Z"/></symbol>
+  <symbol id="right-b" viewBox="0 0 256 256"><path d="M184.49,136.49l-80,80a12,12,0,0,1-17-17L159,128,87.51,56.49a12,12,0,1,1,17-17l80,80A12,12,0,0,1,184.49,136.49Z"/></symbol>
+  <symbol id="help-b" viewBox="0 0 256 256"><path d="M144,180a16,16,0,1,1-16-16A16,16,0,0,1,144,180Zm92-52A108,108,0,1,1,128,20,108.12,108.12,0,0,1,236,128Zm-24,0a84,84,0,1,0-84,84A84.09,84.09,0,0,0,212,128ZM128,64c-24.26,0-44,17.94-44,40v4a12,12,0,0,0,24,0v-4c0-8.82,9-16,20-16s20,7.18,20,16-9,16-20,16a12,12,0,0,0-12,12v8a12,12,0,0,0,23.73,2.56C158.31,137.88,172,122.37,172,104,172,81.94,152.26,64,128,64Z"/></symbol>
+  <symbol id="edit-b" viewBox="0 0 256 256"><path d="M230.14,70.54,185.46,25.85a20,20,0,0,0-28.29,0L33.86,149.17A19.85,19.85,0,0,0,28,163.31V208a20,20,0,0,0,20,20H92.69a19.86,19.86,0,0,0,14.14-5.86L230.14,98.82a20,20,0,0,0,0-28.28ZM91,204H52V165l84-84,39,39ZM192,103,153,64l18.34-18.34,39,39Z"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="island">
+    <a class="brand" href="/" aria-label="유니버스 대시보드로">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="23" fill="#fbf8f3" stroke="#d8ccbc" stroke-width="4"/><circle cx="24.8" cy="24.8" r="16.5" fill="#e6d6c2"/><polyline points="24.8,24.8 27.2,51.2 36.8,70.4 59.6,75.2 71.6,58.4 75.2,27.2" fill="none" stroke="#b89a7b" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><g fill="#33644d"><circle cx="24.8" cy="24.8" r="10.4"/><circle cx="27.2" cy="51.2" r="6.2"/><circle cx="36.8" cy="70.4" r="7.6"/><circle cx="59.6" cy="75.2" r="6.2"/><circle cx="71.6" cy="58.4" r="7.6"/><circle cx="75.2" cy="27.2" r="8.3"/></g></svg>
+      <b>유니버스</b><span translate="no">Univ-Us</span>
+    </a>
+    <a class="btn btn-icon btn-ghost help" href="/guide?topic=exams&amp;at=today" aria-label="공부 캘린더 사용법" title="공부 캘린더 사용법"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><use href="#help-b"/></svg></a>
+  </div>
+</header>
+
+<main id="main">
+  <a class="back" href="/exams"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><use href="#left-b"/></svg>시험·발표</a>
+  <div class="head">
+    <svg class="mark mark-green" viewBox="0 0 256 256" aria-hidden="true"><use href="#study"/></svg>
     <div>
-      <a class="back" href="/exams">← 시험·발표</a>
       <h1>공부 캘린더</h1>
-      <div class="sub">시험 공부만 — 과목 · 시간 · 분량</div>
+      <p>시험 공부만 모은 달력</p>
     </div>
-    <div class="grow"></div>
-    <div class="seg" role="group" aria-label="보기">
-      <button type="button" id="vMonth" aria-pressed="true">달력</button>
-      <button type="button" id="vList" aria-pressed="false">목록</button>
-    </div>
-  </header>
+    <a class="btn btn-sm" href="/exams"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><use href="#edit-b"/></svg>계획 만들기·고치기</a>
+  </div>
 
-  <div class="err" id="err" role="alert"></div>
+  <div class="err" id="err" role="alert" hidden>
+    <svg class="i" viewBox="0 0 256 256" aria-hidden="true"><use href="#warn-s"/></svg><span id="errText"></span>
+  </div>
 
-  <section class="card today" aria-labelledby="selTitle">
-    <h2 id="selTitle"><span class="tag">오늘 공부</span><span id="selDate" class="num"></span><span class="sum num" id="selSum"></span></h2>
+  <section class="card day-card" id="dayCard" aria-labelledby="selTitle">
+    <h2 id="selTitle"><span id="selName">오늘 공부</span><span id="selDate" class="date num"></span><span class="sum num" id="selSum"></span></h2>
     <ul class="items" id="selItems"></ul>
   </section>
 
-  <div class="bar">
-    <button type="button" class="btn icon" id="prev" aria-label="이전 달">‹</button>
-    <h2 id="title" class="num" aria-live="polite"></h2>
-    <button type="button" class="btn icon" id="next" aria-label="다음 달">›</button>
-    <button type="button" class="btn" id="goToday">오늘</button>
-    <div class="grow"></div>
-    <a class="btn" href="/exams">계획 만들기·고치기</a>
-  </div>
-
-  <section class="card" id="monthView" aria-label="월 달력">
+  <section class="card cal" aria-labelledby="title">
+    <div class="bar">
+      <button type="button" class="btn btn-sm btn-icon btn-ghost" id="prev" aria-label="이전 달"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><use href="#left-b"/></svg></button>
+      <button type="button" class="btn btn-sm btn-icon btn-ghost" id="next" aria-label="다음 달"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><use href="#right-b"/></svg></button>
+      <h2 id="title" class="num" aria-live="polite"></h2>
+      <button type="button" class="btn btn-sm" id="goToday">오늘</button>
+      <div class="seg" role="group" aria-label="보기">
+        <button type="button" id="vMonth" aria-pressed="true">달력</button>
+        <button type="button" id="vList" aria-pressed="false">목록</button>
+      </div>
+    </div>
     <div class="grid" id="grid"></div>
+    <div id="listView" hidden></div>
   </section>
-  <section class="card list" id="listView" aria-label="날짜별 목록" hidden></section>
 
-  <div class="legend">
-    <span><i style="background:var(--study-soft);box-shadow:inset 3px 0 0 var(--study)"></i>공부 (쪽 · 시간)</span>
-    <span><i style="background:var(--surface-3)"></i>마무리 복습</span>
-    <span><i style="background:var(--primary-soft);box-shadow:inset 3px 0 0 var(--primary)"></i>공강 공부 (09~18시 · 공강 배치)</span>
-    <span><i style="background:var(--danger-soft)"></i>시험·발표</span>
-    <span><i style="border:1px dashed var(--danger)"></i>날짜 미확정 시험 (임의·확인 필요)</span>
-    <span id="eveningNote">계획 분량은 저녁 19:00~24:00 에 차례로 놓입니다 — 시간대는 설정 › 가용 시간에서 바꿉니다</span>
-  </div>
-</div>
+  <ul class="legend">
+    <li><svg class="i" viewBox="0 0 256 256" aria-hidden="true" style="color:var(--study)"><use href="#study-s"/></svg>공부 (쪽 · 시간)</li>
+    <li><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><use href="#review-s"/></svg>마무리 복습</li>
+    <li><svg class="i" viewBox="0 0 256 256" aria-hidden="true" style="color:var(--primary)"><use href="#gap-s"/></svg>공강 공부 (09~18시, 공강 배치)</li>
+    <li><svg class="i" viewBox="0 0 256 256" aria-hidden="true" style="color:var(--danger)"><use href="#exam-s"/></svg>시험·발표</li>
+    <li><span class="dash" aria-hidden="true"></span>날짜 미확정 시험 (임의, 확인 필요)</li>
+  </ul>
+  <p class="note">계획 분량은 저녁 <span id="evening" class="num">19:00~24:00</span>에 차례로 놓입니다. 시간대는 <a href="/settings/availability">설정의 가용 시간</a>에서 바꿉니다.</p>
+</main>
+
+<dialog id="ask" aria-labelledby="askTitle" aria-describedby="askWhat">
+  <h2 id="askTitle">공부 일정을 지울까요?</h2>
+  <p id="askWhat"></p>
+  <p class="muted">완료한 기록도 함께 지워지고, 되돌릴 수 없습니다.</p>
+  <form method="dialog" class="foot">
+    <button class="btn" value="no" autofocus>취소</button>
+    <button class="btn btn-danger" value="yes">지우기</button>
+  </form>
+</dialog>
 
 <script>
 (() => {
@@ -192,15 +348,23 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const hm = (m) => { m = Math.round(m); const h = Math.floor(m / 60), r = m % 60; return h && r ? `${h}시간 ${r}분` : h ? `${h}시간` : `${r}분`; };
   const md = (s) => { const d = parse(s); return `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`; };
+  const icon = (name, cls = "", label = "") =>
+    `<svg class="i ${cls}" viewBox="0 0 256 256" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}><use href="#${name}"/></svg>`;
 
-  const todayIso = iso(new Date());
+  // 시험 종류 → 그림과 칠. 앱의 CategoryIcon.tsx 'exam' 묶음과 같다
+  const EXAM = { midterm: ["exam", "apricot"], final: ["exam", "apricot"], quiz: ["quiz", "yellow"], presentation: ["presentation", "blue"] };
+  const examMark = (x) => EXAM[x.type] ?? ["etc", "sand"];
+
+  let todayIso = iso(new Date());
   const qs = new URLSearchParams(location.search);
   let cursor = qs.get("month") ? parse(qs.get("month") + "-01") : new Date();
   cursor = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
   let selected = todayIso;
   let view = window.matchMedia("(max-width: 720px)").matches ? "list" : "month";
-  let data = { days: [] };
+  let data = null;          // 아직 못 읽었으면 null
+  let shown = "";           // 지금 그려진 데이터 — 1분마다 읽은 것이 그대로면 다시 그리지 않는다
   let byDate = new Map();
+  let asked = 0;            // 몇 번째로 물었는지 — 달을 빨리 넘기면 먼저 물은 답이 늦게 올 수 있다
 
   const $ = (id) => document.getElementById(id);
 
@@ -211,35 +375,51 @@
     return { start, end };
   }
 
+  function fail(message) {
+    $("errText").textContent = message;
+    $("err").hidden = !message;
+  }
+
   async function load() {
     const { start, end } = range();
+    const turn = ++asked;
     try {
       const res = await fetch(`/api/study-calendar?start=${iso(start)}&end=${iso(end)}`, { cache: "no-store" });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
-      data = await res.json();
+      const text = await res.text();
+      if (turn !== asked) return;
+      fail("");
+      const now = iso(new Date());                                             // 켜 둔 채 자정을 넘기면 '오늘'도 옮긴다
+      if (text === shown && now === todayIso) return;
+      if (selected === todayIso) selected = now;
+      todayIso = now;
+      shown = text;
+      data = JSON.parse(text);
       byDate = new Map(data.days.map((d) => [d.date, d]));
-      if (data.evening) $("eveningNote").textContent =
-        `계획 분량은 저녁 ${data.evening.start}~${data.evening.end} 에 차례로 놓입니다 — 시간대는 설정 › 가용 시간에서 바꿉니다`;
-      $("err").style.display = "none";
+      if (data.evening) $("evening").textContent = `${data.evening.start}~${data.evening.end}`;
     } catch (e) {
-      $("err").textContent = `공부 일정을 불러오지 못했습니다: ${e.message} — 대시보드 서버가 켜져 있는지 확인하세요`;
-      $("err").style.display = "block";
+      fail(`공부 일정을 불러오지 못했습니다 (${e.message}). 트레이에서 유니버스를 종료한 뒤 다시 실행해 보세요.`);
     }
     render();
   }
 
   function examLine(x, big) {
-    const unsure = !x.confirmed;
-    const tag = (x.isAuto ? " (임의)" : x.needsReview ? " (확인 필요)" : "") + (x.prepOnly && x.ready ? " ✓ 준비 완료" : "");
+    const [name, tint] = examMark(x);
     const when = x.time ? `${x.time}${x.endTime ? "~" + x.endTime : ""}` : "시각 미정";
+    const state = x.isAuto ? "임의" : x.needsReview ? "확인 필요" : "";
+    const ready = x.prepOnly && x.ready;
     if (big) {
-      return `<li class="item exam${unsure ? " unsure" : ""}">
-        <span class="what">🎯 ${esc(x.course)} ${esc(x.title)}${tag}</span>
+      return `<li class="item exam">
+        ${icon(name, `mark mark-${tint}`)}
+        <span class="what">${esc(x.course)} ${esc(x.title)}</span>
+        ${state ? `<span class="chip chip-warn">${state}</span>` : ""}
+        ${ready ? `<span class="chip chip-ok">${icon("ok-s")}준비 완료</span>` : ""}
         <span class="meta num">${esc(when)}${x.place ? " · " + esc(x.place) : ""}</span></li>`;
     }
-    return `<div class="ln exam${unsure ? " unsure" : ""}" title="${esc(`${x.course} ${x.title}${tag} · ${when}`)}">
-      <span class="c">🎯 ${esc(x.course)} ${esc(x.typeLabel)}${x.isAuto ? "?" : ""}${x.prepOnly && x.ready ? " ✓" : ""}</span>
-      <span class="a num">${esc(x.time || "시각 미정")}</span></div>`;
+    const hint = `${x.course} ${x.title}${state ? ` (${state})` : ""}${ready ? " · 준비 완료" : ""} · ${when}`;
+    return `<span class="ln exam${x.confirmed ? "" : " unsure"}" title="${esc(hint)}">
+      <span class="c">${icon(ready ? "ok-s" : `${name}-s`)}<b>${esc(x.course)} ${esc(x.typeLabel)}${x.isAuto ? "?" : ""}</b></span>
+      <span class="a num">${esc(x.time || "시각 미정")}</span></span>`;
   }
 
   function amount(b) {
@@ -248,19 +428,23 @@
     return `${b.pages}쪽`;
   }
 
+  /** 블록의 종류 — 공부 · 마무리 복습 · 공강 공부. 칸의 색과 그림이 같은 이름을 쓴다 */
+  const kindOf = (b) => (b.kind === "review" ? "review" : b.kind === "gap" ? "gap" : "study");
+
   function blockLine(b) {
     const warn = b.conflict && !b.done;
-    const cls = `ln ${b.kind === "review" ? "review" : b.kind === "gap" ? "gap" : "study"}${b.done ? " done" : ""}${warn ? " conflict" : ""}`;
     const t = b.time || "시각 없음";
-    return `<div class="${cls}" style="--cc:${esc(b.color)}" title="${esc(`${b.course} · ${t} · ${amount(b)} · ${hm(b.minutes)}${b.done ? " · 완료" : ""}${warn ? ` · ⚠ ${b.conflict}` : ""}`)}">
-      <span class="c">${warn ? "⚠ " : ""}${esc(b.course)}</span>
-      <span class="a num">${esc(t)} <b>${esc(amount(b))}</b> · ${esc(hm(b.minutes))}</span></div>`;
+    const hint = `${b.course} · ${t} · ${amount(b)} · ${hm(b.minutes)}${b.done ? " · 완료" : ""}${warn ? ` · ${b.conflict}` : ""}`;
+    return `<span class="ln ${kindOf(b)}${b.done ? " done" : ""}${warn ? " conflict" : ""}" style="--cc:${esc(b.color)}" title="${esc(hint)}">
+      <span class="c">${icon(b.done ? "ok-s" : warn ? "warn-s" : `${kindOf(b)}-s`)}<b>${esc(b.course)}</b></span>
+      <span class="a num">${esc(t)} ${esc(amount(b))} · ${esc(hm(b.minutes))}</span></span>`;
   }
 
   function itemsFor(dateIso) {
+    if (!data) return $("err").hidden ? '<li class="empty">불러오는 중…</li>' : "";
     const d = byDate.get(dateIso);
     if (!d || (!d.blocks.length && !d.exams.length)) {
-      return `<li class="empty">${dateIso === todayIso ? "오늘은 공부 계획이 없습니다" : "이날은 공부 계획이 없습니다"} — 시험·발표 화면에서 계획을 만들면 여기에 나옵니다.</li>`;
+      return `<li class="empty">${dateIso === todayIso ? "오늘은" : "이날은"} 공부 계획이 없습니다. <a href="/exams">시험·발표</a>에서 계획을 만들면 여기에 나옵니다.</li>`;
     }
     const exams = d.exams.map((x) => examLine(x, true)).join("");
     const blocks = d.blocks.map((b) => {
@@ -269,18 +453,18 @@
       const key = gap ? `data-pb="${esc(b.blockId)}"` : `data-plan="${b.planId}" data-date="${dateIso}"`;
       const delKey = gap ? `data-del-pb="${esc(b.blockId)}"` : `data-del-plan="${b.planId}" data-date="${dateIso}"`;
       const when = b.time ? `${b.time}~${b.endTime}` : "시각 없음";
+      const what = `${md(dateIso)} ${b.course} ${amount(b)}`;
       return `
-      <li class="item${gap ? " gap" : ""}${b.done ? " done" : ""}">
+      <li class="item${b.done ? " done" : ""}" style="--cc:${esc(b.color)}">
         <input type="checkbox" ${b.done ? "checked" : ""} ${b.editable ? "" : "disabled"}
           ${key} aria-label="${esc(`${b.course} ${amount(b)} 완료`)}">
-        <span class="dot" style="background:${esc(b.color)}"></span>
+        ${icon(`${kindOf(b)}-s`, "kind")}
         <span class="what">${esc(b.course)}</span>
-        <span class="amount num">${esc(amount(b))}</span>
-        ${gap ? `<span class="src" title="${esc(b.reason || "")}">공강</span>` : ""}
-        ${gap && b.conflict && !b.done ? `<span class="src warn">⚠ ${esc(b.conflict)} — 공강 배치에서 다시 계산하세요</span>` : ""}
+        <span class="amount num"${gap && b.reason ? ` title="${esc(b.reason)}"` : ""}>${esc(amount(b))}</span>
+        ${gap && b.conflict && !b.done ? `<span class="chip chip-danger">${icon("warn-s")}${esc(b.conflict)}. 공강 배치에서 다시 계산하세요</span>` : ""}
         <span class="meta num">${esc(when)} · ${esc(hm(b.minutes))} · ${esc(b.examType)} ${esc(md(b.examDate))}</span>
-        ${b.deletable ? `<button type="button" class="del" ${delKey}
-          aria-label="${esc(`${md(dateIso)} ${b.course} ${amount(b)} 공부 일정 삭제`)}">삭제</button>` : ""}
+        ${b.deletable ? `<button type="button" class="btn btn-sm btn-ghost btn-danger" ${delKey} data-what="${esc(what)}"
+          aria-label="${esc(`${what} 공부 일정 삭제`)}">삭제</button>` : ""}
       </li>`;
     }).join("");
     return exams + blocks;
@@ -288,7 +472,7 @@
 
   function renderSelected() {
     const d = byDate.get(selected);
-    $("selTitle").querySelector(".tag").textContent = selected === todayIso ? "오늘 공부" : "공부";
+    $("selName").textContent = selected === todayIso ? "오늘 공부" : "공부";
     $("selDate").textContent = md(selected);
     $("selSum").textContent = d && d.blocks.length
       ? `합계 ${d.totalPages ? d.totalPages + "쪽 · " : ""}${hm(d.totalMinutes)}${
@@ -299,41 +483,51 @@
 
   function renderMonth() {
     const { start } = range();
-    let html = WD.map((w, i) => `<div class="wd${i === 0 ? " sun" : i === 6 ? " sat" : ""}">${w}</div>`).join("");
+    let html = WD.map((w) => `<div class="wd">${w}</div>`).join("");
     for (let i = 0; i < 42; i++) {
       const day = new Date(start); day.setDate(start.getDate() + i);
       const k = iso(day);
       const d = byDate.get(k);
-      const out = day.getMonth() !== cursor.getMonth();
+      const cls = ["cell", day.getMonth() !== cursor.getMonth() && "out", k === todayIso && "today", k === selected && "sel"].filter(Boolean).join(" ");
       const lines = d ? [...d.exams.map((x) => examLine(x, false)), ...d.blocks.map(blockLine)] : [];
-      const shown = lines.slice(0, 4).join("");
       const more = lines.length > 4 ? `<span class="more">+${lines.length - 4}개 더</span>` : "";
       const tot = d && d.totalMinutes ? `<span class="tot num">${hm(d.totalMinutes)}</span>` : "";
       const label = `${md(k)}${d ? ` · 공부 ${d.blocks.length}건${d.exams.length ? ` · 시험·발표 ${d.exams.length}건` : ""}` : ""}`;
-      html += `<button type="button" class="cell${out ? " out" : ""}${k === todayIso ? " todayc" : ""}${k === selected ? " sel" : ""}"
-        data-date="${k}" aria-label="${esc(label)}" aria-pressed="${k === selected}">
-        <span class="d"><span class="num">${day.getDate()}</span>${tot}</span>${shown}${more}</button>`;
+      html += `<button type="button" class="${cls}" data-date="${k}" aria-label="${esc(label)}" aria-pressed="${k === selected}">
+        <span class="d">${tot}<span class="n num">${day.getDate()}</span></span>${lines.slice(0, 4).join("")}${more}</button>`;
     }
     $("grid").innerHTML = html;
   }
 
   function renderList() {
-    const days = data.days.filter((d) => parse(d.date).getMonth() === cursor.getMonth() && (d.blocks.length || d.exams.length));
+    const days = (data?.days ?? []).filter((d) => parse(d.date).getMonth() === cursor.getMonth() && (d.blocks.length || d.exams.length));
     $("listView").innerHTML = days.length
-      ? days.map((d) => `<div class="day"><h3>${md(d.date)}${d.date === todayIso ? " · 오늘" : ""}
-          <small class="num">${d.totalMinutes ? hm(d.totalMinutes) : ""}</small></h3>
+      ? days.map((d) => `<div class="day"><h3 class="num">${md(d.date)}${d.date === todayIso ? ' <span class="now">오늘</span>' : ""}
+          <small>${d.totalMinutes ? hm(d.totalMinutes) : ""}</small></h3>
           <ul class="items">${itemsFor(d.date)}</ul></div>`).join("")
-      : `<p class="empty">이 달에는 공부 계획이 없습니다.</p>`;
+      : `<p class="empty">${data ? "이 달에는 공부 계획이 없습니다." : "불러오는 중…"}</p>`;
+  }
+
+  /** 다시 그려도 키보드로 와 있던 자리를 잃지 않게 — 같은 묶음 안에서 같은 날짜 칸·체크·삭제 단추를 다시 찾는다 */
+  function keepFocus(draw) {
+    const at = document.activeElement;
+    const home = at?.closest("#selItems, #grid, #listView");
+    const key = home && Object.entries(at.dataset).filter(([k]) => k !== "what")
+      .map(([k, v]) => `[data-${k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}="${CSS.escape(v)}"]`).join("");
+    draw();
+    if (key) home.querySelector(at.localName + key)?.focus({ preventScroll: true });
   }
 
   function render() {
-    $("title").textContent = `${cursor.getFullYear()}년 ${cursor.getMonth() + 1}월`;
-    $("vMonth").setAttribute("aria-pressed", String(view === "month"));
-    $("vList").setAttribute("aria-pressed", String(view === "list"));
-    $("monthView").hidden = view !== "month";
-    $("listView").hidden = view !== "list";
-    renderSelected();
-    if (view === "month") renderMonth(); else renderList();
+    keepFocus(() => {
+      $("title").textContent = `${cursor.getFullYear()}년 ${cursor.getMonth() + 1}월`;
+      $("vMonth").setAttribute("aria-pressed", String(view === "month"));
+      $("vList").setAttribute("aria-pressed", String(view === "list"));
+      $("grid").hidden = view !== "month";
+      $("listView").hidden = view !== "list";
+      renderSelected();
+      if (view === "month") renderMonth(); else renderList();
+    });
   }
 
   function move(n) {
@@ -341,49 +535,59 @@
     const url = new URL(location.href);
     url.searchParams.set("month", `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}`);
     history.replaceState(null, "", url);
+    render();                                                                  // 달부터 넘기고 내용은 읽는 대로 채운다
     load();
   }
 
-  async function toggle(input) {
-    input.disabled = true;
+  /** 바꾸기·지우기 — 끝나면 다시 읽고, 실패했으면 그 까닭을 남긴다 */
+  async function send(url, init, failed) {
+    let why = "";
     try {
-      const url = input.dataset.pb
-        ? `/api/placement/blocks/${encodeURIComponent(input.dataset.pb)}`
-        : `/api/study-plans/${input.dataset.plan}/days/${input.dataset.date}`;
-      const res = await fetch(url, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: input.checked }),
-      });
+      const res = await fetch(url, init);
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
     } catch (e) {
-      input.checked = !input.checked;
-      $("err").textContent = `저장하지 못했습니다: ${e.message}`;
-      $("err").style.display = "block";
+      why = `${failed} (${e.message})`;
     }
+    shown = "";                                                                // 읽은 것이 그대로여도 다시 그린다 — 못 바꾼 체크가 되돌아간다
     await load();
+    if (why) fail(why);
   }
 
+  async function toggle(input) {
+    const url = input.dataset.pb
+      ? `/api/placement/blocks/${encodeURIComponent(input.dataset.pb)}`
+      : `/api/study-plans/${input.dataset.plan}/days/${input.dataset.date}`;
+    await send(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: input.checked }) }, "저장하지 못했습니다");
+  }
+
+  /** 앱의 확인창과 같은 모양 — 브라우저 기본 창을 쓰지 않는다 */
+  function ask(what) {
+    const box = $("ask");
+    $("askWhat").textContent = what;
+    box.returnValue = "";
+    box.showModal();
+    return new Promise((done) => box.addEventListener("close", () => done(box.returnValue === "yes"), { once: true }));
+  }
+  $("ask").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
   async function remove(btn) {
-    const label = btn.getAttribute("aria-label").replace(/ 공부 일정 삭제$/, "");
-    if (!confirm(`${label} — 이 공부 일정을 지울까요?\n완료한 기록도 함께 지워지고, 되돌릴 수 없습니다.`)) return;
+    if (!(await ask(btn.dataset.what))) return;
     btn.disabled = true;
-    try {
-      const url = btn.dataset.delPb
-        ? `/api/placement/blocks/${encodeURIComponent(btn.dataset.delPb)}`
-        : `/api/study-plans/${btn.dataset.delPlan}/days/${btn.dataset.date}`;
-      const res = await fetch(url, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
-    } catch (e) {
-      $("err").textContent = `지우지 못했습니다: ${e.message}`;
-      $("err").style.display = "block";
-    }
-    await load();
+    const url = btn.dataset.delPb
+      ? `/api/placement/blocks/${encodeURIComponent(btn.dataset.delPb)}`
+      : `/api/study-plans/${btn.dataset.delPlan}/days/${btn.dataset.date}`;
+    await send(url, { method: "DELETE" }, "지우지 못했습니다");
   }
 
   document.addEventListener("click", (e) => {
     const del = e.target.closest("button[data-del-plan], button[data-del-pb]");
     if (del) { remove(del); return; }
     const cell = e.target.closest(".cell");
-    if (cell) { selected = cell.dataset.date; render(); }
+    if (cell) {
+      selected = cell.dataset.date;
+      render();
+      $("dayCard").scrollIntoView({ block: "nearest" });                       // 아래쪽 주를 누르면 위 카드가 화면 밖에 있다
+    }
   });
   document.addEventListener("change", (e) => {
     if (e.target.matches("input[data-plan], input[data-pb]")) toggle(e.target);
@@ -394,10 +598,11 @@
   $("vMonth").onclick = () => { view = "month"; render(); };
   $("vList").onclick = () => { view = "list"; render(); };
   document.addEventListener("keydown", (e) => {
-    if (e.target.closest("input, select, textarea")) return;
+    if (e.target.closest("input, select, textarea, dialog")) return;
     if (e.key === "ArrowLeft" && e.altKey) move(-1);
     if (e.key === "ArrowRight" && e.altKey) move(1);
   });
+  render();
   load();
   setInterval(load, 60_000);   // 다른 화면에서 체크·재조정하면 1분 안에 따라온다
 })();

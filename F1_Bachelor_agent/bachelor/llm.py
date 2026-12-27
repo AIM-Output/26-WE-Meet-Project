@@ -50,7 +50,7 @@ def _call(prompt: str) -> Optional[dict]:
         r.raise_for_status()
         content = r.json()["choices"][0]["message"]["content"] or ""
     except Exception as e:           # 네트워크·키 오류 → 규칙 추출 결과만 쓴다
-        print(f"  LLM 호출 실패 — 규칙 추출만 사용: {str(e)[:120]}")
+        print(f"  AI 로 한 번 더 읽지 못했습니다 — 규칙으로 찾은 일정만 씁니다: {str(e)[:120]}")
         return None
     content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())
     try:

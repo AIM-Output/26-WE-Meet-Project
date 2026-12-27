@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCheck } from "lucide-react";
+import { ChecksIcon } from "@/components/ui/icons";
 import { Popover } from "@/components/ui/Layout";
 import type { AttendanceApi } from "@/lib/useAttendance";
 import { DEFAULT_PRESENT_TRIGGER, type AttendanceOverview } from "@/lib/attendance";
@@ -38,7 +38,7 @@ export function DefaultPresentButton({ data, att }: { data: AttendanceOverview; 
           aria-expanded={open}
           onClick={toggle}
         >
-          <CheckCheck aria-hidden />
+          <ChecksIcon aria-hidden />
           {dp.enabled ? "기본값 출석 켜짐" : "기본값을 출석으로"}
         </button>
       )}
@@ -62,7 +62,7 @@ export function DefaultPresentButton({ data, att }: { data: AttendanceOverview; 
                     <br />
                   </>
                 ) : null}
-                이번 학기에 기본값으로 적은 출석 <b className="num text-text">{dp.filledCount}회</b> (점선 칩)
+                이 학기에 기본값으로 적은 출석 <b className="num text-text">{dp.filledCount}회</b> (점선 칩)
               </p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="btn btn-sm flex-1" disabled={busy} onClick={() => void run(false, false, close)}>
@@ -87,7 +87,7 @@ export function DefaultPresentButton({ data, att }: { data: AttendanceOverview; 
                 )}
               </p>
               <button type="button" className="btn btn-primary btn-sm w-full" disabled={busy} onClick={() => void run(true, false, close)}>
-                <CheckCheck aria-hidden />
+                <ChecksIcon aria-hidden />
                 기본값을 출석으로 설정
               </button>
               {dp.filledCount > 0 && (

@@ -48,7 +48,7 @@ $triggers += $logon
 # 놓친 시각은 켜지는 대로(StartWhenAvailable) · 재시도 사슬(최대 5+15+45분)을 감안해 2시간 제한 · 겹치면 새 실행은 무시
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2) -MultipleInstances IgnoreNew -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries
 
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings -User $env:USERNAME -Force -Description "유니버스 F1 전남대 학사일정·학사공지·내 소속 공지 자동 수집 (매일 한 번)" | Out-Null
+Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings -User $env:USERNAME -Force -Description "유니버스 전남대 학사일정·학사공지·내 소속 공지 자동 수집 (매일 한 번)" | Out-Null
 
 Write-Host "작업 '$TaskName' 등록 완료 (매일 $($At -join ', ') + 로그인 시 따라잡기, 실패하면 5·15·45분 뒤 재시도, 로그인 중에만, 창 숨김)."
 Write-Host "로그: $dir\state\sync.log"

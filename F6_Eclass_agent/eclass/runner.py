@@ -27,6 +27,7 @@ def redirect_output(path: str) -> None:
     """stdout/stderr(fd 1·2)를 path 에 덧붙인다. 파이썬이 열면 공유 모드라 여러 실행이 같은 로그를 써도 되고
     (cmd 의 >> 는 두 번째 실행이 열지 못하고 죽는다), fd 를 바꾸므로 Playwright 드라이버 같은 자식 출력도 들어간다."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    C.rotate_log(path)
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o644)
     os.dup2(fd, 1)
     os.dup2(fd, 2)

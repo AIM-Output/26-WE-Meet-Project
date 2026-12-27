@@ -2,7 +2,7 @@
 import json
 import urllib.error
 
-from conftest import NOW, Script, call, calls, ev, text
+from conftest import EXT_OFF, NOW, Script, call, calls, ev, text
 
 
 def post(c, t):
@@ -205,6 +205,32 @@ def test_attendance(world, make):
     assert m["text"] == "'미적분' 과목을 찾지 못했습니다" and m["link"]["href"] == "/attendance"
 
 
+def test_attendance_after_the_term_ends(world, make):
+    """종강 뒤(F9-R25) — 이번 학기 과목으로 답하고, 이름을 말한 과목이 없으면 막 끝난 학기에서 찾아 학기를 붙인다."""
+    world.courses = [
+        {"id": "w1", "name": "계절과목", "short": "계절과목", "excluded": False, "timetable": {"meetings": []},
+         "summary": {"totalCount": 0, "remaining": 0, "level": None, "levelLabel": "—"}},
+        {"id": "c1", "name": "운영체제(01)", "short": "운영체제", "excluded": False, "past": "2학기",
+         "summary": {"totalCount": 30, "remaining": 2.0, "level": "caution", "levelLabel": "주의"}},
+    ]
+    m = post(make(Script(call("get_attendance"))), "출결").json()["messages"][1]
+    assert m["text"] == "계절과목 출결 — 시간표 없음 · 남은 결석은 시간표를 넣으면 계산합니다"        # '남은 결석 0회'가 아니다
+    m = post(make(Script(call("get_attendance", course="운영체제"))), "운영체제 결석").json()["messages"][1]
+    assert m["text"] == "운영체제(2학기) 출결 — 주의 · 남은 결석 2회"
+
+
+def test_says_why_when_there_are_no_courses(world, make):
+    """이번 학기 과목이 없으면 왜 없는지 — 화면의 빈 자리와 같은 말 (전역 결정 G8)."""
+    world.no_courses = {"code": "leave", "title": "휴학 중이라 1학기 과목이 없습니다", "text": "학적이 바뀌었으면 프로필을 고쳐 주세요."}
+
+    def ask(name, **args):
+        return post(make(Script(call(name, **args))), "알려줘").json()["messages"][1]["text"]
+    assert ask("get_attendance") == "휴학 중이라 1학기 과목이 없습니다. 학적이 바뀌었으면 프로필을 고쳐 주세요."
+    assert ask("list_assignments", group="this_week") == "이번 주 과제가 없습니다. 휴학 중이라 1학기 과목이 없습니다"
+    assert ask("get_exams") == "다가오는 시험이 없습니다. 휴학 중이라 1학기 과목이 없습니다"
+    assert ask("get_exams", upcoming=False) == "지난 시험이 없습니다"
+
+
 def test_assignments(world, make):
     world.ranked = [
         {"id": "a1", "title": "보고서", "courseShort": "소공", "kindLabel": "과제", "due": "2026-11-02T23:59:00", "group": "now"},
@@ -267,8 +293,8 @@ def test_navigate_whitelist(make):
 def test_503_when_llm_not_configured(make):
     c = make(None)                                          # Deps.chat 없음 → llm.complete, 슬롯 비어 있음
     r = post(c, "내일 일정")
-    assert r.status_code == 503 and r.json()["detail"] == "분석 서비스가 설정되지 않았습니다"
-    assert c.get("/api/chat/status").json() == {"available": True, "llmConfigured": False}
+    assert r.status_code == 503 and r.json()["detail"] == "이 PC 에서는 대화를 꺼 두었습니다"
+    assert c.get("/api/chat/status").json() == {"available": True, "llmConfigured": False, **EXT_OFF}
     msgs = c.get("/api/chat/messages").json()["messages"]
     assert [m["text"] for m in msgs] == ["내일 일정"]            # 사용자 메시지는 남는다
 
@@ -290,8 +316,8 @@ def test_502_on_url_error(make, monkeypatch):
     c = make(None)
     r = post(c, "내일 일정")
     assert r.status_code == 502
-    assert r.json()["detail"] == "분석 서비스에 연결할 수 없습니다 — 터널(8600)과 모델 서버를 확인하세요"
-    assert c.get("/api/chat/status").json() == {"available": True, "llmConfigured": True, "model": "univus-f9"}
+    assert r.json()["detail"] == "대화 모델에 연결할 수 없습니다 — 잠시 뒤 다시 보내 주세요"
+    assert c.get("/api/chat/status").json() == {"available": True, "llmConfigured": True, "model": "univus-f9", **EXT_OFF}
 
 
 def test_502_on_auth_failure(make, monkeypatch):
@@ -302,7 +328,7 @@ def test_502_on_auth_failure(make, monkeypatch):
         raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, None)
     monkeypatch.setattr(llm.urllib.request, "urlopen", denied)
     r = post(make(None), "내일 일정")
-    assert r.status_code == 502 and r.json()["detail"] == "분석 서비스 인증에 실패했습니다 — 키를 확인하세요"
+    assert r.status_code == 502 and r.json()["detail"] == "대화 모델이 연결을 거절했습니다 — 앱을 완전히 종료했다가 다시 켜 주세요"
 
 
 def test_llm_complete_request_and_parse(monkeypatch):

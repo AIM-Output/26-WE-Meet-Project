@@ -264,12 +264,15 @@ def _new_id(con: sqlite3.Connection, prefix: str) -> str:
 
 
 def _say(con: sqlite3.Connection, now: datetime, text: str, list_: Optional[list[dict]] = None,
-         link: Optional[dict] = None, role: str = "assistant") -> dict:
+         link: Optional[dict] = None, role: str = "assistant", extra: Optional[dict] = None) -> dict:
+    """extra — 외부 AI 가 쓴 답의 표시(engine · model · links). 내장 모델의 답에는 붙지 않는다."""
     msg: dict[str, Any] = {"id": _new_id(con, "a" if role == "assistant" else "s"), "role": role, "text": text, "at": stamp(now)}
     if list_:
         msg["list"] = list_
     if link:
         msg["link"] = link
+    if extra:
+        msg.update(extra)
     return store.add_message(con, msg)
 
 
@@ -461,13 +464,19 @@ def _warning(f: dict, now: datetime, repeat: Any = None) -> Optional[str]:
     return " · ".join(w) or None
 
 
-def _create(con: sqlite3.Connection, deps: Deps, now: datetime, args: dict) -> dict:
+def _plan_create(deps: Deps, now: datetime, args: dict) -> tuple[Optional[dict], Optional[str]]:
+    """create_event 인자 → (_preview 에 넘길 값, None) 또는 (None, 사용자에게 보일 문장). 아무것도 저장하지 않는다."""
     try:
         f = normalize(args)
     except _Bad as e:
-        return _say(con, now, _bad_text(e))
-    return _preview(con, now, "create", "create_event", f, warning=_warning(f, now, args.get("repeat")),
-                    conflict=conflict_of(deps, f))
+        return None, _bad_text(e)
+    return {"kind": "create", "tool": "create_event", "f": f, "warning": _warning(f, now, args.get("repeat")),
+            "conflict": conflict_of(deps, f)}, None
+
+
+def _create(con: sqlite3.Connection, deps: Deps, now: datetime, args: dict) -> dict:
+    plan, err = _plan_create(deps, now, args)
+    return _say(con, now, err or C.MSG["again"]) if plan is None else _preview(con, now, **plan)
 
 
 def user_id_text(event_id: Any) -> str:
@@ -496,28 +505,34 @@ def _get_event(c1: Any, uid: int) -> Optional[dict]:
         return None
 
 
-def _change(con: sqlite3.Connection, deps: Deps, now: datetime, name: str, args: dict) -> dict:
+def _plan_change(deps: Deps, now: datetime, name: str, args: dict) -> tuple[Optional[dict], Optional[str]]:
+    """update_event · delete_event 인자 → (_preview 에 넘길 값, None) 또는 (None, 사용자에게 보일 문장). 아무것도 저장하지 않는다."""
     eid = args.get("id")
     if msg := refusal(eid):
-        return _say(con, now, msg)
+        return None, msg
     if deps.c1 is None:
-        return _say(con, now, C.MSG["no_calendar"])
+        return None, C.MSG["no_calendar"]
     uid = int(user_id_text(eid))
     cur = _get_event(deps.c1, uid)
     if not cur:
-        return _say(con, now, C.MSG["no_target"])
+        return None, C.MSG["no_target"]
     before = _event_fields(cur)
     if name == "delete_event":
-        return _preview(con, now, "delete", name, before, target_id=str(uid))
+        return {"kind": "delete", "tool": name, "f": before, "target_id": str(uid)}, None
     patch = args.get("patch")
     if not isinstance(patch, dict) or not patch:
-        return _say(con, now, C.MSG["again"])
+        return None, C.MSG["again"]
     try:
         f = normalize(_apply_patch(before, patch))
     except _Bad as e:
-        return _say(con, now, _bad_text(e))
-    return _preview(con, now, "update", name, f, target_id=str(uid), before=before,
-                    warning=_warning(f, now), conflict=conflict_of(deps, f, exclude_id=str(uid)))
+        return None, _bad_text(e)
+    return {"kind": "update", "tool": name, "f": f, "target_id": str(uid), "before": before,
+            "warning": _warning(f, now), "conflict": conflict_of(deps, f, exclude_id=str(uid))}, None
+
+
+def _change(con: sqlite3.Connection, deps: Deps, now: datetime, name: str, args: dict) -> dict:
+    plan, err = _plan_change(deps, now, name, args)
+    return _say(con, now, err or C.MSG["again"]) if plan is None else _preview(con, now, **plan)
 
 
 # ---------------------------------------------------------------- 확인 · 취소
@@ -689,6 +704,17 @@ def _event_item(ev: dict, today: date) -> dict:
             "href": event_href(eid)}
 
 
+def events_link(kinds: Optional[list[str]]) -> dict:
+    """list_events 답의 근거 화면 — 한 종류만 물었으면 그 화면, 아니면 캘린더."""
+    if kinds == ["deadline"]:
+        return {"label": "과제 목록 열기", "href": "/assignments"}
+    if kinds == ["exam"]:
+        return {"label": "시험 열기", "href": "/exams"}
+    if kinds == ["academic"]:
+        return {"label": "학사일정 열기", "href": "/academic"}
+    return {"label": "캘린더 열기", "href": "/"}
+
+
 def _answer_events(con: sqlite3.Connection, deps: Deps, now: datetime, args: dict) -> dict:
     span = _span(args)
     if span is None:
@@ -697,14 +723,7 @@ def _answer_events(con: sqlite3.Connection, deps: Deps, now: datetime, args: dic
     evs = T.events(deps, frm, to, kinds)
     period = _period(frm, to)
     noun = "마감" if kinds == ["deadline"] else "일정"
-    if kinds == ["deadline"]:
-        link = {"label": "과제 목록 열기", "href": "/assignments"}
-    elif kinds == ["exam"]:
-        link = {"label": "시험 열기", "href": "/exams"}
-    elif kinds == ["academic"]:
-        link = {"label": "학사일정 열기", "href": "/academic"}
-    else:
-        link = {"label": "캘린더 열기", "href": "/"}
+    link = events_link(kinds)
     if not evs:
         return _say(con, now, f"{period}에는 {noun}이 없습니다", link=link)
     items = [_event_item(ev, now.date()) for ev in evs[:C.LIST_MAX]]
@@ -726,23 +745,51 @@ def _norm(s: Any) -> str:
     return re.sub(r"\s+", "", str(s or "")).lower()
 
 
+def _find_courses(deps: Deps, courses: list[dict], want: str) -> list[dict]:
+    """과목 이름으로 찾기 — 이번 학기에 없으면 막 끝난 학기에서. 종강 뒤에도 '○○ 결석 몇 번?'에 답한다 (F9-R25)."""
+    def hit(rows: list[dict]) -> list[dict]:
+        return [c for c in rows if want in _norm(c.get("name")) or want in _norm(c.get("short"))]
+    return hit(courses) or hit(T.attendance_courses(deps, past=True))
+
+
+def _course_title(c: dict) -> str:
+    name = str(c.get("short") or c.get("name") or "")
+    return f"{name}({c['past']})" if c.get("past") else name
+
+
+def _uncounted(c: dict) -> Optional[str]:
+    """셀 수업이 하나도 없으면 그 까닭 — 이때의 '남은 결석 0회'는 더 빠질 수 없다는 뜻이 아니다. 셀 수 있으면 None."""
+    if (c.get("summary") or {}).get("totalCount") != 0:
+        return None
+    return "계산할 수업 없음" if (c.get("timetable") or {}).get("meetings") else "시간표 없음"
+
+
+def _why(deps: Deps) -> str:
+    """비었을 때 뒤에 붙이는 까닭 — 이번 학기 과목이 하나도 없을 때만. 화면의 빈 자리와 같은 말이다 (전역 결정 G8)."""
+    r = T.no_courses(deps)
+    return f". {r['title']}" if r else ""
+
+
 def _answer_attendance(con: sqlite3.Connection, deps: Deps, now: datetime, args: dict) -> dict:
     courses = T.attendance_courses(deps)
     link = {"label": "출결 열기", "href": "/attendance"}
     want = _norm(args.get("course"))
     if want:
-        courses = [c for c in courses if want in _norm(c.get("name")) or want in _norm(c.get("short"))]
+        courses = _find_courses(deps, courses, want)
         if not courses:
             return _say(con, now, f"'{str(args.get('course')).strip()}' 과목을 찾지 못했습니다", link=link)
     elif not courses:
-        return _say(con, now, "출결 데이터가 아직 없습니다. 출결 화면에서 시간표를 입력하세요", link=link)
+        r = T.no_courses(deps)
+        return _say(con, now, f"{r['title']}. {r.get('text') or ''}".strip() if r else
+                    "출결 데이터가 아직 없습니다. 출결 화면에서 시간표를 입력하세요", link=link)
     items = []
     for c in courses:
         s = c.get("summary") or {}
         rem = s.get("remaining")
         rem_txt = num(max(0, rem)) if isinstance(rem, (int, float)) and not isinstance(rem, bool) else num(rem)
-        item = {"title": str(c.get("short") or c.get("name") or ""), "when": str(s.get("levelLabel") or "—"),
-                "sub": f"남은 결석 {rem_txt}회"}
+        why = _uncounted(c)
+        item = {"title": _course_title(c), "when": why or str(s.get("levelLabel") or "—"),
+                "sub": "남은 결석은 시간표를 넣으면 계산합니다" if why else f"남은 결석 {rem_txt}회"}
         if c.get("id"):
             item["href"] = f"/attendance?course={quote(str(c['id']), safe=':')}"
         items.append(item)
@@ -762,7 +809,7 @@ def _answer_assignments(con: sqlite3.Connection, deps: Deps, now: datetime, args
         rows = [r for r in rows if r.get("group") == g]
         label = C.GROUP_LABEL[g]
     if not rows:
-        return _say(con, now, f"{label} 과제가 없습니다", link=link)
+        return _say(con, now, f"{label} 과제가 없습니다{_why(deps)}", link=link)
     items = []
     for r in rows[:C.LIST_MAX]:
         sub = " · ".join(str(x) for x in (r.get("courseShort"), r.get("kindLabel")) if x)
@@ -778,7 +825,7 @@ def _answer_exams(con: sqlite3.Connection, deps: Deps, now: datetime, args: dict
     link = {"label": "시험 열기", "href": "/exams"}
     noun = "다가오는 시험" if upcoming else "지난 시험"
     if not rows:
-        return _say(con, now, f"{noun}이 없습니다", link=link)
+        return _say(con, now, f"{noun}이 없습니다{_why(deps) if upcoming else ''}", link=link)
     items = []
     for e in rows[:C.LIST_MAX]:
         d = str(e.get("date") or "")

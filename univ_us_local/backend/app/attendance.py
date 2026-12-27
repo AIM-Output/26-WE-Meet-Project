@@ -23,7 +23,7 @@ _error: Optional[str] = None
 def _load():
     global _error
     if not (C.F3_AGENT_DIR / "attendance" / "api.py").exists():
-        _error = f"F3_Attendance_agent 가 없습니다: {C.F3_AGENT_DIR}"
+        _error = C.load_failed("출결", C.F3_AGENT_DIR)
         return None
     if str(C.F3_AGENT_DIR) not in sys.path:
         sys.path.insert(0, str(C.F3_AGENT_DIR))
@@ -31,7 +31,7 @@ def _load():
         from attendance import api as f3_api    # type: ignore[import-not-found]
         return f3_api
     except Exception as e:                      # noqa: BLE001 — 어떤 이유로든 F3 가 못 뜨면 나머지는 살린다
-        _error = f"F3 모듈을 불러오지 못했습니다: {type(e).__name__}: {e}"
+        _error = C.load_failed("출결", C.F3_AGENT_DIR, e)
         return None
 
 

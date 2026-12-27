@@ -24,7 +24,7 @@ _error: Optional[str] = None
 def _load():
     global _error
     if not (C.F7_AGENT_DIR / "tasks" / "api.py").exists():
-        _error = f"F7_Task_agent 가 없습니다: {C.F7_AGENT_DIR}"
+        _error = C.load_failed("과제 우선순위", C.F7_AGENT_DIR)
         return None
     if str(C.F7_AGENT_DIR) not in sys.path:
         sys.path.insert(0, str(C.F7_AGENT_DIR))
@@ -32,7 +32,7 @@ def _load():
         from tasks import api as f7_api        # type: ignore[import-not-found]
         return f7_api
     except Exception as e:                      # noqa: BLE001 — 어떤 이유로든 F7 이 못 뜨면 나머지는 살린다
-        _error = f"F7 모듈을 불러오지 못했습니다: {type(e).__name__}: {e}"
+        _error = C.load_failed("과제 우선순위", C.F7_AGENT_DIR, e)
         return None
 
 

@@ -1,7 +1,7 @@
 """재료 → 브리핑 섹션 (순수 함수 — 파일·DB 를 열지 않는다, fastapi 도 부르지 않는다).
 
 재료(ing)는 각 기능이 브리핑용으로 내놓은 값 그대로다. 없는 재료는 None — 그 섹션만 빠진다(C4 9절 '있는 섹션만').
-    classes       F3 오늘 수업 + 위험 과목     {classes: [{courseId, name, start, end, room, state, level, levelLabel}], totals: {risky}}
+    classes       F3 오늘 수업 + 위험 과목     {classes: [{courseId, name, start, end, room, state, level, levelLabel}], totals: {risky, courses}}
     events        C1 합친 캘린더(오늘 ~ D-3)   [CalEvent] — 내 일정·할 일·학사·시험·과제 마감(kind=deadline)
     priority      F7 먼저 할 것                {items: [{id, title, courseShort, kindLabel, reason}], totalText, overdue}
     academic      F1 D-3 이내 학사 일정         [{id, title, start, daysLeft, reminders: [{enabled}]}]
@@ -10,6 +10,7 @@
     scholarships  F11 마감 임박 장학            [{id, title, daysLeft}]
     activities    F12 담아 둔 것의 마감         [{id, title, daysLeft}]
     alerts        알림 센터 안 읽은 알림        [{id, kind, refId, title, body, href, deliveredAt}]
+    term          C1 오늘의 학기                {phase, text, reason: {title} | None} = 화면의 status.term. '오늘 수업'이 학기 때문에 비었을 때만 쓴다 (C4-R18)
 
 **숫자는 다시 계산하지 않는다**(C4-R17). 여기서 하는 일은 고르고(오늘·D-3), 정렬하고, 한 줄 글로 옮기는 것뿐이다.
 D-n 은 화면의 D-day 칩과 같은 '달력 날짜 차이'로 센다. 00:00 마감은 전날 밤 마감이다(F6 자정 규칙).
@@ -113,6 +114,18 @@ def _classes(ing: dict) -> list[Item]:
             "tone": "muted" if canceled else ("danger" if risky else None),
         })
     return sorted(out, key=lambda x: x["time"])
+
+
+def no_class_reason(ing: dict) -> Optional[str]:
+    """오늘 수업이 없는 까닭이 **학기**일 때만 한 줄 (C4-R18 · 전역 결정 G8) — 개강·계절학기 시작 전이거나, 이번 학기 과목이 하나도 없다.
+    과목이 없는 까닭(휴학 · 계절학기를 안 들음 · e클래스 연결 전 …)은 넘겨받은 말을 그대로 쓴다 — 여기서 지어내면 다른 화면과 말이 달라진다.
+    학기 중의 공강일·주말·휴업일은 말하지 않는다(그날의 사정이라 섹션을 숨기는 편이 조용하다)."""
+    t = ing.get("term") or {}
+    if t.get("phase") == "before":
+        return t.get("text")
+    if ((ing.get("classes") or {}).get("totals") or {}).get("courses"):
+        return None                                         # e클래스에 없는 과목을 출결에 직접 넣었다 — 과목이 없는 것이 아니다
+    return (t.get("reason") or {}).get("title")
 
 
 def _events(ing: dict, today: date) -> list[Item]:
@@ -260,21 +273,28 @@ def build(ing: dict, now: datetime, alerts_since: Optional[datetime] = None) -> 
     counts = {k: len(v) for k, v in lists.items()}
     counts["total"] = sum(counts.values())
     empty = counts["total"] == 0
+    why = None if lists["classes"] else no_class_reason(ing)     # 방학·계절학기 — 수업 칸을 숨기지 않고 까닭을 적는다
     sections = []
-    if not empty:
-        for key in C.SECTION_ORDER:
-            meta = C.SECTIONS[key]
-            items = lists[key]
-            if not items and meta["empty"] is None:
-                continue                                    # 5절 섹션 규칙 — 비면 숨긴다 (마감 임박만 한 줄 남긴다)
-            sections.append({
-                "key": key, "label": meta["label"], "icon": meta["icon"], "link": meta["link"],
-                "count": len(items), "items": items[:C.KEEP_LINES], "more": max(0, len(items) - C.KEEP_LINES),
-                "empty": meta["empty"] if not items else None,
-                "footer": pri_footer if key == "priority" else None,
-            })
+    for key in C.SECTION_ORDER:
+        meta = C.SECTIONS[key]
+        items = lists[key]
+        none = why if key == "classes" else None if empty else meta["empty"]
+        if not items and none is None:
+            continue                                        # 5절 섹션 규칙 — 비면 숨긴다 (마감 임박만 한 줄 남긴다)
+        sections.append({
+            "key": key, "label": meta["label"], "icon": meta["icon"], "link": meta["link"],
+            "count": len(items), "items": items[:C.KEEP_LINES], "more": max(0, len(items) - C.KEEP_LINES),
+            "empty": none if not items else None,
+            "footer": pri_footer if key == "priority" else None,
+        })
     return {"sections": sections, "counts": counts, "summary": summary_of(counts), "empty": empty,
-            "emptyText": C.ALL_EMPTY_TEXT if empty else None}
+            "emptyText": empty_text(sections) if empty else None}
+
+
+def empty_text(sections: list[dict]) -> str:
+    """항목이 하나도 없는 날의 한 줄 (C4-R16) — 방학이면 까닭까지. 저장된 스냅샷도 이 규칙으로 읽는다."""
+    why = next((s.get("empty") for s in sections if s.get("key") == "classes"), None)
+    return f"{C.ALL_EMPTY_TEXT}. {why}" if why else C.ALL_EMPTY_TEXT
 
 
 def facts(built: dict) -> dict:

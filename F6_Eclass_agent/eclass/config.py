@@ -25,13 +25,20 @@ PROJECT_ROOT = ROOT.parent
 C0_AGENT_DIR = Path(os.environ.get("C0_AGENT_DIR") or PROJECT_ROOT / "C0_Platform_agent")
 if str(C0_AGENT_DIR) not in sys.path:
     sys.path.append(str(C0_AGENT_DIR))
-from osenv import FROZEN, browsers_dir, module_cmd, pid_alive, run_group, task_command  # noqa: E402,F401 — pid_alive 는 runs
+from osenv import FROZEN, browsers_dir, module_cmd, pid_alive, rotate_log, run_group, task_command  # noqa: E402,F401 — pid_alive 는 runs
+
+# C1 학기 규칙 (calendar_core.terms) — 오늘이 어느 학기인지는 학사일정으로 모든 기능이 같은 답을 쓴다 (전역 결정 G8)
+C1_AGENT_DIR = Path(os.environ.get("C1_AGENT_DIR") or PROJECT_ROOT / "C1_Calendar_agent")
+if str(C1_AGENT_DIR) not in sys.path:
+    sys.path.append(str(C1_AGENT_DIR))
+from calendar_core import terms  # noqa: E402
 
 # data/ 아래 경로는 manifest·assignments 에 'data\\<과목>\\…' 처럼 ROOT 기준 상대경로로 적힌다 (F3 공지 휴강이 같은 규칙으로 읽는다).
 DATA_DIR = Path(os.environ.get("F6_DATA_DIR") or ROOT / "data").resolve()
 STATE_DIR = Path(os.environ.get("F6_STATE_DIR") or ROOT / "state").resolve()
 MANIFEST_FILE = DATA_DIR / "manifest.json"          # 내려받은 파일·글 목록 (재실행 시 건너뛰기, F6-R06)
-COURSES_FILE = DATA_DIR / "courses.json"            # 과목·활동 목록 (F3 과목 목록이 이것을 쓴다)
+COURSES_FILE = DATA_DIR / "courses.json"            # 과목·활동 목록 — e클래스 '나의 강의실'에 지금 있는 것(이번 학기)만
+PAST_COURSES_FILE = DATA_DIR / "courses_past.json"  # 이번 수집에서 함께 본 '방금 끝난 학기'의 과목·활동 (TERM_GRACE_DAYS)
 ASSIGNMENTS_FILE = DATA_DIR / "assignments.json"    # 과제 전체 (설명·첨부·제출/채점 상태)
 DEADLINES_FILE = DATA_DIR / "deadlines.json"        # 마감 일정 (캘린더 '다가오는 일정' + 과제 + 퀴즈)
 DB_PATH = DATA_DIR / "eclass.db"                    # 과제 원장 — 신규·변경·삭제 이력, '내가 체크함', 소요시간 (5절 · 6절)
@@ -83,6 +90,14 @@ RESOURCE_MODULES = {"resource", "folder", "ubfile"}
 # 영어 강의에서 교수가 영어로 이름 붙인 공지 게시판('Notice' · 'Announcements')도 (2026-12-03 G7)
 BOARD_INCLUDE = ("공지", "자료", "notice", "announcement")
 BOARD_MAX_POSTS = 30            # 게시판당 최근 글 수 (목록 첫 페이지)
+
+# ── 학기 (전역 결정 G8 · F6-R60~R65) ──
+# e클래스 '나의 강의실'은 종강 며칠 뒤 새 학기(계절학기) 목록으로 통째로 바뀐다. 지난 학기 과목은 목록에서 빠져도 주소로는 그대로 열린다
+# (2026-12-26 실측) → 끝난 뒤에도 이 날수 동안은 지난 학기 과목을 계속 모은다: 늦은 제출 · 채점 · 성적 공고와 이의신청 공지.
+# 14일 — 전남대 학사일정에서 성적제출 마감(정정까지 끝)이 종강 14일 뒤다. 출결(F3)도 같은 값을 쓴다.
+TERM_GRACE_DAYS = terms.GRACE_DAYS
+# 지난 학기 것이라도 이번 학기 화면에 같이 보이는 것 — 아직 마감 전이거나 마감·게시가 이 날수 안 (놓치면 안 되는 것은 숨기지 않는다)
+CARRY_DAYS = 14
 
 # 동영상(vod) — **재생 화면(mod/vod/view·viewer)은 열지 않는다**(복사방지 무력화 금지). 대신 (2026-10-02 실측)
 #   ① 과목 화면의 동영상 옆 표시 '2026-09-01 00:00:00 ~ 2026-09-15 23:59:00, 13:40' → 출석인정 마감(기간 끝)만 마감으로

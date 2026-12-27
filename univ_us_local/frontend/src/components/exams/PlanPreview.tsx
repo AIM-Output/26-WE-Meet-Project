@@ -1,6 +1,7 @@
 "use client";
 
-import { BookOpen, CalendarPlus, Check } from "lucide-react";
+import { CalendarPlusIcon, CheckIcon } from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Banner } from "@/components/ui/Feedback";
 import { Chip } from "@/components/ui/Chip";
 import { dayText, hm, type PlanAdjustment, type PlanOptionsInput, type PlanPreview as Preview } from "@/lib/exams";
@@ -88,9 +89,9 @@ export function PlanPreviewPanel({
               {d.date.slice(5).replace("-", "/")}({d.weekday})
             </span>
             <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate">
-              {d.kind === "review" && <BookOpen className="size-3.5 flex-none text-study" aria-hidden />}
+              {d.kind === "review" && <CategoryIcon of="day.study" look="line" className="size-3.5 text-study" />}
               <span className={d.done ? "line-through" : ""}>{dayText(d)}</span>
-              {d.done && <Check className="size-3.5 flex-none text-ok-text" aria-label="완료" />}
+              {d.done && <CheckIcon className="size-3.5 flex-none text-ok-text" aria-label="완료" />}
               {d.moved && (
                 <Chip tone="neutral" square>
                   옮김
@@ -118,7 +119,7 @@ export function PlanPreviewPanel({
           다시 계산
         </button>
         <button type="button" className="btn btn-primary btn-sm" onClick={onRegister} disabled={!p.canRegister || registering}>
-          <CalendarPlus aria-hidden />
+          <CalendarPlusIcon aria-hidden />
           {registering ? "등록 중…" : rebalancing ? "재조정 적용" : "등록하기"}
         </button>
       </div>

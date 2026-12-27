@@ -1,4 +1,4 @@
-import type { SyncState } from "./types";
+import type { Status, SyncState } from "./types";
 
 export type SyncResult = Pick<SyncState, "exit_code"> & Partial<Pick<SyncState,
   "ledger" | "counts" | "partial" | "warnings" | "error" | "errorKind">>;
@@ -11,6 +11,17 @@ const resultOf = (value: ResultInput): SyncResult =>
 export function hasSyncWarning(value: ResultInput): boolean {
   const result = resultOf(value);
   return result.exit_code === 0 && !!(result.partial || (result.counts?.attachmentPending ?? 0) > 0);
+}
+
+/** 한눈에 보는 수집 상태 — 점 색과 마지막 성공 시각 (헤더 · 대시보드의 e클래스 동기화 칸).
+ *  성공한 수집이 한 번도 없으면 at 이 null 이다 — 문제가 없어도 '정상(ok)'이 아니라 '아직 없음(none)'. */
+export function syncGlance(status: Pick<Status, "sync" | "eclass" | "updated_at">): { dot: "ok" | "warn" | "danger" | "none"; at: string | null } {
+  const at = status.eclass?.lastOkAt ?? status.updated_at ?? null;
+  const code = status.sync.exit_code;
+  if (hasSyncWarning(status.sync)) return { dot: "warn", at };
+  if (status.eclass?.warn) return { dot: "danger", at };
+  if (code !== null && code !== 0 && code !== 3) return { dot: "warn", at };
+  return { dot: at ? "ok" : "none", at };
 }
 
 export function attachmentWarning(value: ResultInput): string {

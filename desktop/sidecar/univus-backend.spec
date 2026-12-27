@@ -9,7 +9,9 @@
 # 넣지 않는 것: data/·state/·.venv/·tests/, .cmd/.command/.ps1 런처(예약 등록용 register-task.ps1 · C0 OCR 의 ocr_win.ps1 만 넣는다),
 #   **.env(LLM 키 등 비밀)**.
 import ast
+import json
 import os
+import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all, collect_submodules
@@ -41,6 +43,7 @@ for src, dest in TREES:
             datas.append((str(p), str(Path(dest) / p.parent.relative_to(src))))
             if p.suffix == ".py":
                 sources.append(p)
+datas.append((str(REPO / "desktop" / "src-tauri" / "tauri.conf.json"), "univus/desktop/src-tauri"))   # 지금 버전 — 새 버전 안내가 견준다 (app/updates.py)
 
 # 기능 폴더 안의 패키지 이름(osenv·eclass·login·bachelor …) — 원본 파일로 쓰므로 PYZ 에 넣지 않는다.
 # osenv 도 마찬가지다: PYZ 에 넣으면 진입점이 import 한 모듈(__init__·appdata)만 들어가고 그것이 원본보다 먼저 잡혀서,
@@ -75,6 +78,24 @@ a = Analysis(
     noarchive=False,
 )
 pyz = PYZ(a.pure)
+
+
+def file_info():
+    """Windows 파일 속성(제품 이름 · 버전). 비워 두면 작업 관리자·백신에서 정체를 알 수 없는 프로그램으로 보이고,
+    코드 서명을 받을 때도 이름과 버전이 있어야 한다. 버전은 앱(tauri.conf.json)과 같다."""
+    from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo,
+                                                     VarStruct, VSVersionInfo)
+    conf = json.loads((REPO / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+    nums = tuple(int(n) for n in conf["version"].split(".")) + (0,)
+    words = {"ProductName": conf["productName"], "FileDescription": "유니버스 로컬 서버", "ProductVersion": conf["version"],
+             "FileVersion": conf["version"], "LegalCopyright": conf["bundle"]["copyright"], "OriginalFilename": "univus-backend.exe",
+             "InternalName": "univus-backend"}
+    return VSVersionInfo(ffi=FixedFileInfo(filevers=nums, prodvers=nums),
+                         kids=[StringFileInfo([StringTable("041204B0", [StringStruct(k, v) for k, v in words.items()])]),
+                               VarFileInfo([VarStruct("Translation", [0x0412, 1200])])])
+
+
+windows = {"version": file_info(), "icon": str(REPO / "desktop" / "src-tauri" / "icons" / "icon.ico")} if sys.platform == "win32" else {}
 exe = EXE(
     pyz,
     a.scripts,
@@ -83,5 +104,6 @@ exe = EXE(
     name="univus-backend",
     console=True,                                        # 표준입출력으로 Tauri 와 이야기한다 (창은 Tauri 가 숨긴다)
     upx=False,
+    **windows,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="univus-backend", upx=False)

@@ -55,12 +55,21 @@
   --ok: #4f7d52;
   --ok-text: #3a6b3e;
   --ok-soft: #ecf2e8;
-  --info: #3b7fb0;
-  --info-text: #1f6c9f;
-  --info-soft: #e6f1f8;
+  --info: #5a7f98;
+  --info-text: #375c75;
+  --info-soft: #e7edf1;
   --study: #5c6b22;
   --study-soft: #eff1e0;
   --on-study: #fbfaf2;
+
+  /* 색연필 여섯 자루 — 분류 그림(CategoryIcon)의 칠. 배포 웹 스케치북 그림(server/public/styles.css)과 같은 값.
+     뜻은 그림이 말하고 색은 거든다 — 글자색이나 상태색으로 쓰지 않는다 */
+  --crayon-green: #d2ddd8;
+  --crayon-blue: #c5d5e0;
+  --crayon-yellow: #e8d6ae;
+  --crayon-rose: #ebccd3;
+  --crayon-apricot: #f0cdbb;
+  --crayon-sand: #e6d6c2;
 
   --toast-bg: #1f2b25;
   --toast-fg: #f6f1ea;
@@ -158,7 +167,7 @@
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
     "Malgun Gothic", "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
   --font-display: var(--font-jakarta), "Pretendard Variable", Pretendard, "Malgun Gothic", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Pretendard Variable", Pretendard, monospace; /* 한글은 프리텐다드로 — 윈도우 기본 고정폭 한글은 도트 글꼴이다 */
 }
 
 html {
@@ -172,10 +181,11 @@ body {
   margin: 0;
   min-height: 100dvh;
   /* 종이 위에 위쪽에서 비치는 모래빛 — 고정 배경이라 스크롤해도 다시 그리지 않는다 */
-  background:
+  --paper:
     radial-gradient(1100px 520px at 12% -12%, var(--glow), transparent 70%),
     radial-gradient(900px 480px at 100% 0%, color-mix(in oklab, var(--glow) 55%, transparent), transparent 70%),
     var(--bg);
+  background: var(--paper);
   background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-sans);
@@ -205,11 +215,6 @@ body::before {
 
 ::selection {
   background: color-mix(in oklab, var(--sand) 45%, transparent);
-}
-
-/* 아이콘(lucide)은 한 단계 가는 선으로 통일 */
-svg.lucide {
-  stroke-width: 1.75;
 }
 
 h1, h2, h3 {
@@ -363,6 +368,17 @@ p {
   }
   .spin-dark { border-color: color-mix(in oklab, var(--text) 15%, transparent); border-top-color: var(--primary); }
 
+  /* ---------- 분류 그림 — 소나무 펜 선 + 색연필 칠. 칠은 Phosphor duotone 이 opacity 0.2 로 그려 둔 층이다 ---------- */
+  .mark { flex: none; color: var(--primary); }
+  .mark [opacity="0.2"] { opacity: 1; fill: var(--crayon, var(--crayon-sand)); }
+  .mark-green { --crayon: var(--crayon-green); }
+  .mark-blue { --crayon: var(--crayon-blue); }
+  .mark-yellow { --crayon: var(--crayon-yellow); }
+  .mark-rose { --crayon: var(--crayon-rose); }
+  .mark-apricot { --crayon: var(--crayon-apricot); }
+  .mark-sand { --crayon: var(--crayon-sand); }
+  .mark-quiet { --crayon: var(--surface-3); color: var(--faint); }
+
   .num { font-family: var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 
   kbd {
@@ -370,54 +386,132 @@ p {
     font-size: 12px;
   }
 
+  /* 붙어 따라오는 제목(sticky) — 위에 붙어 목록을 가릴 때만 바탕을 깐다. 제자리에서는 종이 그대로라 띠가 보이지 않는다.
+     붙은 것을 모르는 엔진(예전 WebKit)에서는 늘 깔아 둔다 */
+  .stick-head::before {
+    content: "";
+    position: absolute;
+    inset: -10px 0 0; /* 떠 있는 헤더와의 틈까지 — 그 사이로 줄이 비치지 않게 */
+    z-index: -1;
+    background: var(--paper); /* 몸통과 같은 배경을 화면에 고정 — 띠의 네모가 드러나지 않는다 */
+    background-attachment: fixed;
+  }
+  @supports (container-type: scroll-state) {
+    .stick-head { container-type: scroll-state; }
+    .stick-head::before { opacity: 0; }
+    @container scroll-state(stuck: top) {
+      .stick-head::before { opacity: 1; }
+    }
+  }
+
+  /* 접어 둔 글의 머리 — 다른 펼침 단추와 같은 꺾쇠. 브라우저 기본 세모는 쓰지 않는다 */
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin: 0 9px 2px 2px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(-45deg);
+    transition: transform 0.15s var(--ease-out);
+  }
+  details[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+
   .thin-scroll { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
   .no-scrollbar { scrollbar-width: none; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
 
-  /* ---------- 캘린더 (FullCalendar 7 은 클래스가 해시라 우리 className 훅으로만 만진다) ---------- */
-  .fc-weekend { background: color-mix(in oklab, var(--sand) 9%, var(--surface)); }
-  .fc-top-right { justify-content: flex-end; }
-  .fc-daynum { font-size: 13px; font-weight: 600; padding: 4px 6px 0 0; font-variant-numeric: tabular-nums; color: var(--muted); }
-  .fc-daynum-other { color: var(--faint); opacity: 0.6; }
-  .fc-daynum-today {
-    display: inline-grid;
-    place-items: center;
-    min-width: 24px;
-    height: 24px;
-    margin: 2px 4px 0 0;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--primary);
-    color: var(--on-primary);
-  }
-  .fc-dayhead { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; color: var(--muted); padding: 8px 0; }
-
-  .fc-ev {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-    width: 100%;
-    padding: 2px 6px;
-    font-size: 12.5px;
-    line-height: 1.4;
-  }
-  .fc-ev svg { width: 12px; height: 12px; flex: none; }
-  .fc-ev-time { flex: none; font-variant-numeric: tabular-nums; opacity: 0.85; }
-  .fc-ev-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-  .fc-ev-tag { flex: none; font-size: 11px; font-weight: 700; opacity: 0.9; }
-  .ev-done { opacity: 0.5; }
-  .ev-done .fc-ev-title { text-decoration: line-through; }
-  .ev-demo { background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.16) 0 6px, transparent 6px 12px); }
-  /* 수업 회차(F3 class) — 과목 색을 연하게 깐 블록 + 왼쪽 과목 색 막대, 결석은 빨강 테두리(Frontend-Route 8-6) */
-  .ev-class .fc-ev { align-self: stretch; align-items: flex-start; box-shadow: inset 3px 0 0 var(--ev-course, var(--faint)); padding-left: 8px; }
-  .ev-absent .fc-ev { box-shadow: inset 3px 0 0 var(--ev-course, var(--faint)), inset 0 0 0 2px var(--danger); }
-  /* 확인 필요 시험(F5) — 아직 승인하지 않은 공지 추출분. 점선으로 '확정 아님'을 함께 보여 준다 */
-  .ev-review .fc-ev { outline: 1px dashed currentColor; outline-offset: -2px; }
-  /* 학습 블록(F8) — 연두 + 왼쪽 막대. 겹치면 빨강 테두리(Frontend-Route 13-4) */
-  .ev-study .fc-ev { align-self: stretch; align-items: flex-start; }
-  .ev-conflict .fc-ev { box-shadow: inset 0 0 0 2px var(--danger); }
 }
+
+/* ---------- 캘린더 (FullCalendar 7) ----------
+   부품의 클래스는 해시라 우리 className 훅으로만 만진다. 테마 CSS 가 레이어 밖에 있어 @layer 안의 규칙은 늘 진다 —
+   그래서 이 덩어리만 레이어 밖, 테마 뒤에 둔다. */
+.fc-view { border-radius: 10px; overflow: clip; } /* 요일 줄 바탕이 둥근 모서리를 덮지 않게 */
+.fc-weekend { background: color-mix(in oklab, var(--sand) 9%, var(--surface)); }
+.fc-top-right { justify-content: flex-end; }
+.fc-daynum { padding: 4px 6px 0 0; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
+.fc-daynum-other { color: var(--faint); opacity: 0.6; }
+/* 오늘 — 동그라미는 테마가 그린다. 우리는 크기와 자리만 맞춘다 */
+.fc-today { width: auto; min-width: 24px; height: 24px; margin: 2px 4px 1px 0; padding: 0 4px; }
+.fc-today .fc-daynum { padding: 0; color: inherit; }
+.fc-dayhead { padding: 4px 0; font-size: 12px; font-weight: 700; letter-spacing: 0.02em; color: var(--muted); }
+.fc-dayhead-today { padding: 3px 9px; border-radius: 999px; background: var(--primary); color: var(--on-primary); }
+.fc-more { border-color: transparent; }
+.fc-more > * { padding: 1px 4px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.fc-pop { border-radius: 16px; box-shadow: var(--shadow-pop); }
+
+/* 일정 칸 — 그림과 제목이 먼저다. 칸이 좁으면 제목을 두 줄까지 접고 시각·꼬리표를 뺀다(마우스를 올리면 다 나온다) */
+.fc-flush { padding: 0; }
+.fc-ev-box { container-type: inline-size; width: 100%; min-width: 0; }
+.fc-ev { padding: 3px 5px; font-size: 12px; line-height: 16px; }
+.fc-ev-main { display: block; max-height: 32px; overflow: hidden; word-break: break-all; }
+.fc-ev-main > svg { display: inline-block; width: 13px; height: 13px; margin-right: 3px; vertical-align: -2px; }
+.fc-ev-title { font-weight: 600; }
+.fc-ev-time { display: none; font-variant-numeric: tabular-nums; }
+.fc-ev-tag { display: none; font-size: 11px; font-weight: 700; }
+.fc-ev-tag > svg { width: 12px; height: 12px; }
+
+/* 넓은 칸 — 한 줄에 그림 · 시각 · 제목 · 꼬리표 */
+@container (min-width: 132px) {
+  .fc-ev { display: flex; align-items: center; gap: 5px; }
+  .fc-ev-main { display: contents; }
+  .fc-ev-main > svg { flex: none; margin: 0; }
+  .fc-ev-time { display: block; order: 1; flex: none; }
+  .fc-ev-title { order: 2; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fc-ev-tag { display: block; order: 3; flex: none; }
+}
+
+/* 학기 보기 — 칸이 낮아 한 줄만 */
+.fc-ev-mini { padding: 1px 4px; font-size: 11.5px; }
+.fc-ev-mini > .fc-ev-main { max-height: 16px; }
+
+/* 주 보기 — 세로로 선 칸. 제목이 먼저 접히고 그 아래 시각 */
+.fc-ev-box:has(> .fc-ev-col) { height: 100%; }
+.fc-ev-col { display: block; height: 100%; padding: 4px 5px; line-height: 15px; overflow: hidden; }
+.fc-ev-col > .fc-ev-main { display: block; max-height: none; }
+.fc-ev-col .fc-ev-title { white-space: normal; }
+.fc-ev-col .fc-ev-main > svg { margin-right: 3px; }
+.fc-ev-col > .fc-ev-time { display: block; margin-top: 1px; font-size: 11px; }
+.fc-ev-col > .fc-ev-tag { display: block; }
+.fc-ev-until { display: none; }
+@container (min-width: 88px) {
+  .fc-ev-until { display: inline; }
+}
+.fc-ev-short { padding: 2px 5px; }
+.fc-ev-short > .fc-ev-main { max-height: 15px; }
+
+/* 시험은 대개 그 과목 수업 시간에 본다 — 반씩 나누면 둘 다 한 글자씩 꺾인다. 시험이 앞에 넓게 서고 수업은 뒤에 과목 색 띠로 남는다.
+   ev-over·ev-under 는 CalendarView 가 붙인다(같은 과목이 겹칠 때만 — 다른 과목과 겹치면 나란히 둬야 충돌이 보인다) */
+[style*="inset-inline"]:has(> .ev-under .fc-ev-col) { inset-inline: 0 !important; margin-inline-end: 0 !important; z-index: 1 !important; }
+[style*="inset-inline"]:has(> .ev-over .fc-ev-col) { inset-inline: 22% 0 !important; margin-inline-end: 0 !important; z-index: 2 !important; }
+.ev-under .fc-ev-col > * { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* 이름은 앞의 시험이 말한다 — 화면 낭독기와 마우스 설명에는 남는다 */
+
+/* 목록 보기 — 일정 색 그림이 앞의 색 점을 대신한다. 시각 폭을 맞춰 제목이 한 줄로 선다 */
+.fc-list-days { margin-block: 0; }
+.fc-list-dot { display: none; }
+.fc-ev-line { display: flex; align-items: center; gap: 10px; padding: 0; font-size: 14px; line-height: 20px; }
+.fc-ev-line > .fc-ev-main { display: contents; }
+.fc-ev-line > .fc-ev-main > svg { flex: none; width: 18px; height: 18px; margin: 0; color: var(--ev-course, var(--fc-event-color)); }
+.fc-ev-line > .fc-ev-time { display: block; order: 1; flex: none; width: 92px; font-size: 13px; color: var(--muted); }
+.fc-ev-line .fc-ev-title { order: 2; flex: 1 1 auto; min-width: 0; }
+.fc-ev-line > .fc-ev-tag { display: block; order: 3; flex: none; color: var(--muted); }
+
+/* 끝낸 것 — 흐리게 하지 않는다(글자가 안 읽힌다). 색을 빼고 줄을 긋는다 */
+.ev-done:not(:has(.fc-ev-line)) { background-color: var(--surface-3); }
+.ev-done .fc-ev { color: var(--faint); }
+.ev-done .fc-ev-title { text-decoration: line-through; }
+/* 수업 회차(F3 class) — 과목 색을 연하게 깐 블록 + 왼쪽 과목 색 막대, 결석은 빨강 테두리(Frontend-Route 8-6) */
+.ev-class:not(.ev-done) .fc-ev { color: var(--text); }
+.ev-class .fc-ev:not(.fc-ev-line) { padding-left: 8px; box-shadow: inset 3px 0 0 var(--ev-course, var(--faint)); }
+.ev-absent .fc-ev:not(.fc-ev-line) { box-shadow: inset 3px 0 0 var(--ev-course, var(--faint)), inset 0 0 0 2px var(--danger); }
+.ev-absent .fc-ev-tag { color: var(--danger-text); }
+/* 확인 필요 시험(F5) — 아직 승인하지 않은 공지 추출분. 점선으로 '확정 아님'을 함께 보여 준다 */
+.ev-review .fc-ev:not(.fc-ev-line) { outline: 1px dashed currentColor; outline-offset: -2px; border-radius: 6px; }
+/* 학습 블록(F8) — 겹치면 빨강 테두리(Frontend-Route 13-4) */
+.ev-conflict .fc-ev:not(.fc-ev-line) { box-shadow: inset 0 0 0 2px var(--danger); }
 
 @media (prefers-reduced-motion: reduce) {
   .skeleton { animation: none; }

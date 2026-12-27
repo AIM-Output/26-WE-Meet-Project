@@ -2,6 +2,8 @@
 
 계산은 전부 여기(백엔드)에서 한다. 화면은 받은 대로 그린다 (Frontend-Route 9-3).
 과목 이름·색은 e클래스 과목 목록(F6)에서 받아 온다 — 캘린더·출결(F3)과 같은 색을 쓰기 위해서다.
+과목은 **학기로 묶는다** (F4-R09, 2026-12-26 전역 결정 G8) — 기본은 지금 학기, 지난 학기 자료는 학기를 골라서 본다. 학기는 F6 이 과목마다
+적어 둔 것을 쓰고, F6 이 모르는 과목이면 자료가 올라온 날로 짚는다. 지난 학기 자료를 지우거나 옮기지 않는다.
 자료 한 줄에는 **시간 정보**(`timeAt` — e클래스에 올라온 시각, 직접 추가분은 추가한 시각)가 붙고,
 목록은 그 시각 순서(먼저 올라온 것이 위)로 준다 — 화면의 기본 보기 '시간순'과 같다 (F4-R50·R51, 2026-11-28).
 
@@ -12,6 +14,7 @@
 """
 from __future__ import annotations
 
+import codecs
 import mimetypes
 import re
 import sqlite3
@@ -22,6 +25,8 @@ from typing import Any, Callable, Iterable, Optional
 
 from . import config as C
 from . import catalog, store
+
+from calendar_core import terms  # noqa: E402 — config 가 C1 폴더를 sys.path 에 넣는다
 
 CoursesGetter = Callable[[], list[dict]]
 
@@ -46,23 +51,37 @@ ATTENTION_STATES = ("locked", "missing")
 # 앱 안에서 바로 열리는 확장자. 나머지는 '내려받기'만 보여 준다 (브라우저가 못 그리면 빈 화면이 된다).
 VIEWABLE_EXT = {".pdf", ".txt", ".md", ".csv", ".py", ".c", ".cpp", ".h", ".java"}
 _MIME = {
-    ".pdf": "application/pdf", ".md": "text/markdown; charset=utf-8", ".txt": "text/plain; charset=utf-8",
-    ".csv": "text/csv; charset=utf-8", ".hwp": "application/x-hwp", ".hwpx": "application/hwp+zip",
+    ".pdf": "application/pdf", ".hwp": "application/x-hwp", ".hwpx": "application/hwp+zip",
     ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     ".ppt": "application/vnd.ms-powerpoint", ".doc": "application/msword", ".xls": "application/vnd.ms-excel",
-    ".ipynb": "application/json", ".zip": "application/zip",
+    ".zip": "application/zip",
 }
 _TEXTY = {".txt", ".md", ".csv", ".py", ".c", ".cpp", ".h", ".java", ".ipynb"}
 _SPLIT = re.compile(r"^(?P<short>.+?)(?:\[(?P<section>[^\]]*)\])?\s*(?:\((?P<code>[^)]*)\))?\s*$")
 
 
-def media_type(ext: str) -> str:
-    if ext in _MIME:
-        return _MIME[ext]
-    guess, _ = mimetypes.guess_type("x" + ext)
-    return guess or ("text/plain; charset=utf-8" if ext in _TEXTY else "application/octet-stream")
+def _charset(path: Path) -> str:
+    """글자 파일의 저장 방식 — 메모장이나 예전 편집기로 만든 한글 파일은 EUC-KR(CP949)이라 UTF-8 로 열면 한글이 모두 깨진다."""
+    with open(path, "rb") as f:
+        head = f.read(65536)
+    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "utf-16"
+    for charset, codec in (("utf-8", "utf-8"), ("euc-kr", "cp949")):
+        try:
+            codecs.getincrementaldecoder(codec)().decode(head)      # 끝이 글자 중간에서 잘려도 괜찮다
+            return charset
+        except UnicodeDecodeError:
+            pass
+    return "utf-8"
+
+
+def media_type(path: Path, ext: str) -> str:
+    """원문을 열 때 알려 줄 종류. 글자 파일은 언제나 text/plain 이다 — text/csv 로 주면 Windows 의 앱 창은 그리지 않고 내려받아서 빈 칸만 남는다."""
+    if ext in _TEXTY:
+        return f"text/plain; charset={_charset(path)}"
+    return _MIME.get(ext) or mimetypes.guess_type("x" + ext)[0] or "application/octet-stream"
 
 
 def _split_course(name: str) -> dict:
@@ -177,6 +196,18 @@ def _note(row: Any) -> str:
     return row["meta_error"] or ""
 
 
+def semester_of(cid: str, known: dict[str, dict], rows: Iterable[Any]) -> str:
+    """과목의 학기 — F6 이 적어 둔 것, 없으면 그 과목에 처음 자료가 올라온 날의 학기."""
+    sid = (known.get(cid) or {}).get("semester")
+    if terms.valid(sid):
+        return sid
+    first = min((t for t, _ in map(time_of, rows) if t), default=None)
+    try:
+        return terms.of(datetime.fromisoformat(first) if first else None)
+    except ValueError:
+        return terms.of(None)
+
+
 def _course_row(cid: str, name: str, known: dict[str, dict], rows: list[Any]) -> dict:
     base = known.get(cid) or {"id": cid, "name": name, "color": None, **_split_course(name)}
     kinds = {k: 0 for k in C.KIND_LABEL}
@@ -193,6 +224,7 @@ def _course_row(cid: str, name: str, known: dict[str, dict], rows: list[Any]) ->
     return {
         "id": cid, "name": base.get("name") or name, "short": base.get("short") or name,
         "code": base.get("code", ""), "section": base.get("section", ""), "color": base.get("color"),
+        "semester": (sid := semester_of(cid, known, rows)), "semesterName": terms.short(sid),
         "files": len(rows), "pages": pages, "byKind": kinds, "states": states,
         "uploads": sum(1 for r in rows if r["source"] == "upload"),
         "attention": attention,
@@ -203,15 +235,35 @@ def _course_row(cid: str, name: str, known: dict[str, dict], rows: list[Any]) ->
 
 # ---------------------------------------------------------------- 목록
 
+def _by_course(rows: Iterable[Any]) -> dict[str, list[Any]]:
+    out: dict[str, list[Any]] = {}
+    for r in rows:
+        out.setdefault(r["course_id"], []).append(r)
+    return out
+
+
+def _semesters(known: dict[str, dict], by_course: dict[str, list[Any]], current: str) -> tuple[dict[str, str], list[dict]]:
+    """({과목 id: 학기}, 학기 선택 목록 — count 는 그 학기의 자료 수)."""
+    of = {cid: semester_of(cid, known, by_course.get(cid, [])) for cid in {*known, *by_course}}
+    counts: dict[str, int] = {}
+    for cid, rs in by_course.items():
+        counts[of[cid]] = counts.get(of[cid], 0) + len(rs)
+    return of, terms.options(of.values(), current, counts)
+
+
 def overview(con: sqlite3.Connection, get_courses: Optional[CoursesGetter] = None,
              course: Optional[str] = None, kind: Optional[str] = None, q: Optional[str] = None,
-             scan: Optional[dict] = None) -> dict:
-    """자료 화면 한 판 — 과목 요약(목록 화면) + 고른 과목의 자료들 (Frontend-Route 9-2·9-3)."""
+             scan: Optional[dict] = None, semester: Optional[str] = "all", now: Optional[datetime] = None) -> dict:
+    """자료 화면 한 판 — 과목 요약(목록 화면) + 고른 과목의 자료들 (Frontend-Route 9-2·9-3).
+    semester: 학기 id · None(지금 학기) · 'all'(전부). 과목을 골랐으면 그 과목의 학기로 본다."""
     known = {str(c["id"]): c for c in (_safe_courses(get_courses))}
-    rows = store.all_rows(con)
-    by_course: dict[str, list[Any]] = {}
-    for r in rows:
-        by_course.setdefault(r["course_id"], []).append(r)
+    every = store.all_rows(con)
+    current = terms.of(now)
+    of, options = _semesters(known, _by_course(every), current)
+    sid = of.get(course) if course else None if semester == "all" else semester or current
+    rows = [r for r in every if sid is None or of[r["course_id"]] == sid]
+    known = {cid: c for cid, c in known.items() if sid is None or of[cid] == sid}
+    by_course = _by_course(rows)
 
     order = [cid for cid in known if cid in by_course] + [cid for cid in by_course if cid not in known]
     courses = [_course_row(cid, (by_course[cid][0]["course"] if by_course[cid] else ""), known, by_course[cid])
@@ -232,6 +284,7 @@ def overview(con: sqlite3.Connection, get_courses: Optional[CoursesGetter] = Non
         "scan": scan,
         "source": source_block(),
         "limits": {"maxFileMB": C.MAX_FILE_MB, "allowedExt": sorted(C.ALLOWED_EXT)},
+        "semester": sid, "semesters": options,           # 보고 있는 학기(전부면 null) · 고를 수 있는 학기
         "totals": totals(rows),
         "courses": courses,
         "materials": [view(r) for r in picked],
@@ -270,16 +323,19 @@ def source_block() -> dict:
     if exists:
         at = datetime.fromtimestamp(C.ECLASS_MANIFEST.stat().st_mtime).isoformat(timespec="seconds")
     return {"eclass": {"available": exists, "dataDir": str(C.ECLASS_DATA_DIR), "manifestAt": at,
-                       "note": "e클래스에서 파일을 받아오는 일은 F6 수집이 합니다 (대시보드의 'e클래스 동기화')"},
+                       "note": "e클래스에서 파일을 받아오는 일은 대시보드의 'e클래스 동기화'가 합니다"},
             "libraryDir": str(C.LIBRARY_DIR),
             "uploadDir": str(C.UPLOAD_DIR)}
 
 
-def status_summary(con: sqlite3.Connection) -> dict:
-    """/api/status 의 materials 칸 — 기능 타일 숫자 (F4-S01)."""
-    rows = store.all_rows(con)
-    t = totals(rows)
+def status_summary(con: sqlite3.Connection, get_courses: Optional[CoursesGetter] = None, now: Optional[datetime] = None) -> dict:
+    """/api/status 의 materials 칸 — 기능 타일 숫자 (F4-S01). 숫자는 지금 학기 것, 지난 학기는 semesters 의 count 로."""
+    every = store.all_rows(con)
+    current = terms.of(now)
+    of, options = _semesters({str(c["id"]): c for c in _safe_courses(get_courses)}, _by_course(every), current)
+    t = totals(r for r in every if of[r["course_id"]] == current)
     return {"available": True, "updatedAt": store.updated_at(con), "scannedAt": store.get_meta(con, "scanned_at"),
+            "semester": current, "semesters": options, "allFiles": len(every),
             "files": t["files"], "pages": t["pages"], "courses": t["courses"], "uploads": t["uploads"],
             "attention": t["attention"], "eclassAvailable": C.ECLASS_MANIFEST.exists()}
 
@@ -306,7 +362,7 @@ def file_target(con: sqlite3.Connection, material_id: str) -> tuple[Path, str, s
     path = catalog.material_path(row)
     if not path.is_file():
         raise NotFound(f"파일을 찾지 못했습니다: {row['title']}")
-    return path, row["title"], media_type(row["ext"])
+    return path, row["title"], media_type(path, row["ext"])
 
 
 # ---------------------------------------------------------------- 직접 추가·삭제

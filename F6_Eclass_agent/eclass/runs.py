@@ -42,7 +42,7 @@ def write_json(path: Path, obj: Any) -> None:
 
 # ---------------------------------------------------------------- 프로세스
 
-pid_alive = C.pid_alive          # 살아 있는 python 프로세스인가 — C0 osenv (Windows tasklist · 그 외 os.kill)
+pid_alive = C.pid_alive          # 살아 있는 python 프로세스인가 — C0 osenv
 
 
 # ---------------------------------------------------------------- 잠금

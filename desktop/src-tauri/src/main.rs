@@ -9,8 +9,10 @@
 //      종료 코드는 새 사이드카가 backend.log 에 적는다. 10분 안에 세 번 넘게 끝나면 그만두고 시작 화면에 알린다.
 //      (2026-11-11: 사이드카만 조용히 사라져 창이 127.0.0.1 연결 거부로 남았고, 로그에 언제·왜가 없었다)
 //   학교 사이트 등 바깥 주소는 앱 창이 아니라 기본 브라우저로 연다. 대시보드(127.0.0.1)에는 Tauri API 를 열지 않는다.
+//   강의자료 내려받기는 Windows 에서는 앱 창(WebView2)이 스스로 하고, 맥에서는 여기서 맡는다(on_download).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -20,9 +22,9 @@ use std::time::{Duration, Instant};
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::window::Color;
-use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, Url, Webview, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_opener::OpenerExt;
 
@@ -30,6 +32,8 @@ const READY_PREFIX: &str = "UNIVUS_READY ";
 // 디자인 v3 "Paper & Pine" 바탕색 (univ_us_local/frontend/DESIGN.md) — 종이 #F8F4F0 (다크 모드 없음)
 const PAPER: Color = Color(0xf8, 0xf4, 0xf0, 0xff);
 const HIDDEN_ARG: &str = "--hidden"; // 로그인할 때 자동 실행이면 창 없이 트레이로만
+// 창을 닫았을 때 아이콘이 남는 곳 — 안내 문구에 쓴다 (화면 쪽은 frontend/src/lib/os.ts)
+const TRAY_PLACE: &str = if cfg!(target_os = "macos") { "화면 위 메뉴 막대" } else { "작업 표시줄 오른쪽 아래" };
 
 // 뜻밖에 끝난 사이드카를 다시 띄우는 한도 — 이 시간 안에 이만큼 넘게 끝나면 고장으로 보고 그만둔다
 const RESTART_WINDOW: Duration = Duration::from_secs(10 * 60);
@@ -44,6 +48,10 @@ struct Sidecar {
     resume: Mutex<Option<String>>,       // 다시 띄운 뒤 돌아갈 대시보드 경로 (/exams?tab=… 등)
 }
 
+/// 내려받는 중인 파일 — 요청 주소 → 저장할 이름 (맥은 끝났을 때 어디에 저장했는지 알려 주지 않아 시작할 때 적어 둔다)
+#[derive(Default)]
+struct Downloads(Mutex<HashMap<String, String>>);
+
 /// 사이드카를 띄울 명령 — 설치본은 resources/sidecar/ 의 실행 파일.
 /// 디버그 빌드(`npm run dev` = tauri dev)는 저장소 소스를 desktop/sidecar/.venv(사이드카 빌드와 같은 venv)의 python 으로 바로 띄운다.
 /// UNIVUS_SIDECAR=<실행 파일> 이면 그것을 쓴다 — 묶은 사이드카(desktop/sidecar/dist)를 dev 껍데기로 시험할 때.
@@ -57,7 +65,7 @@ fn sidecar_command(app: &AppHandle) -> Result<Command, String> {
     let exe = if cfg!(windows) { "univus-backend.exe" } else { "univus-backend" };
     match app.path().resource_dir() {
         Ok(dir) if dir.join("sidecar").join(exe).exists() => Ok(exe_command(dir.join("sidecar").join(exe))),
-        _ => Err("로컬 서버 실행 파일을 찾지 못했습니다 — 앱을 다시 설치해 주세요".into()),
+        _ => Err("앱 파일 일부를 찾지 못했습니다 — 유니버스를 다시 설치해 주세요".into()),
     }
 }
 
@@ -113,7 +121,7 @@ fn start_sidecar(app: &AppHandle, restart_note: Option<String>) -> Result<(), St
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW — 콘솔 창을 띄우지 않는다 (디버그 빌드는 tauri dev 콘솔을 같이 쓴다)
     }
-    let mut child = cmd.spawn().map_err(|e| format!("로컬 서버를 시작하지 못했습니다: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| format!("앱 안의 프로그램을 켜지 못했습니다 — 유니버스를 다시 설치해 주세요 ({e})"))?;
     let pid = child.id();
     let stdout = child.stdout.take();
     app.state::<Sidecar>().child.lock().unwrap().replace(child);
@@ -141,7 +149,7 @@ fn start_sidecar(app: &AppHandle, restart_note: Option<String>) -> Result<(), St
                     }
                     let _ = w.navigate(u);
                 }
-                _ => show_status(&handle, "로컬 서버 응답을 읽지 못했습니다"),
+                _ => show_status(&handle, "준비됐다는 신호를 읽지 못했습니다 — 유니버스를 다시 실행해 주세요"),
             }
         }
     });
@@ -202,7 +210,7 @@ fn on_sidecar_exit(app: &AppHandle, status: std::io::Result<ExitStatus>) {
     };
     if !allowed {
         show_splash(app, Some(&format!(
-            "로컬 서버가 계속 멈춥니다 (종료 코드 {code}) — 트레이에서 종료한 뒤 다시 실행해 주세요 (로그: 앱 데이터 폴더/logs/backend.log)"
+            "유니버스가 자꾸 멈춥니다 — {TRAY_PLACE}의 유니버스 아이콘을 오른쪽 버튼으로 눌러 '종료'한 뒤 다시 실행해 주세요 (종료 코드 {code} · 자세한 기록: 앱 데이터 폴더의 logs/backend.log)"
         )));
         return;
     }
@@ -295,6 +303,30 @@ fn open_outside(app: &AppHandle, url: &Url) {
     }
 }
 
+/// 맥에서 내려받기 — 맥의 앱 창(WKWebView)은 맡아 주는 곳이 없으면 내려받기를 조용히 취소한다
+/// (강의자료 '내려받기'를 눌러도 아무 일도 일어나지 않았다, 2026-12-27 확인).
+/// '다운로드' 폴더에 저장하고(같은 이름이 있으면 번호가 붙는다), 끝나면 화면에 알린다 — 맥에는 브라우저 같은 내려받기 표시가 없다.
+/// 화면 쪽은 frontend/src/components/app/DownloadNotice.tsx.
+fn on_download(webview: Webview, event: DownloadEvent<'_>) -> bool {
+    let downloads = webview.state::<Downloads>();
+    match event {
+        DownloadEvent::Requested { url, destination } => {
+            if !is_local(&url) {
+                return false; // 앱 창에서 내려받는 것은 이 앱의 자료뿐이다 — 바깥 파일은 기본 브라우저가 연다
+            }
+            let name = destination.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            downloads.0.lock().unwrap().insert(url.to_string(), name);
+        }
+        DownloadEvent::Finished { url, success, .. } => {
+            let name = downloads.0.lock().unwrap().remove(url.as_str()).unwrap_or_default();
+            let detail = serde_json::json!({ "name": name, "ok": success });
+            let _ = webview.eval(format!("window.dispatchEvent(new CustomEvent('univus:download', {{ detail: {detail} }}))"));
+        }
+        _ => {}
+    }
+    true
+}
+
 /// macOS 가 다운로드 폴더 등에서 연 앱을 임시 경로(/private/var/folders/…/AppTranslocation/…)로 옮겨 실행했는지
 fn translocated() -> bool {
     std::env::current_exe().map(|p| p.to_string_lossy().contains("/AppTranslocation/")).unwrap_or(false)
@@ -351,12 +383,13 @@ fn main() {
         // 새 창 요청은 아래 on_new_window 가 받는다 — 바깥 주소는 기본 브라우저, 로컬 주소는 앱 창.
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .manage(Sidecar::default())
+        .manage(Downloads::default())
         .setup(|app| {
             let handle = app.handle().clone();
             let nav = handle.clone();
             let popup = handle.clone();
             let hidden = std::env::args().any(|a| a == HIDDEN_ARG);
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("유니버스")
                 .inner_size(1280.0, 860.0)
                 .min_inner_size(960.0, 640.0)
@@ -383,8 +416,11 @@ fn main() {
                         open_outside(&popup, &url);
                         NewWindowResponse::Deny
                     }
-                })
-                .build()?;
+                });
+            if cfg!(target_os = "macos") {
+                window = window.on_download(on_download); // Windows 는 앱 창이 스스로 저장하고 진행도 보여 준다 — 끼어들지 않는다
+            }
+            window.build()?;
             build_tray(&handle)?;
             if let Err(msg) = start_sidecar(&handle, None) {
                 show_status(&handle, &msg);

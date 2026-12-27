@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { BookOpen, CalendarDays, Gauge, Plus, RefreshCw, Target, X } from "lucide-react";
+import { ArrowsClockwiseIcon, CalendarDotsIcon, CaretLeftIcon, GaugeIcon, PencilSimpleIcon, PlusIcon, XIcon } from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader, Section } from "@/components/ui/Layout";
 import { Banner, EmptyState, ErrorPanel, SkeletonCards } from "@/components/ui/Feedback";
+import { CarryNote, PastTermBanner, TermEmpty, TermSelect } from "@/components/term/TermParts";
 import { Chip, DdayChip, CourseChip } from "@/components/ui/Chip";
 import { Modal } from "@/components/ui/Modal";
 import { Tabs } from "@/components/ui/Tabs";
@@ -21,12 +23,15 @@ import { ProgressPanel } from "@/components/exams/ProgressPanel";
 import { closeQuery, navigateQuery, useQueryParam, useQueryValue } from "@/lib/useQueryState";
 import { useIsXl } from "@/lib/useMediaQuery";
 import { useExamDetail, useExams, usePlanPreview } from "@/lib/useExams";
+import { useTerm, useTermLine, useTermParam } from "@/lib/useTerm";
+import { api } from "@/lib/api";
 import { hm, isPrep, type Exam, type ExamDetail, type ExamInput, type ExamsOverview, type PlanDay, type PlanOptionsInput, type PlanPreview } from "@/lib/exams";
 import { parseLocal } from "@/lib/dates";
 
 // /exams — 시험 목록 + 오른쪽 패널(옵션 → 미리보기 → 진도). 페이지를 옮기지 않고 `?exam=&step=` 으로 이어진다(10-2).
 // 미리보기와 등록을 나눈다 — 캘린더를 바꾸는 것은 `등록하기` 뿐이다 (F5 D3).
 // 계산·판정·경고 문구는 전부 서버(F5_Test_agent)가 만든 값을 그대로 그린다 (F5-R26).
+// 기본은 지금 학기(+ 아직 안 본 지난 학기 시험), 지난 학기는 `?semester=` 로 고른다 (F5-R08a · G8).
 
 const STEPS = ["options", "preview", "progress"] as const;
 type Step = (typeof STEPS)[number];
@@ -62,7 +67,9 @@ export default function ExamsPage() {
   const studyId = useQueryValue("study");      // 자료 체크 창 (2026-10-06)
   const settingUp = setup === "courses";
   const [review, setReview] = useQueryParam("review", "0", ["0", "1"] as const);
-  const [semester, setSemester] = useState<string | null>(null);
+  const [semester, setSemester] = useTermParam();
+  const reason = useTerm()?.reason;
+  const termLine = useTermLine(semester);
   const ex = useExams(semester);
   const { data, loading, error, busy } = ex;
   const isXl = useIsXl();
@@ -74,10 +81,26 @@ export default function ExamsPage() {
   const editing = all.find((e) => e.id === editId) ?? null;
   const list = review === "1" ? (data?.review ?? []) : (data?.exams ?? []);
 
-  // 시험이 사라졌는데 패널이 열려 있으면 닫는다 (다른 창에서 지웠을 때)
+  // 목록에 없는 시험이 열려 있다 — 알림·캘린더 링크에는 학기가 없으므로 지난 학기 시험이면 그 학기를 연다.
+  // 지워진 시험(다른 창에서)이거나 계획 패널이 없는 발표면 닫는다.
+  const shownTerm = data?.semester.id;
+  const prepOpen = all.some((e) => e.id === examId && isPrep(e));
   useEffect(() => {
-    if (examId && data && !selected) closeQuery(["exam", "step"]);
-  }, [examId, data, selected]);
+    if (!examId || !shownTerm || selected) return;
+    const close = () => closeQuery(["exam", "step"]);
+    if (prepOpen) return close();
+    let alive = true;
+    api.exam(examId).then((e) => {
+      if (!alive) return;
+      if (e.semester && e.semester !== shownTerm) setSemester(e.semester);
+      else close();
+    }, () => alive && close());
+    return () => {
+      alive = false;
+    };
+  }, [examId, shownTerm, selected, prepOpen, setSemester]);
+
+  const pickTerm = (id: string | null) => setSemester(id, { exam: null, step: null, review: null });
 
   const submitExam = useCallback(
     async (body: ExamInput, id?: string) => (id ? ex.patchExam(id, body) : ex.addExam(body)),
@@ -87,42 +110,27 @@ export default function ExamsPage() {
   return (
     <Page wide>
       <PageHeader
-        icon={<Target />}
+        icon={<CategoryIcon of="feature.exams" />}
         title="시험·발표"
-        subtitle={data ? `${data.semester.label} · 다가오는 시험·발표 ${data.counts.upcoming}건` : undefined}
-        meta={
-          data && data.semesters.length > 1 ? (
-            <select
-              className="field field-sm w-auto"
-              aria-label="학기"
-              value={semester ?? data.semester.id}
-              onChange={(e) => setSemester(e.target.value)}
-            >
-              {data.semesters.map((s) => (
-                <option key={s} value={s}>
-                  {s.replace("-", "-")}학기
-                </option>
-              ))}
-            </select>
-          ) : undefined
-        }
+        subtitle={data ? (semester ? `지난 시험·발표 ${data.counts.past}건` : ((!data.counts.upcoming && termLine) || `다가오는 시험·발표 ${data.counts.upcoming}건`)) : undefined}
+        meta={<TermSelect options={data?.semesters} value={semester} onChange={pickTerm} />}
         actions={
           <>
             {/* 공부만 보는 캘린더 — F5_Test_agent/web 에 있는 페이지를 이 서버가 /study-calendar 로 준다 */}
             <a className="btn btn-sm" href="/study-calendar">
-              <CalendarDays aria-hidden />
+              <CalendarDotsIcon aria-hidden />
               공부 캘린더
             </a>
             <button type="button" className="btn btn-sm" onClick={() => navigateQuery({ setup: "difficulty" }, "push")}>
-              <Gauge aria-hidden />
+              <GaugeIcon aria-hidden />
               난이도 시간 설정
             </button>
             <button type="button" className="btn btn-sm" onClick={() => void ex.sync()} disabled={busy}>
-              <RefreshCw aria-hidden />
+              <ArrowsClockwiseIcon aria-hidden />
               공지에서 찾기
             </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => navigateQuery({ new: "exam" }, "push")}>
-              <Plus aria-hidden />
+              <PlusIcon aria-hidden />
               시험·발표 추가
             </button>
           </>
@@ -130,7 +138,9 @@ export default function ExamsPage() {
       />
 
       <div className="mb-5 space-y-3">
-        {data && !data.source.eclass.available && (
+        {semester && <PastTermBanner semester={semester} onBack={() => pickTerm(null)} />}
+        <CarryNote count={all.length} />
+        {data && !data.source.eclass.available && !reason && (
           <Banner tone="info">e클래스 공지를 아직 받지 않았습니다 — 대시보드에서 e클래스 동기화를 한 번 하면 시험을 자동으로 찾습니다.</Banner>
         )}
         {data && data.counts.review > 0 && review !== "1" && (
@@ -145,12 +155,12 @@ export default function ExamsPage() {
             공지에서 찾은 시험 {data.counts.review}건 — 확인이 필요합니다
           </Banner>
         )}
-        {data?.defaults?.hints.map((h) => (
+        {!semester && data?.defaults?.hints.map((h) => (
           <Banner key={h} tone="neutral">
             {h}
           </Banner>
         ))}
-        {data?.defaults && data.defaults.auto > 0 && review !== "1" && (
+        {!semester && data?.defaults && data.defaults.auto > 0 && review !== "1" && (
           <Banner
             tone="neutral"
             action={
@@ -169,10 +179,11 @@ export default function ExamsPage() {
         )}
         {review === "1" && (
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReview("0")}>
-            ← 전체 시험으로
+            <CaretLeftIcon aria-hidden />
+            전체 시험으로
           </button>
         )}
-        {data && data.today.blocks.length > 0 && <TodayStrip today={data.today} />}
+        {!semester && data && data.today.blocks.length > 0 && <TodayStrip today={data.today} />}
       </div>
 
       {error ? (
@@ -182,27 +193,14 @@ export default function ExamsPage() {
           <div className="space-y-3">
             {loading ? (
               <SkeletonCards count={3} />
-            ) : list.length === 0 ? (
-              <EmptyState
-                icon={<Target />}
-                title={review === "1" ? "확인이 필요한 시험이 없습니다" : "등록된 시험·발표가 없습니다"}
-                action={
-                  review === "1" ? undefined : (
-                    <>
-                      <button type="button" className="btn btn-sm" onClick={() => void ex.sync()} disabled={busy}>
-                        <RefreshCw aria-hidden />
-                        공지에서 찾기
-                      </button>
-                      <button type="button" className="btn btn-primary btn-sm" onClick={() => navigateQuery({ new: "exam" }, "push")}>
-                        <Plus aria-hidden />
-                        시험·발표 추가
-                      </button>
-                    </>
-                  )
-                }
-              >
-                {review === "1" ? "공지에서 찾은 시험을 모두 확인했습니다" : "e클래스 공지에서 자동으로 찾거나 직접 추가하세요"}
+            ) : list.length === 0 && review === "1" ? (
+              <EmptyState icon={<CategoryIcon of="feature.exams" />} title="확인이 필요한 시험이 없습니다">
+                공지에서 찾은 시험을 모두 확인했습니다
               </EmptyState>
+            ) : all.length === 0 ? (
+              <TermEmpty icon={<CategoryIcon of="feature.exams" />} noun="시험·발표" options={data?.semesters} semester={semester} onTerm={pickTerm} />
+            ) : list.length === 0 ? (
+              !semester && <EmptyState compact icon={<CategoryIcon of="feature.exams" />} title="다가오는 시험·발표가 없습니다" />
             ) : (
               list.map((e) => (
                 <ExamCard
@@ -219,7 +217,7 @@ export default function ExamsPage() {
             )}
 
             {review !== "1" && data && data.past.length > 0 && (
-              <details className="card px-4 py-3">
+              <details className="card px-4 py-3" open={!!semester}>
                 <summary className="cursor-pointer text-[14px] font-semibold text-muted">지난 시험 {data.past.length}건</summary>
                 <div className="mt-3 space-y-3">
                   {data.past.map((e) => (
@@ -332,7 +330,8 @@ export default function ExamsPage() {
             {pendingDelete.isAuto && (
               <p className="text-muted">
                 임의로 잡아 둔 일정입니다 — 지우면 이 과목은 {pendingDelete.typeLabel}을(를) 안 보는 것으로 둡니다(과목별 시험에서 다시 켤 수 있습니다).
-                날짜만 틀렸다면 지우지 말고 ✏로 고치세요.
+                날짜만 틀렸다면 지우지 말고 카드의 수정 버튼(
+                <PencilSimpleIcon aria-hidden className="inline h-3.5 w-3.5 align-[-2px]" />)으로 고치세요.
               </p>
             )}
           </div>
@@ -347,7 +346,7 @@ function TodayStrip({ today }: { today: ExamsOverview["today"] }) {
   return (
     <div className="card flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
       <span className="flex items-center gap-1.5 text-[13px] font-bold text-study">
-        <BookOpen className="size-4" aria-hidden />
+        <CategoryIcon of="day.study" className="size-5" />
         오늘 공부
       </span>
       {today.blocks.map((b) => (
@@ -435,7 +434,7 @@ function PlanPanel({
       title={`${exam.course} ${exam.typeLabel}`}
       action={
         <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label="패널 닫기" onClick={() => closeQuery(["exam", "step"])}>
-          <X aria-hidden />
+          <XIcon aria-hidden />
         </button>
       }
     >

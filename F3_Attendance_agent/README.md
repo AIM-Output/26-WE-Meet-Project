@@ -9,6 +9,7 @@
 - **종강 공지 → 그 뒤 휴강** (2026-11-27, F3-R18). 학사일정보다 일찍 끝나는 과목은 e클래스 공지의 마지막 수업 날 뒤 회차를 모두 휴강으로 센다. 공지가 없으면 '종강일 지정'.
 - **기본값을 출석으로** (2026-11-27, F3-R27). 켜 두면 앱을 켤 때마다(켜 둔 채라면 날이 바뀔 때 하루 한 번 — 2026-11-29) 그 시각까지 끝난 수업 중 입력이 없는 것을 출석으로 적는다. 빠진 날만 고치면 된다.
 - **공결 신청 바로가기** (2026-12-16, F3-R28). 출결 화면 머리의 `공결 신청` 이 학교 내 학사행정의 공결(출석인정) 신청 화면을 연다. 여기 적는 '공결'은 내 기록일 뿐이고 인정은 학교에 신청해야 받는다.
+- **학기가 바뀌면** (2026-12-26, F3-R19 · 전역 G8). 과목은 e클래스가 말한 그 과목의 학기에 들어가고, 지난 학기의 시간표·출결은 제자리에 남는다. 지금 학기는 C1 `calendar_core.terms` 가 정한다(종강 다음 날부터 계절학기) — 계절학기도 학사일정 기간과 시간표 조회(하계·동계)로 회차를 만든다.
 - **전 학과 점검 G7** (2026-11-27). 2026-2 학부시간표 26개 대학·3,502개 분반의 강의시간을 모두 읽는다(0교시 포함). 아래 '전 학과 점검'.
 - **계산은 규칙 기반 코드 하나**(`attendance/calc.py`)뿐이다. LLM 을 쓰지 않는다 (F3-R37).
 - **설치할 것이 없다** — 전부 표준 라이브러리. 시간표 조회도 로그인이 필요 없는 공개 화면이라 브라우저·SSO 세션을 빌리지 않는다.
@@ -28,7 +29,7 @@ F3_Attendance_agent/
 │   ├── jobs.py              '시간표 자동으로 가져오기' 백그라운드 작업 (백엔드 안의 스레드)
 │   ├── api.py               FastAPI 라우터 (univ_us_local 이 include) + on_launch(앱을 켤 때 기본값 출석)
 │   └── __main__.py          명령줄
-├── tests/                   pytest 128개 (파서·0교시 · 조회 응답 · 공지 휴강·종강 · 회차 · 계산 규칙과 6절 예시 · 사용자 조작 · 경고 · 기본값 출석 · 이전 · 가져오기 배관)
+├── tests/                   pytest 138개 (파서·0교시 · 조회 응답 · 공지 휴강·종강 · 회차 · 계산 규칙과 6절 예시 · 사용자 조작 · 경고 · 기본값 출석 · 이전 · 가져오기 배관 · 학기 바뀜 `test_semesters.py`)
 └── data/  state/            (gitignore) 내 출결 기록 · 시간표 가져오기 로그
 ```
 
@@ -153,7 +154,7 @@ F3 에서 소속에 따라 달라지는 것은 **시간표 조회**(요일·교�
 - 휴강으로 바꿔도 출결 기록은 지우지 않는다(풀면 다시 보인다). 맞는 날이 사라진 기록은 '떠 있는 기록'으로 남긴다.
 - 누적 숫자 직접 수정(F3-R23)은 회차 기록과의 **차이만** `직접 조정` 으로 저장한다 — 가짜 결석 회차를 만들지 않는다.
 - 종강 뒤 회차(F3-R18)도 휴강 칩을 다시 누르면 '수업함'(종강 뒤였지만 수업함으로 바꿈). 과목 단위로는 `적용 안 함`·`종강일 지정`·`지정 지우기`(`courses.early_end`).
-- **기본값 출석**(F3-R27): 켜 두면 **앱을 켤 때마다**(백엔드가 뜰 때 `api.on_launch` — 처음 실행·로그인 자동 실행·사이드카 재시작) 그 시각까지 **끝난** 이번 학기 회차 중 출결이 비어 있는 것을 출석으로 적는다(`marks.filled_by = 'default'`). 휴강·종강 뒤·아직 안 끝난 수업·계산 제외 과목은 건너뛴다. 켜는 순간에도 한 번 채운다. 칩을 누르면 내가 적은 것(`filled_by` NULL)이 되고, 메모만 바꾸면 표시는 남는다. 끌 때 `revert` 면 이 학기에 기본값으로 적은 출석만 미입력으로 돌린다. 앱이 트레이에 계속 떠 있으면 **날이 바뀔 때 하루 한 번**(`service.fill_if_new_day` — `/api/status`·`/summary` 가 마지막으로 채운 날이 오늘보다 앞인 것을 보면, 2026-11-29 사용자 결정). 채웠으면 backend.log 에 `기본값 출석(앱을 켤 때|날이 바뀌어) — … N회`.
+- **기본값 출석**(F3-R27): 켜 두면 **앱을 켤 때마다**(백엔드가 뜰 때 `api.on_launch` — 처음 실행·로그인 자동 실행·사이드카 재시작) 그 시각까지 **끝난** 이번 학기(와 끝난 지 14일 안인 학기 — `AFTER_TERM_DAYS`, e클래스가 막 끝난 학기를 함께 모으는 날수와 같다) 회차 중 출결이 비어 있는 것을 출석으로 적는다(`marks.filled_by = 'default'`). 휴강·종강 뒤·아직 안 끝난 수업·계산 제외 과목은 건너뛴다. 켜는 순간에도 한 번 채운다. 칩을 누르면 내가 적은 것(`filled_by` NULL)이 되고, 메모만 바꾸면 표시는 남는다. 끌 때 `revert` 면 보고 있는 학기에 기본값으로 적은 출석만 미입력으로 돌린다. 앱이 트레이에 계속 떠 있으면 **날이 바뀔 때 하루 한 번**(`service.fill_if_new_day` — `/api/status`·`/summary` 가 마지막으로 채운 날이 오늘보다 앞인 것을 보면, 2026-11-29 사용자 결정). 채웠으면 backend.log 에 `기본값 출석(앱을 켤 때|날이 바뀌어) — … N회`.
 - 옛 기록(2026-09-28 판, 회차 id 에 교시가 있던 것·조퇴)은 DB 를 처음 열 때 옮긴다(`store._migrate` — 조퇴는 지각으로). v3(2026-11-27)은 `courses.early_end`·`marks.filled_by` 칸만 더한다.
 
 ## 대시보드와 잇는 법
@@ -170,13 +171,13 @@ F3 에서 소속에 따라 달라지는 것은 **시간표 조회**(요일·교�
 
 | 메서드 | 경로 | 내용 |
 |---|---|---|
-| GET | `/api/attendance/summary?semester=` | 학기(범위·휴업일·보강일) · 과목(설정·시간표·회차·집계·공지 확인 필요·`earlyEnd` 종강) · 합계 · 교시 시각 · 학사경고 · `defaultPresent`(켜짐·마지막으로 채운 때·기본값으로 적은 수) · `excusedApply`(공결 신청 바로가기 — 화면 주소·메뉴 경로·신청 기한) |
+| GET | `/api/attendance/summary?semester=` | (비우면 지금 학기, 모양이 다르면 422) 학기(범위·휴업일·보강일) · 과목(설정·시간표·회차·집계·공지 확인 필요·`earlyEnd` 종강) · 합계 · 교시 시각 · 학사경고 · `defaultPresent`(켜짐·마지막으로 채운 때·기본값으로 적은 수) · `excusedApply`(공결 신청 바로가기 — 화면 주소·메뉴 경로·신청 기한) |
 | GET | `/api/attendance/sessions?course=&from=&to=` | 회차 목록 |
 | PATCH | `/api/attendance/sessions/{id}` | 출결 `{attendance: present\|absent\|late\|excused\|null}` · 휴강/풀기 `{state: canceled\|scheduled}` (같이 보내면 휴강 풀고 출결) · 메모 `{memo}` |
 | POST | `/api/attendance/sessions/bulk` | 몰아서 입력 `{items: [{id, attendance}]}` (적을 수 없는 회차는 건너뛰고 알려 준다) |
 | POST / DELETE | `/api/attendance/sessions[/{id}]` | 보강 추가 `{courseId, date, periods, memo?}` / 내가 추가한 보강 지우기 |
 | PATCH | `/api/attendance/courses/{id}` | `limitRatio` · `lateToAbsence`(0 = 환산 안 함) · `adjust: {absent, late}` · `excluded` · 종강 `earlyEnd: {date}`(마지막 수업 날 지정) \| `{ignore: true}`(지금 걸린 공지의 종강 안 씀) \| `null`(공지대로) |
-| PUT | `/api/attendance/default-present` | 기본값 출석 `{enabled, revert?}` — 켜면 그 순간까지 끝난 수업을 채움 · `revert` 면 이 학기에 기본값으로 적은 출석을 미입력으로 |
+| PUT | `/api/attendance/default-present` | 기본값 출석 `{enabled, revert?, semester?}` — 켜면 그 순간까지 끝난 수업을 채움 · `revert` 면 그 학기(비우면 지금 학기)에 기본값으로 적은 출석을 미입력으로 |
 | POST / DELETE | `/api/attendance/courses[/{id}]` | 수기 과목 추가(`mc:` id) / 지우기 |
 | PUT | `/api/attendance/timetable` | 시간표 저장 `{courses: [{courseId, meetings}], validFrom?}` → 회차 재생성 결과 |
 | DELETE | `/api/attendance/timetable/{courseId}` | 자동값으로 되돌리기 |
@@ -184,7 +185,7 @@ F3 에서 소속에 따라 달라지는 것은 **시간표 조회**(요일·교�
 | PUT | `/api/attendance/semester` | 개강·종강·휴업일 직접 입력 |
 | GET / PUT / DELETE | `/api/attendance/periods` | 교시 ↔ 시각 / 고치기 / 학교 기본값으로 |
 | GET | `/api/attendance/today` | 오늘 수업 + 위험 과목 (C4 브리핑·F9 대화용) |
-| GET | `/api/attendance/alerts` | 만든 경고 이력 |
+| GET | `/api/attendance/alerts` | 만든 경고 이력 (경고는 이번 학기 과목만 만든다) |
 
 ## 지키는 선
 

@@ -3,29 +3,30 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDownAZ,
-  BookOpen,
-  Clock,
-  Download,
-  ExternalLink,
-  FileText,
-  LayoutDashboard,
-  Lock,
-  RefreshCw,
-  Search,
-  Trash2,
-  Upload,
-} from "lucide-react";
+  ArrowsClockwiseIcon,
+  ArrowSquareOutIcon,
+  ClockIcon,
+  DownloadSimpleIcon,
+  LockSimpleIcon,
+  MagnifyingGlassIcon,
+  SortAscendingIcon,
+  SquaresFourIcon,
+  TrashIcon,
+  UploadSimpleIcon,
+} from "@/components/ui/icons";
+import { CategoryIcon, fileMark } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader } from "@/components/ui/Layout";
 import { Tabs } from "@/components/ui/Tabs";
 import { Banner, EmptyState, ErrorPanel, SkeletonList } from "@/components/ui/Feedback";
 import { Chip, StatusBadge } from "@/components/ui/Chip";
 import { Modal } from "@/components/ui/Modal";
 import { useAppData } from "@/components/app/AppData";
+import { PastTermBanner, TermEmpty, TermSelect } from "@/components/term/TermParts";
 import { api } from "@/lib/api";
 import { fmtMD, parseLocal } from "@/lib/dates";
 import { useStored } from "@/lib/storage";
 import { useMaterials } from "@/lib/useMaterials";
+import { useTermLine, useTermParam } from "@/lib/useTerm";
 import {
   KIND_FILTERS,
   KIND_TONE,
@@ -47,6 +48,7 @@ import { closeQuery, navigateQuery, useQueryValue } from "@/lib/useQueryState";
 // 내려받는 것이 전부다(F4-R01·R02·R04·R07·R08·R50~R52 · S01·S02·S05). 요약·예상 문제·질문(RAG)은 2026-11-28 정의에서
 // 폐기 — 탭·첫 사용 동의·예시 데이터를 같이 걷어냈다.
 // 과목 화면의 `←` 는 과목 목록으로, 대시보드는 오른쪽 위 버튼으로 간다 (2026-11-28 사용자 요청).
+// 과목 목록은 학기별이다 — 비우면 지금 학기, 지난 학기는 ?semester= 로 고른다 (F4-R09). 과목 화면은 어느 학기 과목이든 그대로 열린다.
 
 export default function CoursesPage() {
   const courseId = useQueryValue("course");
@@ -62,28 +64,31 @@ export default function CoursesPage() {
 
 function CourseList() {
   const { syncing, startSync } = useAppData();
-  const { data, loading, error, busy, reload, rescan } = useMaterials();
+  const [semester, setSemester] = useTermParam();
+  const termLine = useTermLine(semester);
+  const { data, loading, error, busy, reload, rescan } = useMaterials(null, null, semester);
   const courses = data?.courses ?? [];
   const withFiles = courses.filter((c) => c.files > 0);
 
   return (
     <>
       <PageHeader
-        icon={<BookOpen />}
+        icon={<CategoryIcon of="feature.courses" />}
         title="강의자료"
         subtitle={
-          data
+          data?.totals.files
             ? `${data.totals.files}개 자료 · ${data.totals.pages}쪽 · ${data.totals.courses}과목`
-            : "과목을 고르면 자료를 보고 열어 볼 수 있습니다"
+            : (termLine ?? "과목을 고르면 자료를 보고 열어 볼 수 있습니다")
         }
         actions={
           <>
+            <TermSelect options={data?.semesters} value={semester} onChange={setSemester} />
             <button type="button" className="btn btn-sm" onClick={() => rescan()} disabled={busy}>
-              <RefreshCw aria-hidden />
+              <ArrowsClockwiseIcon aria-hidden />
               다시 훑기
             </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => void startSync()} disabled={syncing}>
-              <Download aria-hidden />
+              <DownloadSimpleIcon aria-hidden />
               {syncing ? "가져오는 중…" : "e클래스에서 가져오기"}
             </button>
           </>
@@ -95,30 +100,22 @@ function CourseList() {
         <SkeletonList rows={4} />
       ) : (
         <>
-          {data && !data.source.eclass.available && (
+          {semester && (
+            <div className="mb-4">
+              <PastTermBanner semester={semester} onBack={() => setSemester(null)} />
+            </div>
+          )}
+          {data && !data.source.eclass.available && withFiles.length > 0 && (
             <Banner tone="warn" className="mb-4">
               아직 e클래스에서 자료를 받은 적이 없습니다 — <b>e클래스에서 가져오기</b>를 한 번 눌러 주세요.
             </Banner>
           )}
-          {withFiles.length === 0 ? (
-            <EmptyState
-              icon={<BookOpen />}
-              title="강의자료가 없습니다"
-              action={
-                <>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => void startSync()} disabled={syncing}>
-                    e클래스 동기화
-                  </button>
-                  <Link href="/settings/sources" className="btn btn-sm">
-                    수집 원천 설정
-                  </Link>
-                </>
-              }
-            >
-              e클래스 동기화를 하면 과목별 강의자료·첨부파일이 여기 모입니다
-            </EmptyState>
-          ) : (
-            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {withFiles.length === 0 && (
+            <TermEmpty icon={<CategoryIcon of="feature.courses" />} noun="강의자료" options={data?.semesters} semester={semester} onTerm={setSemester} />
+          )}
+          {/* 자료가 아직 없는 과목도 카드는 둔다 — 과목 화면에서 파일을 직접 추가할 수 있다 */}
+          {courses.length > 0 && (
+            <ul className={`grid gap-3 sm:grid-cols-2 lg:grid-cols-3 ${withFiles.length === 0 ? "mt-4" : ""}`}>
               {courses.map((c) => (
                 <li key={c.id}>
                   <button
@@ -132,7 +129,7 @@ function CourseList() {
                       <span className="ml-auto text-[12px] text-faint">{c.code}</span>
                     </span>
                     <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
-                      <FileText className="size-4" aria-hidden />
+                      <CategoryIcon of="eclass.material" className="size-5" />
                       자료 <b className="num text-text">{c.files}</b>
                       {c.pages > 0 && <span className="num text-faint">· {c.pages}쪽</span>}
                       {c.attention > 0 && (
@@ -165,10 +162,10 @@ function CourseList() {
 /* ---------------------------------------------------------------- 과목 화면 (F4-S02) */
 
 function CourseDetail({ id }: { id: string }) {
-  const { courses } = useAppData();
+  const { allCourses } = useAppData();
   const m = useMaterials(id);
   const mine = m.data?.courses.find((c) => c.id === id);
-  const course = courses.find((c) => c.id === id);
+  const course = allCourses.find((c) => c.id === id);
   const title = mine?.short || course?.short || "과목";
 
   return (
@@ -177,12 +174,12 @@ function CourseDetail({ id }: { id: string }) {
         // `←` 는 과목 목록으로 — 목록에서 push 로 들어왔으면 뒤로가기, 주소로 바로 들어왔으면 course 를 지운다.
         // 예전 탭 주소(?tab=summary 등)가 남아 있어도 같이 지운다.
         back={{ label: "과목 목록", onClick: () => closeQuery(["course", "tab"]) }}
-        icon={<BookOpen />}
+        icon={<CategoryIcon of="feature.courses" />}
         title={title}
         subtitle={mine ? `${mine.files}개 자료 · ${mine.pages}쪽${mine.code ? ` · ${mine.code}` : ""}` : course?.code}
         actions={
           <Link href="/" className="btn btn-sm">
-            <LayoutDashboard aria-hidden />
+            <SquaresFourIcon aria-hidden />
             대시보드
           </Link>
         }
@@ -194,9 +191,9 @@ function CourseDetail({ id }: { id: string }) {
 
 /* ---------------------------------------------------------------- 자료 목록 (F4-S02 · R50·R51) */
 
-const SORT_ITEMS: { key: MaterialSort; label: string; hint: string; icon: typeof Clock }[] = [
-  { key: "time", label: "시간순", hint: "e클래스에 올라온 순서 — 먼저 올라온 자료가 위", icon: Clock },
-  { key: "name", label: "이름순", hint: "파일 이름순 — 숫자는 크기대로(2강 → 10강)", icon: ArrowDownAZ },
+const SORT_ITEMS: { key: MaterialSort; label: string; hint: string; icon: typeof ClockIcon }[] = [
+  { key: "time", label: "시간순", hint: "e클래스에 올라온 순서 — 먼저 올라온 자료가 위", icon: ClockIcon },
+  { key: "name", label: "이름순", hint: "파일 이름순 — 숫자는 크기대로(2강 → 10강)", icon: SortAscendingIcon },
 ];
 
 function MaterialList({ courseId, m }: { courseId: string; m: ReturnType<typeof useMaterials> }) {
@@ -272,15 +269,15 @@ function MaterialList({ courseId, m }: { courseId: string; m: ReturnType<typeof 
         />
         <label className="relative ml-auto">
           <span className="sr-only">자료 검색</span>
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
+          <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
           <input className="field field-sm w-44 pl-8" placeholder="파일 이름" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         <button type="button" className="btn btn-sm" onClick={() => void m.rescan()} disabled={m.busy} title="수집 폴더를 다시 훑습니다">
-          <RefreshCw aria-hidden />
+          <ArrowsClockwiseIcon aria-hidden />
           다시 훑기
         </button>
         <label className="btn btn-primary btn-sm cursor-pointer">
-          <Upload aria-hidden />
+          <UploadSimpleIcon aria-hidden />
           파일 추가
           <input
             type="file"
@@ -297,7 +294,7 @@ function MaterialList({ courseId, m }: { courseId: string; m: ReturnType<typeof 
 
       {files.length === 0 ? (
         <EmptyState
-          icon={<FileText />}
+          icon={<CategoryIcon of="feature.courses" />}
           title="이 과목의 강의자료가 없습니다"
           action={
             <button type="button" className="btn btn-primary btn-sm" onClick={() => void startSync()} disabled={syncing}>
@@ -308,7 +305,7 @@ function MaterialList({ courseId, m }: { courseId: string; m: ReturnType<typeof 
           e클래스 동기화로 자료를 받아오거나, 파일을 이 영역에 끌어다 놓아 직접 추가하세요
         </EmptyState>
       ) : shown.length === 0 ? (
-        <EmptyState compact icon={<Search />} title="조건에 맞는 자료가 없습니다" />
+        <EmptyState compact icon={<CategoryIcon of="feature.courses" />} title="조건에 맞는 자료가 없습니다" />
       ) : (
         <ul className="overflow-hidden rounded-xl border border-border bg-surface">
           {shown.map((f) => (
@@ -322,7 +319,8 @@ function MaterialList({ courseId, m }: { courseId: string; m: ReturnType<typeof 
       </p>
       {m.data && (
         <p className="hint mt-1 text-center">
-          보관함: <code className="text-faint">{m.data.source.libraryDir}</code> — e클래스에서 받은 자료를 여기로 들여옵니다
+          {/* 보관함 폴더 경로는 적지 않는다 — 경로에 기능 번호가 든 폴더 이름이 있고, 사용자가 그 폴더를 열 일이 없다 (2026-12-27) */}
+          e클래스에서 받은 자료는 이 PC 의 앱 데이터 폴더에 보관합니다
           {m.data.source.eclass.manifestAt && ` · 마지막 수집 ${m.data.source.eclass.manifestAt.replace("T", " ").slice(0, 16)}`}
         </p>
       )}
@@ -338,12 +336,12 @@ function MaterialRow({ m, onDelete, busy }: { m: MaterialItem; onDelete: () => v
   const origin = m.post || m.activity;
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3 last:border-b-0">
-      <FileText className="size-5 flex-none text-faint" aria-hidden />
+      <CategoryIcon of={fileMark(m.ext)} className="size-7" aria-label={m.ext} />
       <button
         type="button"
         className="min-w-0 flex-1 text-left"
         onClick={() => navigateQuery({ file: m.id }, "push")}
-        title={m.viewable ? "앱 안에서 열기" : "이 형식은 내려받아서 봅니다"}
+        title={m.viewable ? "앱 안에서 열기" : m.missing ? "파일 없음" : "이 형식은 내려받아서 봅니다"}
       >
         <span className="block truncate text-[14px] font-semibold hover:text-primary">{m.title}</span>
         <span className="block truncate text-[12px] text-faint">
@@ -360,15 +358,18 @@ function MaterialRow({ m, onDelete, busy }: { m: MaterialItem; onDelete: () => v
       </Chip>
       {m.state !== "ok" && <StatusBadge tone={STATE_TONE[m.state]}>{m.stateLabel}</StatusBadge>}
       <span className="flex flex-none items-center gap-1">
-        <a
-          className="btn btn-ghost btn-icon btn-sm"
-          href={m.downloadUrl}
-          download={m.title}
-          aria-label={`${m.title} 내려받기`}
-          title="내려받기"
-        >
-          <Download aria-hidden />
-        </a>
+        {/* 파일이 없는 자료는 내려받을 것이 없다 — 맥에서는 서버의 오류 글이 그 이름으로 저장된다 */}
+        {!m.missing && (
+          <a
+            className="btn btn-ghost btn-icon btn-sm"
+            href={m.downloadUrl}
+            download={m.title}
+            aria-label={`${m.title} 내려받기`}
+            title="내려받기"
+          >
+            <DownloadSimpleIcon aria-hidden />
+          </a>
+        )}
         {m.eclassUrl && (
           <a
             className="btn btn-ghost btn-icon btn-sm"
@@ -378,7 +379,7 @@ function MaterialRow({ m, onDelete, busy }: { m: MaterialItem; onDelete: () => v
             aria-label={`${m.title} e클래스에서 보기`}
             title="e클래스에서 보기"
           >
-            <ExternalLink aria-hidden />
+            <ArrowSquareOutIcon aria-hidden />
           </a>
         )}
         {m.canDelete ? (
@@ -391,11 +392,11 @@ function MaterialRow({ m, onDelete, busy }: { m: MaterialItem; onDelete: () => v
             onClick={() => (confirm ? onDelete() : setConfirm(true))}
             onBlur={() => setConfirm(false)}
           >
-            <Trash2 aria-hidden />
+            <TrashIcon aria-hidden />
           </button>
         ) : (
           <span className="grid size-8 place-items-center" title="e클래스 수집분은 원본이 그쪽이라 지울 수 없습니다">
-            <Lock className="size-3.5 text-faint" aria-label="삭제 잠김" />
+            <LockSimpleIcon className="size-3.5 text-faint" aria-label="삭제 잠김" />
           </span>
         )}
       </span>
@@ -442,14 +443,16 @@ function SourceViewer() {
             </span>
             {m.eclassUrl && (
               <a className="btn" href={m.eclassUrl} target="_blank" rel="noopener noreferrer">
-                <ExternalLink aria-hidden />
+                <ArrowSquareOutIcon aria-hidden />
                 e클래스에서 보기
               </a>
             )}
-            <a className="btn btn-primary" href={m.downloadUrl} download={m.title}>
-              <Download aria-hidden />
-              내려받기
-            </a>
+            {!m.missing && (
+              <a className="btn btn-primary" href={m.downloadUrl} download={m.title}>
+                <DownloadSimpleIcon aria-hidden />
+                내려받기
+              </a>
+            )}
           </>
         )
       }
@@ -457,7 +460,7 @@ function SourceViewer() {
       {error ? (
         <div className="grid place-items-center rounded-lg border border-border bg-surface-2 p-8 text-center text-[14px] text-muted">
           <div>
-            <FileText className="mx-auto mb-2 size-8 text-faint" aria-hidden />
+            <CategoryIcon of="file.etc" className="mx-auto mb-2 size-10" />
             원문을 열지 못했습니다 — {error}
           </div>
         </div>
@@ -468,8 +471,14 @@ function SourceViewer() {
       ) : (
         <div className="grid place-items-center rounded-lg border border-border bg-surface-2 p-10 text-center text-[14px] text-muted">
           <div>
-            <FileText className="mx-auto mb-2 size-8 text-faint" aria-hidden />
-            <b className="text-text">{m.ext}</b> 는 앱 안에서 바로 열 수 없습니다 — 내려받아서 보세요.
+            <CategoryIcon of={fileMark(m.ext)} className="mx-auto mb-2 size-10" />
+            {m.missing ? (
+              m.note
+            ) : (
+              <>
+                <b className="text-text">{m.ext}</b> 파일은 앱 안에서 바로 열 수 없습니다 — 내려받아서 보세요.
+              </>
+            )}
             <p className="mt-1 text-[13px]">
               {pagesText(m)} · {sizeText(m)}
             </p>

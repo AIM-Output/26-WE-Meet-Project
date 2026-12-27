@@ -2,7 +2,7 @@
    색·모서리·그림자는 앱의 디자인 v3 "Paper & Pine"(univ_us_local/frontend/DESIGN.md · globals.css)에서 가져왔다.
    다크 모드는 두지 않는다. 인라인 스타일은 쓰지 않는다(_headers 의 CSP 가 막는다).
 
-   층(z-index): 종이 결 -1 · 책 안(쪽 1~16, 책등 그림자 24, 모서리 버튼 26) · 떠 있는 헤더 30 · 건너뛰기 링크 40 */
+   층(z-index): 종이 결·책 그림자 -1 · 색인표 0 · 책 1(안쪽: 쪽 1~16, 책등 그늘 24, 모서리 버튼 26) · 떠 있는 헤더 30 · 건너뛰기 링크 40 */
 
 @font-face {
   font-family: 'Plus Jakarta Sans';
@@ -40,6 +40,14 @@
   --sand-text: #7a5c40;
   --accent: #b4532a;
   --accent-text: #9c441f;
+
+  /* 색연필 — 그림의 물감과 아이콘의 칠이 같이 쓴다 (앱 globals.css 의 --crayon-* 와 같은 값) */
+  --crayon-green: #d2ddd8;
+  --crayon-blue: #c5d5e0;
+  --crayon-yellow: #e8d6ae;
+  --crayon-rose: #ebccd3;
+  --crayon-apricot: #f0cdbb;
+  --crayon-sand: #e6d6c2;
 
   /* 그림자는 종이색(따뜻한 갈색)으로 물들인다 */
   --shadow-card: 0 1px 2px rgba(74, 58, 38, 0.05);
@@ -204,11 +212,7 @@ button {
   width: 18px;
   height: 18px;
   flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  fill: currentColor;
 }
 
 .btn--primary {
@@ -237,6 +241,28 @@ button {
   min-height: 40px;
   padding: 0 14px;
   font-size: 14.5px;
+}
+
+/* ---------- 아이콘 (Phosphor duotone) ----------
+   소나무색 펜 선 + 색연필 칠. 같은 기능은 앱(components/ui/CategoryIcon.tsx)과 같은 그림·같은 색을 쓴다 */
+.mark {
+  --crayon: var(--crayon-sand);
+  flex: none;
+  fill: var(--primary);
+}
+
+.mark__tint { fill: var(--crayon); }
+.mark--green { --crayon: var(--crayon-green); }
+.mark--blue { --crayon: var(--crayon-blue); }
+.mark--yellow { --crayon: var(--crayon-yellow); }
+.mark--rose { --crayon: var(--crayon-rose); }
+.mark--apricot { --crayon: var(--crayon-apricot); }
+
+/* 아직 그리는 중인 기능 — 칠하지 않은 연필 선 */
+.plate--draft .mark,
+.pager__tab--draft .mark {
+  --crayon: transparent;
+  fill: #7d827d;
 }
 
 /* ---------- 떠 있는 헤더 (앱과 같은 "섬") ---------- */
@@ -314,8 +340,19 @@ button {
    기본(좁은 화면 · JS 없음) = 옆으로 미는 낱장.  .is-book(넓은 화면 + JS) = 넘기는 책.
    ========================================================================== */
 .stage {
+  /* 책 모양일 때 쪽 크기 — 책과 그 그림자(.pager::before)가 같이 쓴다 */
+  --ratio: 1.14;
+  --page-w: clamp(440px, min(calc((100vw - 120px) / 2), calc((100dvh - 204px) / var(--ratio))), 560px);
+  --page-h: calc(var(--page-w) * var(--ratio));
   padding: 28px 0 0;
   overflow-x: clip;
+}
+
+/* 쪽이 충분히 넓으면 글이 두 줄을 넘지 않는다 — 종이를 덜 길게 해 빈 아래쪽을 줄이고 책을 키운다 */
+@media (min-width: 1200px) and (min-height: 760px) {
+  .stage {
+    --ratio: 1.08;
+  }
 }
 
 .book {
@@ -421,8 +458,26 @@ button {
   margin: 0;
 }
 
+.plate__head {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  margin-top: 0.9em;
+}
+
+/* 아이콘 파일의 안쪽 여백만큼 왼쪽으로 — 선의 왼쪽 끝이 아래 글과 한 줄에 선다 */
+.plate__head .mark {
+  width: 2.1em;
+  height: 2.1em;
+  margin-left: -0.2em;
+}
+
+/* 그림이 둘인 쪽(장학 · 대외활동) */
+.plate__head .mark + .mark {
+  margin-left: -0.25em;
+}
+
 .plate h2 {
-  margin-top: 0.7em;
   font-size: 1.42em;
   font-weight: 800;
   line-height: 1.25;
@@ -468,14 +523,16 @@ button {
 }
 
 .plate__state {
-  margin-top: 0.9em;
+  padding: 0.2em 0.65em;
+  border: 1px dashed var(--sand-line);
+  border-radius: 999px;
   color: var(--sand-text);
-  font-size: 0.82em;
+  font-size: 0.78em;
   font-weight: 700;
+  line-height: 1.4;
 }
 
 .plate--draft h2 {
-  margin-top: 0.15em;
   color: var(--muted);
 }
 
@@ -490,13 +547,13 @@ button {
 
 .art .w0 { fill: #f1e7db; }
 .art .wp { fill: #fffdfa; }
-.art .wk { fill: #e6d6c2; }
-.art .wg { fill: #d2ddd8; }
+.art .wk { fill: var(--crayon-sand); }
+.art .wg { fill: var(--crayon-green); }
 .art .wG { fill: #a8c1b4; }
-.art .wb { fill: #c5d5e0; }
-.art .wo { fill: #e8d6ae; }
-.art .wr { fill: #ebccd3; }
-.art .wt { fill: #f0cdbb; }
+.art .wb { fill: var(--crayon-blue); }
+.art .wo { fill: var(--crayon-yellow); }
+.art .wr { fill: var(--crayon-rose); }
+.art .wt { fill: var(--crayon-apricot); }
 
 .art .ring {
   fill: none;
@@ -598,18 +655,25 @@ button {
 /* ---------- 넘기는 책 (넓은 화면) ---------- */
 .book.is-book {
   --turn: 560ms;
-  --page-w: clamp(440px, min(calc((100vw - 120px) / 2), calc((100dvh - 236px) / 1.14)), 560px);
-  --page-h: calc(var(--page-w) * 1.14);
+  z-index: 1;
   display: block;
   width: calc(var(--page-w) * 2);
   height: var(--page-h);
-  margin: 18px auto 34px;
+  margin: 18px auto 14px; /* 아래 14px 은 표지 판이 나온 만큼 — 색인표가 거기서부터 나온다 */
   padding: 0;
   overflow: visible;
   scroll-snap-type: none;
   touch-action: pan-y;
   perspective: 2600px;
   perspective-origin: 50% 40%;
+}
+
+.is-book .art.art--title {
+  width: min(100%, 78cqw);
+}
+
+.is-book .cover h1 {
+  font-size: clamp(2.42em, 9.1cqw, 3em);
 }
 
 /* 표지 판 + 그 위의 종이 묶음 */
@@ -621,9 +685,7 @@ button {
   background:
     linear-gradient(#efe6da, #e9dfd2) center 45% / calc(100% - 22px) calc(100% - 16px) no-repeat,
     linear-gradient(180deg, #3b6f57, #2d5a45);
-  box-shadow:
-    var(--shadow-book),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14); /* 바닥 그림자는 .pager::before */
 }
 
 /* 책등의 그늘 — 넘어가는 종이 위에도 그대로 얹힌다 */
@@ -821,16 +883,18 @@ button {
   transform: scale(0.9);
 }
 
-/* ---------- 책 아래: 이전·다음, 지금 어디인지 ---------- */
+/* ---------- 책 아래: 색인표(쪽마다 하나) · 이전/다음 ---------- */
 .pager {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 16px;
+  gap: 8px;
+  padding-inline: 16px;
 }
 
 .pager__btn {
   display: grid;
+  flex: none;
   place-items: center;
   width: 44px;
   height: 44px;
@@ -863,37 +927,169 @@ button {
 .pager__btn svg {
   width: 20px;
   height: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  fill: currentColor;
 }
 
+/* 좁은 화면 — 일곱 칸씩. 폭이 모자라면 칸이 같이 줄어든다 */
 .pager__rail {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 40px));
+  min-width: 0;
 }
 
-.pager__rail span {
-  width: 14px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--border-strong);
+.pager__tab {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 42px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: none;
+  cursor: pointer;
   transition:
-    background-color 0.25s var(--ease-out),
-    transform 0.25s var(--ease-out);
+    background-color 0.15s var(--ease-out),
+    border-color 0.15s var(--ease-out),
+    transform 0.2s var(--ease-out);
 }
 
-.pager__rail .is-draft {
-  opacity: 0.55;
+.pager__tab .mark {
+  width: 24px;
+  height: 24px;
 }
 
-.pager__rail .is-on {
-  background: var(--primary);
+/* 표지의 것은 로고 — 둥근 네모 테두리는 잘라 내고 별자리만 */
+.pager__tab img {
+  width: 32px;
+  height: 32px;
+  clip-path: inset(7% round 20%);
+  mix-blend-mode: darken;
+}
+
+.pager__tab.is-on {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+/* 이름 — 마우스를 올리거나 키보드로 왔을 때. 화면 낭독기는 늘 읽는다 */
+.pager__name {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: 1;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -4px);
+  transition:
+    opacity 0.12s var(--ease-out),
+    transform 0.12s var(--ease-out);
+}
+
+.pager__tab:focus-visible .pager__name {
   opacity: 1;
-  transform: scaleY(1.75);
+  transform: translate(-50%, 0);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pager__tab:hover:not(.is-on) {
+    background: var(--surface-3);
+  }
+
+  .pager__tab:hover .pager__name {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@media (min-width: 720px) {
+  .pager {
+    gap: 14px;
+  }
+
+  .pager__rail {
+    display: flex;
+    gap: 3px;
+  }
+
+  .pager__tab {
+    width: 42px;
+  }
+
+  .pager__tab .mark {
+    width: 26px;
+    height: 26px;
+  }
+}
+
+/* 책 모양일 때 — 표지 아래로 색인표가 나와 있고, 펼친 쪽의 것이 더 빠져나온다.
+   윗부분은 표지 밑에 들어가 있고(책이 한 층 위), 넘어가는 종이는 색인표 앞을 지난다 */
+.is-book + .pager {
+  position: relative;
+  align-items: flex-start;
+}
+
+/* 책의 그림자 — 책에 붙이면 색인표까지 어두워져서 맨 아래 층에 따로 둔다. 크기는 표지 판과 같다 */
+.is-book + .pager::before {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  z-index: -1;
+  width: calc(var(--page-w) * 2 + 32px);
+  height: calc(var(--page-h) + 26px);
+  border-radius: 20px;
+  box-shadow: var(--shadow-book);
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.is-book + .pager .pager__rail {
+  position: relative;
+}
+
+/* 표지가 드리우는 그늘 */
+.is-book + .pager .pager__rail::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 9px;
+  pointer-events: none;
+  background: linear-gradient(rgba(40, 34, 24, 0.22), transparent);
+}
+
+.is-book + .pager .pager__btn {
+  margin-top: 12px;
+}
+
+.is-book + .pager .pager__tab {
+  width: 44px;
+  height: 60px;
+  margin-top: -14px;
+  padding-top: 14px;
+  border-color: var(--border-strong);
+  border-radius: 0 0 10px 10px;
+  background: var(--surface-2);
+}
+
+.is-book + .pager .pager__tab.is-on {
+  background: var(--surface);
+  transform: translateY(8px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .is-book + .pager .pager__tab:hover:not(.is-on) {
+    background: var(--surface);
+    transform: translateY(4px);
+  }
 }
 
 /* ============================================================================
@@ -960,12 +1156,20 @@ button {
 }
 
 .sheet h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   font-size: 17px;
   font-weight: 700;
 }
 
+.sheet .mark {
+  width: 28px;
+  height: 28px;
+  margin-left: -3px;
+}
+
 .sheet small {
-  margin-left: 6px;
   color: var(--faint);
   font-size: 13px;
   font-weight: 500;
@@ -983,6 +1187,12 @@ button {
 .sheet strong {
   color: var(--text);
   font-weight: 600;
+}
+
+.sheet__note {
+  margin-top: 14px;
+  color: var(--faint);
+  font-size: 14px;
 }
 
 code {
@@ -1062,6 +1272,17 @@ code {
   .install {
     grid-template-columns: 1fr;
     gap: 32px;
+  }
+}
+
+/* 낮은 노트북 창 — 위 여백을 줄여 책 아래 색인표까지 한 화면에 들어오게 한다 */
+@media (min-width: 960px) and (max-height: 759px) {
+  .stage {
+    padding-top: 8px;
+  }
+
+  .book.is-book {
+    margin-top: 14px;
   }
 }
 

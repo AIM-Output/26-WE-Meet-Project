@@ -431,9 +431,11 @@ def cmd_courses(a) -> int:
     today = date.today()
     with store.connect() as con:
         made = defaults.ensure(con, today, _courses)
-        rows = service.course_settings_view(con, service.course_map(_courses), today)
-    per = defaults.period_view(academic.periods(service.semester_of(today)))
-    print(f"{per['semester']} — 중간: {per['midterm']['label'] or '기간 없음'} · 기말: {per['final']['label'] or '기간 없음'}")
+        rows = service.course_settings_view(con, service.current_courses(service.course_map(_courses), today), today)
+    per = defaults.period_view(academic.periods(service.terms.of(today)))
+    print(f"{service.semester_label(per['semester'])} — 중간: {per['midterm']['label'] or '기간 없음'} · 기말: {per['final']['label'] or '기간 없음'}")
+    if not rows:
+        print("이번 학기에 듣는 과목이 없습니다")
     _print_courses(rows)
     for h in made.get("hints", []):
         print(f"  ⚠ {h}")
@@ -457,7 +459,7 @@ def cmd_defaults(a) -> int:
     today = date.fromisoformat(a.date) if a.date else date.today()
     with store.connect() as con:
         out = defaults.ensure(con, today, _courses, force=True)
-    print(f"{out['semester']} 기준 {today} — 새로 {len(out['created'])} · 옮김 {len(out['moved'])} · 치움 {len(out['removed'])}"
+    print(f"{service.semester_label(out['semester'])} 기준 {today} — 새로 {len(out['created'])} · 옮김 {len(out['moved'])} · 치움 {len(out['removed'])}"
           f" · 시각 채움 {len(out.get('timed', []))}")
     for x in out.get("timed", []):
         print(f"  ⏱ {x['course']} {x['date']} → {x['time']} ({x['how']})")

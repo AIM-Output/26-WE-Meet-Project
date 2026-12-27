@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Check, CircleHelp, FileText, Info, Minus, OctagonAlert, TriangleAlert } from "lucide-react";
+import { CheckIcon, InfoIcon, MinusIcon, QuestionIcon, QuotesIcon, WarningIcon, WarningOctagonIcon } from "@/components/ui/icons";
 import { daysUntil } from "@/lib/dates";
 
 // Frontend-Screens 4-1 공용 부품 — D-day 칩 · 상태 배지 · 근거 칩 · 과목 칩.
@@ -54,7 +54,7 @@ export function Chip({
 
 /** D-day 칩 — 여유(회색) / 임박 D-1~3(주황) / 당일(빨강) / 지남(빨강 취소선) */
 export function DdayChip({ date, done, now }: { date: Date; done?: boolean; now?: Date }) {
-  if (done) return <Chip tone="ok" icon={<Check aria-hidden />}>완료</Chip>;
+  if (done) return <Chip tone="ok" icon={<CheckIcon aria-hidden />}>완료</Chip>;
   const n = daysUntil(date, now);
   if (n < 0)
     return (
@@ -68,20 +68,20 @@ export function DdayChip({ date, done, now }: { date: Date; done?: boolean; now?
 }
 
 const STATUS_ICON: Record<Tone, ReactNode> = {
-  ok: <Check aria-hidden />,
-  warn: <TriangleAlert aria-hidden />,
-  accent: <TriangleAlert aria-hidden />,
-  danger: <OctagonAlert aria-hidden />,
-  info: <Info aria-hidden />,
-  neutral: <Minus aria-hidden />,
-  primary: <Check aria-hidden />,
-  study: <Check aria-hidden />,
+  ok: <CheckIcon aria-hidden />,
+  warn: <WarningIcon aria-hidden />,
+  accent: <WarningIcon aria-hidden />,
+  danger: <WarningOctagonIcon aria-hidden />,
+  info: <InfoIcon aria-hidden />,
+  neutral: <MinusIcon aria-hidden />,
+  primary: <CheckIcon aria-hidden />,
+  study: <CheckIcon aria-hidden />,
 };
 
 /** 상태 배지 — 해당·확인 필요·위험·충족 … 아이콘 + 글자 */
 export function StatusBadge({ tone, children, unknown }: { tone: Tone; children: ReactNode; unknown?: boolean }) {
   return (
-    <Chip tone={tone} square icon={unknown ? <CircleHelp aria-hidden /> : STATUS_ICON[tone]}>
+    <Chip tone={tone} square icon={unknown ? <QuestionIcon aria-hidden /> : STATUS_ICON[tone]}>
       {children}
     </Chip>
   );
@@ -94,13 +94,13 @@ export function EvidenceChip({ label, onClick, href, title }: { label: string; o
   if (href)
     return (
       <a className={cls} href={href} target="_blank" rel="noopener noreferrer" title={title ?? "원문 보기"}>
-        <FileText className="size-3" aria-hidden />
+        <QuotesIcon className="size-3" aria-hidden />
         {label}
       </a>
     );
   return (
     <button type="button" className={cls} onClick={onClick} title={title ?? "원문 보기"}>
-      <FileText className="size-3" aria-hidden />
+      <QuotesIcon className="size-3" aria-hidden />
       {label}
     </button>
   );

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, Flame, Plus } from "lucide-react";
+import { CheckCircleIcon, PlusIcon } from "@/components/ui/icons";
+import { CategoryIcon, labelMark, type MarkPath } from "@/components/ui/CategoryIcon";
 import { Tabs } from "@/components/ui/Tabs";
 import { CourseChip, DdayChip } from "@/components/ui/Chip";
 import { EmptyState } from "@/components/ui/Feedback";
@@ -16,7 +17,7 @@ import { api } from "@/lib/api";
 import type { CalEvent, UserProps } from "@/lib/types";
 import { deadlineDay, fmtDeadline, fmtDue, parseLocal } from "@/lib/dates";
 
-// 오른쪽 컬럼 — 🔥 먼저 할 것 상위 3건(F7-S06) + 할 일 목록(내 할 일 + 미제출 과제).
+// 오른쪽 컬럼 — 먼저 할 것 상위 3건(F7-S06) + 할 일 목록(내 할 일 + 미제출 과제).
 
 const open = (id: string) => navigateQuery({ event: id }, "push");
 
@@ -27,8 +28,8 @@ export function TopPriority() {
   return (
     <section className="card p-4">
       <div className="mb-3 flex items-center gap-2">
-        <Flame className="size-4 text-accent" aria-hidden />
-        <h2 className="text-[13px] font-bold tracking-wide text-muted">먼저 할 것</h2>
+        <CategoryIcon of="day.urgent" className="size-5" />
+        <h2 className="text-[15px] font-bold tracking-tight">먼저 할 것</h2>
       </div>
       {top.length === 0 ? (
         <p className="py-3 text-[14px] text-faint">지금 급한 과제가 없습니다</p>
@@ -51,32 +52,31 @@ export function TopPriority() {
           ))}
         </ol>
       )}
-      <Link href="/assignments?sort=priority" className="mt-2 flex items-center justify-end gap-1 text-[13px] font-semibold text-primary hover:underline">
+      <Link href="/assignments?sort=priority" className="mt-2 flex justify-end text-[13px] font-semibold text-primary hover:underline">
         과제 전체 보기
-        <ArrowRight className="size-3.5" aria-hidden />
       </Link>
     </section>
   );
 }
 
-type Item = { id: string; title: string; when: Date; allDay: boolean; done: boolean; kind: "todo" | "deadline"; sub: string; color?: string; ev?: CalEvent };
+type Item = { id: string; title: string; when: Date; allDay: boolean; done: boolean; kind: "todo" | "deadline"; mark: MarkPath; sub: string; color?: string; ev?: CalEvent };
 
 export default function TodoPanel({ onNewTodo }: { onNewTodo: () => void }) {
   const { events, refresh, setEvents, courseColor } = useAppData();
   const toast = useToast();
-  const { list } = useAssignments();
+  const { current } = useAssignments();
   const [tab, setTab] = useState<"open" | "done">("open");
 
   const items = useMemo(() => {
     const out: Item[] = [];
     for (const ev of events) {
       if (ev.extendedProps.kind === "user" && ev.extendedProps.isTodo)
-        out.push({ id: ev.id, title: ev.title, when: parseLocal(ev.start), allDay: ev.allDay, done: ev.extendedProps.done, kind: "todo", sub: ev.extendedProps.categoryLabel, color: ev.extendedProps.color, ev });
+        out.push({ id: ev.id, title: ev.title, when: parseLocal(ev.start), allDay: ev.allDay, done: ev.extendedProps.done, kind: "todo", mark: "day.todo", sub: ev.extendedProps.categoryLabel, color: ev.extendedProps.color, ev });
     }
-    for (const a of list)
-      if (a.due) out.push({ id: a.id, title: a.title, when: a.due, allDay: false, done: !isOpen(a), kind: "deadline", sub: a.p.courseShort, color: courseColor(a.p.courseShort) ?? a.p.courseColor });
+    for (const a of current)
+      if (a.due) out.push({ id: a.id, title: a.title, when: a.due, allDay: false, done: !isOpen(a), kind: "deadline", mark: labelMark(a.p.type, "eclass.assignment"), sub: a.p.courseShort, color: courseColor(a.p.courseShort) ?? a.p.courseColor });
     return out;
-  }, [events, list, courseColor]);
+  }, [events, current, courseColor]);
 
   const openItems = items.filter((i) => !i.done).sort((a, b) => a.when.getTime() - b.when.getTime());
   const doneItems = items.filter((i) => i.done).sort((a, b) => b.when.getTime() - a.when.getTime());
@@ -97,9 +97,10 @@ export default function TodoPanel({ onNewTodo }: { onNewTodo: () => void }) {
   return (
     <section className="card p-4">
       <div className="mb-3 flex items-center gap-2">
-        <h2 className="text-[13px] font-bold tracking-wide text-muted">할 일</h2>
+        <CategoryIcon of="day.todo" className="size-5" />
+        <h2 className="text-[15px] font-bold tracking-tight">할 일</h2>
         <button type="button" className="btn btn-ghost btn-icon btn-sm ml-auto" onClick={onNewTodo} aria-label="할 일 추가">
-          <Plus aria-hidden />
+          <PlusIcon aria-hidden />
         </button>
       </div>
       <Tabs
@@ -121,7 +122,7 @@ export default function TodoPanel({ onNewTodo }: { onNewTodo: () => void }) {
           action={
             tab === "open" && (
               <button type="button" className="btn btn-sm" onClick={onNewTodo}>
-                <Plus aria-hidden />할 일 추가
+                <PlusIcon aria-hidden />할 일 추가
               </button>
             )
           }
@@ -141,12 +142,9 @@ export default function TodoPanel({ onNewTodo }: { onNewTodo: () => void }) {
                       aria-label={`${it.title} ${it.done ? "완료 취소" : "완료"}`}
                     />
                   ) : (
-                    <span
-                      className={`mt-1 grid size-4 flex-none place-items-center rounded border text-[9px] font-bold ${it.done ? "border-ok bg-ok-soft text-ok-text" : "border-border-strong text-faint"}`}
-                      title={it.done ? "제출·시청 완료" : "e클래스에서 제출(동영상은 시청)하면 완료로 바뀝니다"}
-                      aria-hidden
-                    >
-                      e
+                    // e클래스 항목은 여기서 체크하지 않는다 — 네모 대신 무엇인지(과제·동영상·퀴즈)를 그린다
+                    <span className="mt-0.5 -ml-px flex-none" title={it.done ? "제출·시청 완료" : "e클래스에서 제출(동영상은 시청)하면 완료로 바뀝니다"}>
+                      {it.done ? <CheckCircleIcon weight="fill" className="size-[18px] text-ok" aria-hidden /> : <CategoryIcon of={it.mark} className="size-[18px]" />}
                     </span>
                   )}
                   <button type="button" className="min-w-0 flex-1 text-left" onClick={() => open(it.id)}>

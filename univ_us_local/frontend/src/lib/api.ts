@@ -59,7 +59,7 @@ import type { SchDetail, SchHistory, SchOverview, SchProgress, SchSource, SchSou
 import type { ActDetail, ActGrade, ActHistory, ActOverview, ActProgress, ActSources, ActSync } from "./activities";
 import type { DeptEntry, ImportState, JobState, MasterSummary, ProfileDoc, ProfilePatch } from "./profile";
 import type { AcademicSchedule, AcademicSync, CalEvent, Course, NotificationList, SourceRowApi, SourcesResponse, Status, SyncState, UserEventInput } from "./types";
-import type { ChatLocalModel, ChatMsg, ChatStatus, ChatTurn, PreviewEdits } from "./chat";
+import type { ChatEngine, ChatExternal, ChatLocalModel, ChatMsg, ChatProbe, ChatStatus, ChatTurn, PreviewEdits } from "./chat";
 
 // 개발 모드(npm run dev)에서는 next.config.ts 의 rewrites 가 /api → 127.0.0.1:8020 으로 넘기고,
 // 설치본은 정적 export 를 사이드카(FastAPI)가 서빙해 같은 origin 이라 그대로 /api 가 통한다.
@@ -86,19 +86,28 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 const enc = encodeURIComponent;
+/** 빈 값을 뺀 쿼리 문자열. semester 는 어디서나 같은 뜻이다 — 비우면 지금 학기, 'all' 은 전부, 학기 id 면 그 학기 (G8) */
+const query = (q: Record<string, string | null | undefined>) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v) p.set(k, v);
+  const qs = p.toString();
+  return qs ? `?${qs}` : "";
+};
 const json = (method: string, body?: unknown): RequestInit => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });
 
 export const api = {
   events: () => req<CalEvent[]>("/events"),
-  courses: () => req<Course[]>("/courses"),
+  courses: (semester?: string | null) => req<Course[]>(`/courses${query({ semester })}`),
   status: () => req<Status>("/status"),
   createEvent: (body: UserEventInput) => req<CalEvent>("/events", json("POST", body)),
   updateEvent: (id: string, body: Partial<UserEventInput>) => req<CalEvent>(`/events/${enc(id)}`, json("PATCH", body)),
   deleteEvent: (id: string) => req<void>(`/events/${enc(id)}`, { method: "DELETE" }),
   startSync: () => req<SyncState>("/sync", { method: "POST" }),
+  /** 새 버전 안내 닫기 — 그 버전은 다시 나오지 않는다 (G10) */
+  dismissUpdate: (version: string) => req<Pick<Status, "update">>("/update/dismiss", json("POST", { version })),
 
   // F6 과제·마감 (Frontend-Route 11-8) — 목록은 /api/events 의 deadline 을 그대로 쓰고, 바꾸는 요청만 여기로.
-  assignments: (tab?: "open" | "done" | "past") => req<AssignmentList>(`/assignments${tab ? `?tab=${tab}` : ""}`),
+  assignments: (q: { tab?: "open" | "done" | "past"; semester?: string | null } = {}) => req<AssignmentList>(`/assignments${query(q)}`),
   assignment: (id: string) => req<AssignmentView>(`/assignments/${enc(id)}`),
   /** userDone = 내가 체크함 · estimatedHours = 소요시간(null 이면 기본값으로) */
   patchAssignment: (id: string, body: { userDone?: boolean; estimatedHours?: number | null }) =>
@@ -117,9 +126,10 @@ export const api = {
   saveLoginCreds: (body: { username: string; password: string }) => req<LoginCreds>("/login/creds", json("PUT", body)),
   clearLoginCreds: () => req<LoginCreds>("/login/creds", { method: "DELETE" }),
   // E클래스 새 글·자료 (공지 · 자료실 글 · 강의자료) — 수집기가 받아 둔 것에서 만든다
-  eclassFeed: () => req<FeedList>("/eclass/feed"),
+  eclassFeed: (semester?: string | null) => req<FeedList>(`/eclass/feed${query({ semester })}`),
   eclassFeedItem: (id: string) => req<FeedItem>(`/eclass/feed/${enc(id)}`),
-  readFeed: (body: { ids?: string[]; read?: boolean; all?: boolean }) => req<FeedSummary & { updated: number }>("/eclass/feed/read", json("POST", body)),
+  /** all = 그 학기(semester, 비우면 지금 학기) 화면에 보이는 것 모두 */
+  readFeed: (body: { ids?: string[]; read?: boolean; all?: boolean; semester?: string | null }) => req<FeedSummary & { updated: number }>("/eclass/feed/read", json("POST", body)),
   feedSettings: () => req<FeedSettings>("/eclass/feed/settings"),
   putFeedSettings: (body: Partial<FeedSettings>) => req<FeedSettings>("/eclass/feed/settings", json("PUT", body)),
 
@@ -221,18 +231,12 @@ export const api = {
   syncCurriculum: () => req<CurriculumState["sync"]>("/graduation/curriculum/sync", { method: "POST" }),
 
   // F4 강의자료 (Frontend-Route 9-8) — 1차는 자료 목록·원문 열기까지. 파일은 서버가 스트림으로 준다(밖으로 안 나간다).
-  materials: (q: { course?: string | null; kind?: MaterialKind | null; q?: string; force?: boolean } = {}) => {
-    const p = new URLSearchParams();
-    if (q.course) p.set("course", q.course);
-    if (q.kind) p.set("kind", q.kind);
-    if (q.q) p.set("q", q.q);
-    if (q.force) p.set("force", "1");
-    const qs = p.toString();
-    return req<MaterialsOverview>(`/materials${qs ? `?${qs}` : ""}`);
-  },
+  materials: ({ force, ...q }: { course?: string | null; kind?: MaterialKind | null; q?: string; force?: boolean; semester?: string | null } = {}) =>
+    req<MaterialsOverview>(`/materials${query({ ...q, force: force ? "1" : null })}`),
   materialsStatus: () => req<MaterialsStatus & { scan: MaterialScan; source: MaterialsOverview["source"] }>("/materials/status"),
   /** 수집 폴더를 다시 훑는다. force = 쪽수·해시까지 다시 읽기 (파일을 밖에서 바꿨을 때) */
-  rescanMaterials: (force = false) => req<MaterialsOverview>(`/materials/scan${force ? "?force=1" : ""}`, { method: "POST" }),
+  rescanMaterials: (force = false, semester?: string | null) =>
+    req<MaterialsOverview>(`/materials/scan${query({ force: force ? "1" : null, semester })}`, { method: "POST" }),
   material: (id: string) => req<MaterialDetail>(`/materials/${enc(id)}`),
   deleteMaterial: (id: string) => req<{ deleted: string; title: string; updatedAt: string | null }>(`/materials/${enc(id)}`, { method: "DELETE" }),
   /** 직접 추가 — 본문이 파일 그대로다(백엔드에 python-multipart 를 깔지 않으려고, F4 api.py 머리 주석) */
@@ -273,7 +277,7 @@ export const api = {
     semester?: string,
   ) => req<MutationResult>(`/attendance/courses/${enc(id)}${semester ? `?semester=${enc(semester)}` : ""}`, json("PATCH", body)),
   /** 기본값을 출석으로 켜기/끄기 (F3-R27) — 켜면 그 순간까지 끝난 수업 중 빈 것을 출석으로. revert = 기본값으로 적은 출석 되돌리기 */
-  putDefaultPresent: (body: { enabled: boolean; revert?: boolean }) =>
+  putDefaultPresent: (body: { enabled: boolean; revert?: boolean; semester?: string }) =>
     req<{ filled: number; reverted: number; defaultPresent: DefaultPresentState; updatedAt: string | null }>("/attendance/default-present", json("PUT", body)),
   addAttCourse: (body: { name: string; code?: string; section?: string; meetings?: Meeting[] }, semester?: string) =>
     req<{ id: string; course: AttCourse }>(`/attendance/courses${semester ? `?semester=${enc(semester)}` : ""}`, json("POST", body)),
@@ -441,8 +445,9 @@ export const api = {
 
   // F9 자연어 대화 (Frontend-Route 14절) — 쓰기는 preview 카드만 만들고, confirm 해야 서버가 실행한다.
   chatStatus: () => req<ChatStatus>("/chat/status"),
-  /** 이번 턴에 새로 생긴 메시지(사용자 echo 포함)를 돌려준다 */
-  chat: (text: string) => req<ChatTurn>("/chat", json("POST", { text })),
+  /** 이번 턴에 새로 생긴 메시지(사용자 echo 포함)를 돌려준다. engine 을 안 적으면 서버는 이 PC 안에서(local) 답한다.
+   *  외부 AI 로 보낼 때 개인정보처럼 보이는 글이 있으면 warn 만 온다 — 그대로 보내려면 confirmPii 로 다시 부른다 */
+  chat: (text: string, opts?: { engine?: ChatEngine; confirmPii?: boolean }) => req<ChatTurn>("/chat", json("POST", { text, ...opts })),
   /** 오래된 → 최신. 만료된 pending 은 state "expired" 로 온다 */
   chatMessages: (before?: string) => req<{ messages: ChatMsg[] }>("/chat/messages" + (before ? `?before=${enc(before)}` : "")),
   chatClear: () => req<void>("/chat/messages", { method: "DELETE" }),
@@ -455,4 +460,19 @@ export const api = {
   chatModelDownload: () => req<ChatLocalModel>("/chat/model/download", json("POST")),
   /** 받던 것을 멈춘다 — 받은 만큼은 남아 다음에 이어 받는다 */
   chatModelCancel: () => req<ChatLocalModel>("/chat/model/cancel", json("POST")),
+
+  // 외부 AI (F9 D6) — 순서는 동의 → 연결 저장 → 엔진 고르기. API 키는 보내기만 하고 서버는 돌려주지 않는다.
+  chatExternal: () => req<ChatExternal>("/chat/external"),
+  chatExternalConsent: () => req<ChatExternal>("/chat/external/consent", json("PUT", { agree: true })),
+  /** apiKey 를 비우면 저장된 키를 그대로 쓴다(주소가 같을 때만). 값이 틀리면 422 — 아무것도 바뀌지 않는다 */
+  chatExternalSave: (body: { provider: string; baseUrl: string; model: string; apiKey?: string }) =>
+    req<ChatExternal>("/chat/external", json("PUT", body)),
+  /** 키 · 연결 · 동의를 지우고 엔진을 이 PC 로 돌린다 (= 동의 철회) */
+  chatExternalClear: () => req<ChatExternal>("/chat/external", { method: "DELETE" }),
+  /** 그 주소가 주는 모델 이름들 — 저장된 키는 저장된 주소로만 보낸다 */
+  chatExternalModels: (body: { baseUrl?: string; apiKey?: string }) => req<{ models: string[] }>("/chat/external/models", json("POST", body)),
+  /** 저장된 연결로 시험 문장 하나를 보낸다 */
+  chatExternalTest: () => req<ChatProbe>("/chat/external/test", json("POST")),
+  /** 답하는 곳을 고른다 — external 은 동의 + 연결이 있어야 한다(409) */
+  chatEngine: (engine: ChatEngine) => req<ChatStatus>("/chat/engine", json("PUT", { engine })),
 };

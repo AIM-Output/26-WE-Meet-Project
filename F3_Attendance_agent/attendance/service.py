@@ -13,6 +13,9 @@
     끝난 이번 학기 수업 중 입력이 없는 것을 출석으로 적는다(marks.filled_by='default'). 켜는 순간에도 한 번.
     2026-11-29 (사용자 결정 '하루 한 번도 채우기', Q8) — 앱을 끄지 않고 트레이에 둔 채 날이 바뀌면 한 번 더(fill_if_new_day:
     /api/status — 화면이 1분마다 부른다 — 와 /summary 가 날이 바뀐 것을 보면).
+
+학기 (F3-R19, 2026-12-26 전역 결정 G8) — 지금 학기는 C1 terms 가 정한다(종강 다음 날부터 계절학기, 계절학기가 끝나면 다음 학기).
+    과목은 e클래스가 말한 **그 과목의 학기**에 들어간다 — e클래스 목록이 새 학기로 바뀌어도 지난 학기 기록은 그 학기에 그대로 있다.
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ from . import calc, notices, store
 from . import config as C
 from . import sessions as S
 from . import timetable as T
+from .academic_calendar import terms
 from .store import dumps, loads, now_iso
 
 Notify = Callable[[dict], None]
@@ -87,7 +91,7 @@ def resolve_semester(con: sqlite3.Connection, cal: dict, sid: str) -> dict:
         holidays = sorted(merged.values(), key=lambda x: x["date"])
         makeup_days = [m for m in cal["makeups"] if start <= m["date"] <= end]
         if not cal["available"]:
-            warnings.append("학사일정(F1)을 읽지 못해 휴업일이 반영되지 않았을 수 있습니다 — 양력 고정 공휴일만 뺐습니다")
+            warnings.append("학사일정을 읽지 못해 휴업일이 반영되지 않았을 수 있습니다 — 양력 고정 공휴일만 뺐습니다")
     return {
         "id": sid, "label": AC.semester_label(sid), "start": start, "end": end,
         "startSource": ("user" if row and row["user_start"] else "academic") if start else None,
@@ -99,28 +103,26 @@ def resolve_semester(con: sqlite3.Connection, cal: dict, sid: str) -> dict:
     }
 
 
-def semester_ids(con: sqlite3.Connection, cal: dict) -> list[str]:
-    ids = {k for k, v in cal["semesters"].items() if v.get("start")}
-    ids |= {r["id"] for r in con.execute("SELECT id FROM semesters")}
-    ids |= {r["semester"] for r in con.execute("SELECT DISTINCT semester FROM courses")}
-    return sorted(ids, reverse=True)
+def course_counts(con: sqlite3.Connection) -> dict[str, int]:
+    return {r["semester"]: r["n"] for r in con.execute("SELECT semester, COUNT(*) AS n FROM courses GROUP BY semester")}
+
+
+def semester_ids(con: sqlite3.Connection, current: Optional[str] = None) -> list[str]:
+    """볼 수 있는 학기 — 과목이 있거나 내가 기간을 넣은 학기 + 지금 학기. 최근 학기부터."""
+    ids = {r["id"] for r in con.execute("SELECT id FROM semesters")} | set(course_counts(con))
+    return sorted(ids | ({current} if current else set()), key=terms.sort_key, reverse=True)
 
 
 def current_semester(con: sqlite3.Connection, cal: dict, today: date) -> str:
-    """오늘이 속한 학기(개강 2주 전 ~ 종강 3주 뒤). 방학이면 가장 최근에 시작한 학기. 학사일정이 없으면 달로 추정."""
-    best: Optional[tuple[str, str]] = None
-    t = today.isoformat()
-    for sid in semester_ids(con, cal):
-        sem = resolve_semester(con, cal, sid)
-        if not sem["start"] or not sem["end"]:
-            continue
-        lo = (date.fromisoformat(sem["start"]) - timedelta(days=14)).isoformat()
-        hi = (date.fromisoformat(sem["end"]) + timedelta(days=21)).isoformat()
-        if lo <= t <= hi:
-            return sid
-        if sem["start"] <= t and (best is None or sem["start"] > best[1]):
-            best = (sid, sem["start"])
-    return best[0] if best else AC.semester_of(today)
+    """지금 학기 — 모든 기능이 같은 규칙(C1 terms)을 쓴다. 종강 다음 날이면 계절학기, 계절학기가 끝나면 다음 정규 학기.
+    (con·cal 은 예전에 F3 이 따로 계산하던 때의 자리 — 부르는 쪽(F9 대화) 모양을 지키려고 받는다)"""
+    return AC.semester_of(today)
+
+
+def active_semesters(con: sqlite3.Connection, today: date) -> list[str]:
+    """지금 학기 + 막 끝난 학기(AFTER_TERM_DAYS 안, 과목이 있는 것) — 기본값 출석 채우기와 오늘 수업이 본다."""
+    cur = AC.semester_of(today)
+    return [cur, *(s for s in course_counts(con) if s != cur and terms.ended_within(s, today, C.AFTER_TERM_DAYS))]
 
 
 def set_semester(con: sqlite3.Connection, sid: str, body: dict) -> None:
@@ -195,29 +197,50 @@ def set_period_map(con: sqlite3.Connection, body: Optional[dict]) -> dict:
 
 # ── 과목 ────────────────────────────────────────────────────
 
-def sync_courses(con: sqlite3.Connection, sid: str, eclass: list[dict]) -> int:
-    """e클래스 과목 목록을 이번 학기 과목으로 (F3-R01). 이름·분반이 바뀌면 id 로 찾아 이름만 고친다(9절). 설정은 건드리지 않는다."""
-    added = 0
-    for i, c in enumerate(eclass):
-        cid = str(c.get("id") or "").strip()
-        if not cid:
-            continue
-        name, short = c.get("name") or "", c.get("short") or c.get("name") or ""
-        code, section, color = (c.get("code") or "").upper(), str(c.get("section") or ""), c.get("color")
-        row = con.execute("SELECT * FROM courses WHERE semester = ? AND id = ?", (sid, cid)).fetchone()
-        if row is None:
-            con.execute("INSERT INTO courses(semester, id, name, short, code, section, source, color, seq, created_at, "
-                        "updated_at) VALUES (?, ?, ?, ?, ?, ?, 'eclass', ?, ?, ?, ?)",
-                        (sid, cid, name, short, code, section, color, i, now_iso(), now_iso()))
-            added += 1
-        elif (row["name"], row["short"], row["code"], row["section"], row["color"], row["seq"]) != \
-                (name, short, code, section, color, i):
-            con.execute("UPDATE courses SET name = ?, short = ?, code = ?, section = ?, color = ?, seq = ?, "
-                        "updated_at = ? WHERE semester = ? AND id = ?",
-                        (name, short, code, section, color, i, now_iso(), sid, cid))
-    if added:
-        store.touch(con)
+def sync_courses(con: sqlite3.Connection, current: str, eclass: list[dict]) -> int:
+    """e클래스 과목 목록을 **그 과목의 학기**에 넣는다 (F3-R01·R19). 목록이 학기를 안 말하면 지금 학기(current).
+    이름·분반이 바뀌면 id 로 찾아 이름만 고친다(9절). 설정은 건드리지 않는다."""
+    with store.writing(con):                    # 첫 화면의 여러 요청이 같은 과목을 함께 넣지 않게
+        added = sum(_sync_course(con, current, i, c) for i, c in enumerate(eclass))
+        if added:
+            store.touch(con)
     return added
+
+
+def _sync_course(con: sqlite3.Connection, current: str, i: int, c: dict) -> int:
+    cid = str(c.get("id") or "").strip()
+    if not cid:
+        return 0
+    sid = c["semester"] if terms.valid(c.get("semester")) else current
+    added = _move_course(con, cid, sid) if c.get("semester") == sid else 0
+    name, short = c.get("name") or "", c.get("short") or c.get("name") or ""
+    code, section, color = (c.get("code") or "").upper(), str(c.get("section") or ""), c.get("color")
+    row = con.execute("SELECT * FROM courses WHERE semester = ? AND id = ?", (sid, cid)).fetchone()
+    if row is None:
+        con.execute("INSERT INTO courses(semester, id, name, short, code, section, source, color, seq, created_at, "
+                    "updated_at) VALUES (?, ?, ?, ?, ?, ?, 'eclass', ?, ?, ?, ?)",
+                    (sid, cid, name, short, code, section, color, i, now_iso(), now_iso()))
+        added += 1
+    elif (row["name"], row["short"], row["code"], row["section"], row["color"], row["seq"]) != \
+            (name, short, code, section, color, i):
+        con.execute("UPDATE courses SET name = ?, short = ?, code = ?, section = ?, color = ?, seq = ?, "
+                    "updated_at = ? WHERE semester = ? AND id = ?",
+                    (name, short, code, section, color, i, now_iso(), sid, cid))
+    return added
+
+
+def _move_course(con: sqlite3.Connection, cid: str, sid: str) -> int:
+    """다른 학기에 잘못 들어간 e클래스 과목을 제 학기로 — 시간표·출결·보강까지 같이. e클래스 과목 id 는 한 학기에만 있다.
+    (2026-12-23: 겨울학기로 바뀐 e클래스 목록의 과목이 '아직 2학기'라고 보던 F3 의 2학기에 섞여 들어갔다)"""
+    n = 0
+    for (old,) in con.execute("SELECT semester FROM courses WHERE id = ? AND semester != ? AND source = 'eclass'", (cid, sid)).fetchall():
+        for t in ("meetings", "marks", "makeups", "alerts"):
+            con.execute(f"UPDATE OR IGNORE {t} SET semester = ? WHERE semester = ? AND course_id = ?", (sid, old, cid))
+            con.execute(f"DELETE FROM {t} WHERE semester = ? AND course_id = ?", (old, cid))
+        con.execute("UPDATE OR IGNORE courses SET semester = ? WHERE semester = ? AND id = ?", (sid, old, cid))
+        con.execute("DELETE FROM courses WHERE semester = ? AND id = ?", (old, cid))
+        n += 1
+    return n
 
 
 def _course_row(con: sqlite3.Connection, sid: str, cid: str) -> sqlite3.Row:
@@ -438,22 +461,18 @@ def overview(con: sqlite3.Connection, sid: Optional[str] = None, *, profile: Opt
              notify: Optional[Notify] = None) -> dict:
     """GET /api/attendance/summary — 학기 · 과목(설정·시간표·회차·집계) · 합계 · 교시 시각 · 학사경고 · 공결 신청 바로가기."""
     now = now or datetime.now()
-    fill_if_new_day(con, now)                   # 기본값 출석 — 켜 둔 채 날이 바뀌었으면 먼저 채운다 (F3-R27)
     cal = AC.load()
-    cur = current_semester(con, cal, now.date())
+    cur = AC.semester_of(now.date())
     sid = sid or cur
-    if eclass is not None and sid == cur:
-        sync_courses(con, sid, eclass)
+    if eclass is not None:
+        sync_courses(con, cur, eclass)
+    fill_if_new_day(con, now)                   # 기본값 출석 — 켜 둔 채 날이 바뀌었으면 먼저 채운다 (F3-R27)
     sem, courses = build_semester(con, sid, now, cal)
     alerts = evaluate_alerts(con, courses, notify) if sid == cur else []
-    options = []
-    for s in semester_ids(con, cal) or [sid]:
-        r = resolve_semester(con, cal, s)
-        options.append({"id": s, "label": r["label"], "start": r["start"], "end": r["end"], "current": s == cur})
-    if sid not in {o["id"] for o in options}:
-        options.insert(0, {"id": sid, "label": sem["label"], "start": sem["start"], "end": sem["end"], "current": sid == cur})
+    options = semester_options(con, cal, cur, sid)
     return {
         "semester": sem, "current": cur, "semesters": options, "courses": courses, "totals": _totals(courses),
+        "active": sid in active_semesters(con, now.date()),   # 지금 학기이거나 막 끝난 학기 — 기본값 출석이 채우는 범위
         "periods": period_view(con), "academicWarning": academic_warning(con, profile),
         "excusedApply": excused_apply(),
         "eclassCourses": None if eclass is None else len(eclass),
@@ -463,6 +482,17 @@ def overview(con: sqlite3.Connection, sid: Optional[str] = None, *, profile: Opt
         "defaultPresent": default_present_state(con, sid),
         "updatedAt": data_stamp(con), "alerts": alerts, "now": now.isoformat(timespec="minutes"),
     }
+
+
+def semester_options(con: sqlite3.Connection, cal: dict, cur: str, sid: Optional[str] = None) -> list[dict]:
+    """학기 선택 목록 — [{id, label, name, current, start, end, count(과목 수)}]. 기간은 내가 고친 값까지."""
+    counts = course_counts(con)
+    out = []
+    for s in sorted({*semester_ids(con, cur), *([sid] if sid else [])}, key=terms.sort_key, reverse=True):
+        r = resolve_semester(con, cal, s)
+        out.append({"id": s, "label": r["label"], "name": terms.short(s), "current": s == cur, "start": r["start"], "end": r["end"],
+                    "count": counts.get(s, 0)})
+    return out
 
 
 def data_stamp(con: sqlite3.Connection) -> Optional[str]:
@@ -636,13 +666,14 @@ TRIGGER_LABEL = {"launch": "앱을 켤 때", "daily": "날이 바뀌어", "enabl
 
 
 def fill_default_present(con: sqlite3.Connection, now: Optional[datetime] = None, *, trigger: str = "launch") -> dict:
-    """now 까지 **끝난** 이번 학기 수업 중 입력이 없는 것을 출석으로 적는다 — 휴강 회차 · 계산 제외 과목 · 아직 안 끝난 수업은 빼고.
+    """now 까지 **끝난** 이번 학기(와 막 끝난 학기) 수업 중 입력이 없는 것을 출석으로 적는다 — 휴강 회차 · 계산 제외 과목 · 아직 안 끝난
+    수업은 빼고. 종강 뒤 며칠 만에 앱을 켜도 마지막 주가 비지 않게 막 끝난 학기까지 본다(F3-R19).
     앱을 켤 때(trigger=launch, api.on_launch) · 켜 둔 채 날이 바뀔 때(daily, fill_if_new_day) · 기능을 켜는 순간(enable).
     적은 것은 filled_by='default' 로 남겨 화면이 '기본값' 으로 구분하고, 끌 때 되돌릴 수 있게 한다. 칩을 누르면 내가 적은 것이 된다."""
     now = now or datetime.now()
     cal = AC.load()
-    sid = current_semester(con, cal, now.date())
-    _, courses = build_semester(con, sid, now, cal)
+    sid = AC.semester_of(now.date())
+    courses = [c for s in active_semesters(con, now.date()) for c in build_semester(con, s, now, cal)[1]]
     filled, touched = 0, []
     for c in courses:
         if c["excluded"]:
@@ -677,13 +708,13 @@ def fill_if_new_day(con: sqlite3.Connection, now: Optional[datetime] = None) -> 
 
 
 def set_default_present(con: sqlite3.Connection, enabled: bool, *, revert: bool = False,
-                        now: Optional[datetime] = None) -> dict:
-    """'기본값을 출석으로' 켜기/끄기. 켜면 바로 한 번 채운다(그 순간까지 끝난 수업). revert 면 이 학기에 기본값으로 적은
-    출석을 미입력으로 되돌린다(내가 칩으로 고친 것은 그대로)."""
+                        semester: Optional[str] = None, now: Optional[datetime] = None) -> dict:
+    """'기본값을 출석으로' 켜기/끄기. 켜면 바로 한 번 채운다(그 순간까지 끝난 수업). revert 면 그 학기(semester — 화면이 보고 있는
+    학기, 비우면 지금 학기)에 기본값으로 적은 출석을 미입력으로 되돌린다(내가 칩으로 고친 것은 그대로)."""
     now = now or datetime.now()
     store.set_meta(con, "default_present", "1" if enabled else None)
     out: dict[str, Any] = {"filled": 0, "reverted": 0}
-    sid = current_semester(con, AC.load(), now.date())
+    sid = semester if terms.valid(semester) else AC.semester_of(now.date())
     if revert:
         out["reverted"] = con.execute(
             "UPDATE marks SET attendance = NULL, filled_by = NULL, updated_at = ? "
@@ -976,7 +1007,7 @@ def calendar_events(con: sqlite3.Connection, start: Optional[str] = None, end: O
     now = now or datetime.now()
     cal = AC.load()
     out = []
-    for sid in semester_ids(con, cal):
+    for sid in semester_ids(con):
         sem = resolve_semester(con, cal, sid)
         if not sem["start"] or not sem["end"]:
             continue
@@ -1013,27 +1044,27 @@ def today(con: sqlite3.Connection, now: Optional[datetime] = None) -> dict:
     """오늘 수업과 위험 과목 — C4 아침 브리핑(F3-R35)·F9 대화가 읽는다."""
     now = now or datetime.now()
     cal = AC.load()
-    sid = current_semester(con, cal, now.date())
-    _, courses = build_semester(con, sid, now, cal)
+    sid = AC.semester_of(now.date())
+    built = {s: build_semester(con, s, now, cal)[1] for s in active_semesters(con, now.date())}
     t = now.date().isoformat()
     classes = [{"courseId": c["id"], "name": c["short"], "color": c["color"], **{k: s[k] for k in (
         "id", "start", "end", "periods", "room", "state", "cancelSource", "attendance", "kind")},
         "level": c["summary"]["level"], "levelLabel": c["summary"]["levelLabel"]}
-        for c in courses if not c["excluded"] for s in c["sessions"] if s["date"] == t]
+        for courses in built.values() for c in courses if not c["excluded"] for s in c["sessions"] if s["date"] == t]
     classes.sort(key=lambda x: x["start"])
-    return {"date": t, "semester": sid, "classes": classes, "totals": _totals(courses)}
+    return {"date": t, "semester": sid, "label": AC.semester_label(sid), "classes": classes, "totals": _totals(built[sid])}
 
 
 def status_summary(con: sqlite3.Connection, profile: Optional[dict] = None, eclass: Optional[list[dict]] = None,
                    now: Optional[datetime] = None, notify: Optional[Notify] = None) -> dict:
     """/api/status 의 attendance 칸 — 대시보드 기능 타일(F3-S08). 겸사겸사 기본값 출석의 '날이 바뀌면 한 번'(F3-R27)."""
     now = now or datetime.now()
-    fill_if_new_day(con, now)
     cal = AC.load()
-    sid = current_semester(con, cal, now.date())
+    sid = AC.semester_of(now.date())
     if eclass is not None:
         sync_courses(con, sid, eclass)
+    fill_if_new_day(con, now)
     sem, courses = build_semester(con, sid, now, cal)
     evaluate_alerts(con, courses, notify, now)
     return {"semester": sid, "label": sem["label"], "semesterMissing": not (sem["start"] and sem["end"]),
-            "updatedAt": data_stamp(con), **_totals(courses)}
+            "semesters": semester_options(con, cal, sid), "updatedAt": data_stamp(con), **_totals(courses)}

@@ -203,9 +203,9 @@ def auto_login(p, uid: str, pw: str, timeout_s: int = C.AUTO_TIMEOUT) -> bool:
         # 여기까지 왔으면 실패. 화면을 남긴다.
         if submitted and _mfa_blocking(page):
             print("  로그인 후 2차 인증(휴대폰) 대기 상태입니다. 신뢰 기기가 만료된 듯합니다.")
-            print("  → 화면의 '로그인 창 열기'로 한 번 휴대폰 인증을 통과하면 다시 무인 가능합니다.")
+            print("  → 화면의 '로그인 창 열기'로 한 번 휴대폰 인증을 통과하면 다시 창 없이 로그인됩니다.")
         else:
-            print("  자동 로그인 시간 초과. 아이디/비밀번호 또는 로그인 흐름을 확인하세요.")
+            print("  자동 로그인이 제시간에 끝나지 않았습니다. 저장한 아이디와 비밀번호가 맞는지 확인하세요.")
         _debug_shot(page)
         return False
     except Exception as e:
@@ -219,7 +219,7 @@ def _debug_shot(page):
     try:
         C.STATE_DIR.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=str(C.DEBUG_SHOT))
-        print(f"  (디버그 스크린샷: {C.DEBUG_SHOT})")
+        print(f"  (그때 화면을 저장해 두었습니다: {C.DEBUG_SHOT})")
     except Exception:
         pass
 
@@ -251,12 +251,12 @@ def sso_continue(page, timeout_s: int = 60) -> bool:
 def reauthenticate(p) -> bool:
     """빌려 쓰는 기능용 오케스트레이터: 조용한 쿠키 복구 → (자격증명 있으면) 무인 로그인."""
     if refresh_via_sso(p):
-        print("  SSO 쿠키로 재접속 성공.")
+        print("  학교 로그인이 살아 있어 창 없이 다시 연결했습니다.")
         return True
     creds = auth.load()
     if not creds:
         return False
-    print("  저장된 자격증명으로 무인 로그인 시도...")
+    print("  저장해 둔 아이디로 창 없이 로그인합니다...")
     return auto_login(p, creds["username"], creds["password"])
 
 
@@ -282,13 +282,13 @@ def interactive_login(wait_s: int = C.WAIT_SECONDS) -> int:
         st = fresh_state()                   # 끝났을 수 있는 SSO 세션 쿠키는 뺀다 — 남기면 'SSO 로그인'이 첫 화면으로 되돌아온다
         if st is not None:
             kw["storage_state"] = st
-            print("이전 세션(e클래스·신뢰 기기 쿠키)을 이어서 사용합니다 (e클래스 세션이 살아있으면 로그인 화면 없이 끝납니다).")
+            print("지난 로그인을 이어서 씁니다 (아직 풀리지 않았으면 로그인 화면 없이 끝납니다).")
         context = browser.new_context(**kw)
         page = context.new_page()
         page.goto(C.SSO_START_URL)
         creds = auth.load()   # 있으면 아이디/비번은 자동으로 채워주고, 사람은 휴대폰 2차 인증만 하면 된다
         if creds:
-            print("저장된 자격증명으로 아이디/비밀번호는 자동 입력됩니다. 휴대폰 2차 인증만 진행하세요.")
+            print("저장해 둔 아이디와 비밀번호는 저절로 들어갑니다. 휴대폰 2차 인증만 해 주세요.")
         print("로그인/2차 인증 화면이 뜨면 진행하세요. e클래스로 돌아오면 자동으로 닫힙니다.")
         print("  (e클래스 화면까지 왔는데도 안 닫히면 → 이 터미널에서 Enter)")
         deadline = time.time() + wait_s
@@ -310,12 +310,12 @@ def interactive_login(wait_s: int = C.WAIT_SECONDS) -> int:
                 filled = False   # 다음 화면(재로그인 등)에서 다시 채울 수 있도록
             if time.time() - last_report >= 15:
                 last_report = time.time()
-                print("  대기 중... 현재 탭:", [pg.url[:90] for pg in context.pages])
+                print("  대기 중... 현재 탭:", [pg.url.split("?")[0][:90] for pg in context.pages])   # 물음표 뒤(로그인 임시 값)는 기록하지 않는다
             time.sleep(1)
         context.storage_state(path=str(C.STATE_FILE))
         ok = detected or session_ok(context)
         browser.close()
-    print(f"세션 저장 완료 -> {C.STATE_FILE}")
+    print(f"로그인 상태를 저장했습니다 -> {C.STATE_FILE}")
     print("서버가 로그인 상태로 확인했습니다." if ok else "경고: 서버가 아직 로그인 상태로 보지 않습니다.")
     return 0 if ok else 2
 
@@ -323,23 +323,23 @@ def interactive_login(wait_s: int = C.WAIT_SECONDS) -> int:
 def auto_login_cli() -> int:
     creds = auth.load()
     if not creds:
-        print("저장된 자격증명이 없습니다. 먼저 앱 설정(연결 소스)의 '자동 로그인 정보'에서 저장하세요.")
+        print("저장해 둔 아이디가 없습니다. 먼저 앱 설정(수집 원천)의 '자동 로그인 정보 저장'에서 저장하세요.")
         return 1
-    print("무인 로그인 시도 중...")
+    print("창 없이 로그인하는 중...")
     with sync_playwright() as p:
         ok = auto_login(p, creds["username"], creds["password"])
-    print("성공. 세션 저장됨." if ok else "실패. 위 안내를 확인하세요.")
+    print("성공. 로그인 상태를 저장했습니다." if ok else "실패. 위 안내를 확인하세요.")
     return 0 if ok else 2
 
 
 def check_cli() -> int:
     """저장된 세션이 지금 살아 있는지 (브라우저 창 없이 요청 한 번). 0 = 로그인됨 · 2 = 아님."""
     if not C.STATE_FILE.exists():
-        print("세션 파일이 없습니다.")
+        print("로그인한 적이 없습니다.")
         return 2
     with sync_playwright() as p:
         req = p.request.new_context(storage_state=str(C.STATE_FILE), user_agent=C.USER_AGENT)
         ok = session_ok(req)
         req.dispose()
-    print("로그인됨" if ok else "세션 만료 (다음 수집 때 자동 재인증을 시도합니다)")
+    print("로그인됨" if ok else "로그인이 풀렸습니다 (다음 수집 때 자동으로 다시 로그인합니다)")
     return 0 if ok else 2

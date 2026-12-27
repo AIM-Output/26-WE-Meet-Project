@@ -3,24 +3,29 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo } from "react";
-import { PanelLeftOpen } from "lucide-react";
+import { SidebarSimpleIcon } from "@/components/ui/icons";
 import { useAppData } from "@/components/app/AppData";
 import { useToast } from "@/components/ui/Toast";
 import { Tabs } from "@/components/ui/Tabs";
 import { Banner, ErrorPanel } from "@/components/ui/Feedback";
 import { EventDetailHost } from "@/components/events/EventDetailHost";
 import { EventForm, DEFAULT_CATEGORIES, type EventDraft } from "@/components/events/EventForm";
+import FirstSteps from "@/components/guide/FirstSteps";
+import TopicLink from "@/components/guide/TopicLink";
 import ActionPanel from "./ActionPanel";
 import BriefingCard from "./BriefingCard";
 import FeatureTiles from "./FeatureTiles";
 import PlacementPreview from "./PlacementPreview";
 import TodoPanel, { TopPriority } from "./TodoPanel";
+import UpdateNotice from "./UpdateNotice";
 import type { CalView } from "./CalendarView";
 import { api } from "@/lib/api";
 import { closeQuery, navigateQuery, useQueryParam, useQueryValue } from "@/lib/useQueryState";
 import { readStore, writeStore } from "@/lib/storage";
 import { useAcademic } from "@/lib/useAcademic";
+import { useTerm } from "@/lib/useTerm";
 import { todayGlance } from "@/lib/briefing";
+import type { TermSpan } from "@/lib/term";
 import type { UserEventInput } from "@/lib/types";
 import { addDays, parseLocal, toDateStr, toLocalIso, WEEKDAY_KO } from "@/lib/dates";
 
@@ -58,6 +63,14 @@ const FILTER_ITEMS: { key: Filter; label: string }[] = [
   { key: "academic", label: "학사" },
 ];
 
+/** `?date=` 가 가리키는 날 — 달 '2026-12' · 날 '2026-12-26' · 학기 '2026-W'. 모르는 값이면 오늘 */
+function dateOf(key: string | null, spans: TermSpan[]): string | undefined {
+  if (!key) return undefined;
+  if (/^\d{4}-\d{2}$/.test(key)) return `${key}-01`;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(key)) return key;
+  return spans.find((s) => s.id === key)?.since;
+}
+
 export default function Dashboard() {
   const { events, status, loading, error, refresh, profile } = useAppData();
   const router = useRouter();
@@ -68,6 +81,8 @@ export default function Dashboard() {
   }, [profile, router]);
   const toast = useToast();
   const { reviewCount } = useAcademic();
+  const term = useTerm(); // 오늘의 학기 — 방학·계절학기에 화면이 왜 비었는지 여기서 먼저 알 수 있다 (G8)
+  const spans = term?.spans ?? [];
   const [view, setView] = useQueryParam<CalView>("view", "month", VIEWS);
   const [filter, setFilter] = useQueryParam<Filter>("filter", "all", FILTERS);
   const dateParam = useQueryValue("date");
@@ -145,12 +160,10 @@ export default function Dashboard() {
       {/* 오늘 — 큰 날짜(잉크) + 모래빛 쟁반 위 숫자 세 개 */}
       <div className="mb-6 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <div>
-          <p translate="no" className="text-[13px] font-semibold tracking-wide text-sand-text" style={{ fontFamily: "var(--font-display)" }}>
-            Univ-Us Planner
-          </p>
-          <h1 className="mt-1 text-[30px] leading-[1.1] font-extrabold tracking-[-0.03em] md:text-[40px]">
-            {today.getMonth() + 1}월 {today.getDate()}일 <span className="text-primary">{WEEKDAY_KO[today.getDay()]}요일</span>
+          <h1 className="text-[30px] leading-[1.1] font-extrabold tracking-[-0.03em] md:text-[40px]">
+            {today.getMonth() + 1}월 {today.getDate()}일 {WEEKDAY_KO[today.getDay()]}요일
           </h1>
+          {term && <p className="mt-2 text-[14px] text-muted">{term.text}</p>}
         </div>
         <dl className="bezel flex items-stretch divide-x divide-border p-0" aria-label="오늘 한눈에">
           {[
@@ -166,6 +179,9 @@ export default function Dashboard() {
         </dl>
       </div>
 
+      <UpdateNotice />
+      <FirstSteps />
+
       <div className="mb-5">
         <BriefingCard />
       </div>
@@ -179,14 +195,14 @@ export default function Dashboard() {
           </aside>
         )}
 
-        {/* 캘린더 = 대시보드의 본판 — 겹테(바깥 모래빛 쟁반 + 안쪽 종이)는 이 판 하나에만 쓴다 */}
-        <section className="bezel order-1 min-w-0 md:col-span-2 xl:order-2 xl:col-span-1" aria-label="캘린더">
+        {/* 캘린더 = 대시보드의 본판 — 겹테(바깥 모래빛 쟁반 + 안쪽 종이)는 이 판 하나에만 쓴다. 학기 보기는 좌우 패널 없이 전체 폭 (C1-S02) */}
+        <section className={`bezel order-1 min-w-0 md:col-span-2 ${semester ? "" : "xl:order-2 xl:col-span-1"}`} aria-label="캘린더">
           <div className="bezel-core min-w-0 p-3 md:p-4">
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <Tabs items={FILTER_ITEMS} value={filter} onChange={(f) => setFilter(f)} label="캘린더 필터" variant="line" size="sm" className="flex-1" />
               {semester && (
                 <button type="button" className="btn btn-sm" onClick={() => setView("month")}>
-                  <PanelLeftOpen aria-hidden />
+                  <SidebarSimpleIcon aria-hidden />
                   패널 펼치기
                 </button>
               )}
@@ -212,12 +228,10 @@ export default function Dashboard() {
               <CalendarView
                 events={calEvents}
                 view={view}
-                initialDate={dateParam ? (dateParam.length === 7 ? `${dateParam}-01` : dateParam) : undefined}
+                initialDate={dateOf(dateParam, spans)}
+                spans={spans}
                 onViewChange={(v) => setView(v)}
-                onDateChange={(key) => {
-                  const cur = toDateStr(new Date()).slice(0, key.length);
-                  navigateQuery({ date: key === cur ? null : key }, "replace");
-                }}
+                onDateChange={(key) => navigateQuery({ date: key }, "replace")}
                 onNew={() => openNew(filter === "todo" ? "todo" : "event")}
                 onSelectRange={(s, e, allDay) => {
                   if (allDay) {
@@ -267,7 +281,8 @@ export default function Dashboard() {
         </section>
 
         {!semester && (
-          <aside className="order-3 flex flex-col gap-4" aria-label="할 일">
+          // 캘린더보다 짧은 단이라, 캘린더를 내려 보는 동안 할 일이 따라온다
+          <aside className="order-3 flex flex-col gap-4 xl:sticky xl:top-[var(--header-h)] xl:self-start" aria-label="할 일">
             <TopPriority />
             <TodoPanel onNewTodo={() => openNew("todo")} />
           </aside>
@@ -278,8 +293,14 @@ export default function Dashboard() {
         <FeatureTiles />
       </div>
 
-      <footer className="mt-10 border-t border-border pt-5 text-[12px] text-faint">
-        Univ-Us Local — 자격증명·강의자료는 이 PC 밖으로 나가지 않습니다. 단축키 <kbd className="rounded border border-border px-1">?</kbd>
+      <footer className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-5 text-[12px] text-faint">
+        <TopicLink topic={null} className="font-semibold text-primary hover:underline">
+          사용 설명서
+        </TopicLink>
+        <span>
+          단축키 <kbd className="rounded border border-border px-1">?</kbd>
+        </span>
+        <span>로그인 정보와 강의자료는 이 PC 밖으로 나가지 않습니다.</span>
       </footer>
 
       <EventDetailHost />

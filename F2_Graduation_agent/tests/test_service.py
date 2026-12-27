@@ -206,3 +206,36 @@ def test_clear_all(db, profile):
     service.set_cert(db, "thesis", {"state": "done"})
     service.clear_all(db)
     assert service.load_courses(db) == [] and service.cert_states(db) == {}
+
+
+# ── 학기가 끝난 뒤 — 다시 가져오기 권하기 (F2-R09 · 전역 결정 G8) ─────────
+
+def _imported(con, at, *rows):
+    """가져온 내역 흉내 — rows = [(년도, 학기, 과목명)]"""
+    from graduation import store
+    service.apply_import(con, [{"name": n, "credits": 3, "year": y, "semester": s, "grade": "A0"} for y, s, n in rows])
+    store.set_meta(con, "imported_at", at)
+
+
+def test_refresh_hint_after_the_semester_ends(db, profile):
+    from datetime import date
+    _imported(db, "2026-09-28T10:00:00", (2026, "1", "예시과목"))
+    assert service.refresh_hint(db, profile, date(2026, 11, 2)) is None            # 학기 중 — 마지막으로 끝난 학기(1학기)는 들어 있다
+    soon = service.refresh_hint(db, profile, date(2026, 12, 26))                   # 종강 직후 — 성적이 아직 덜 나왔다
+    assert (soon["semester"], soon["ready"]) == ("2026-2", False) and "1월 4일" in soon["text"]
+    late = service.refresh_hint(db, profile, date(2027, 1, 10))
+    assert late["ready"] and "9월 28일" in late["text"]
+    assert service.refresh_hint(db, profile, date(2027, 4, 1))["semester"] == "2026-2"      # 다음 학기 중에도 — 아직 안 가져왔다
+
+
+def test_refresh_hint_goes_away(db, profile):
+    from datetime import date
+    jan = date(2027, 1, 20)
+    assert service.refresh_hint(db, profile, jan) is None                           # 한 번도 안 가져왔다 — 화면이 이미 가져오기를 권한다
+    _imported(db, "2026-09-28T10:00:00", (2026, "1", "예시과목"))
+    assert service.refresh_hint(db, {**profile, "enrollment": "휴학"}, jan) is None
+    assert service.refresh_hint(db, {**profile, "admissionYear": 2027}, jan) is None
+    _imported(db, "2027-01-10T10:00:00", (2026, "1", "예시과목"))                    # 성적이 나온 뒤에 가져왔는데도 없다 = 안 다닌 학기
+    assert service.refresh_hint(db, profile, jan) is None
+    _imported(db, "2026-12-27T10:00:00", (2026, "1", "예시과목"), (2026, "2", "다른과목"))
+    assert service.refresh_hint(db, profile, jan) is None

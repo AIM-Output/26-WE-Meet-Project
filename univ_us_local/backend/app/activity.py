@@ -24,7 +24,7 @@ _error: Optional[str] = None
 def _load():
     global _error
     if not (C.F12_AGENT_DIR / "activity" / "api.py").exists():
-        _error = f"F12_Activity_agent 가 없습니다: {C.F12_AGENT_DIR}"
+        _error = C.load_failed("대외활동", C.F12_AGENT_DIR)
         return None
     for d in (C.F11_AGENT_DIR, C.F12_AGENT_DIR):          # F12 는 F11 의 scholarship 패키지(수집기·원천 목록)를 빌려 쓴다
         if str(d) not in sys.path:
@@ -33,7 +33,7 @@ def _load():
         from activity import api as f12_api         # type: ignore[import-not-found]
         return f12_api
     except Exception as e:                          # noqa: BLE001 — 어떤 이유로든 F12 가 못 뜨면 나머지는 살린다
-        _error = f"F12 모듈을 불러오지 못했습니다: {type(e).__name__}: {e}"
+        _error = C.load_failed("대외활동", C.F12_AGENT_DIR, e)
         return None
 
 

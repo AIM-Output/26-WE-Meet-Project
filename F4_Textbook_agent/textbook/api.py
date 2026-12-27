@@ -1,6 +1,7 @@
 """대시보드(univ_us_local)에 붙이는 F4 API — FastAPI APIRouter. (Frontend-Route 9-8)
 
-    GET    /api/materials?course=&kind=&q=      과목 요약 + 자료 목록 (F4-S01·S02) — 자료는 시간순(올라온 순서)
+    GET    /api/materials?semester=&course=&kind=&q=   과목 요약 + 자료 목록 (F4-S01·S02) — 자료는 시간순(올라온 순서)
+             semester: 비우면 지금 학기 · '2026-2' 그 학기 · 'all' 전부 (F4-R09). 응답의 semesters = 학기 선택 목록
     GET    /api/materials/status                가벼운 상태 — 마지막 스캔·건수 (화면 폴링용)
     POST   /api/materials/scan                  수집 폴더를 다시 훑는다 (쪽수·해시 다시 읽기: ?force=1)
     POST   /api/materials?course=&name=         직접 추가 — **본문이 파일 그대로** (F4-R02)
@@ -12,7 +13,7 @@
 받는다(`fetch(url, {method:'POST', body: file})`). 파일 이름·과목은 쿼리로 온다. 설치할 것이 없다는 규칙이 먼저다.
 
 요약·예상 문제·질문(RAG)은 만들지 않는다 — 2026-11-28 F4 정의에서 폐기(예전 F4-R03·R10~R34). 이 API 가 전부다.
-의존성: fastapi + 표준 라이브러리. 과목 목록은 get_courses() (e클래스 courses.json 을 백엔드가 읽은 모양).
+의존성: fastapi + 표준 라이브러리. 과목 목록은 get_courses() — F6 이 모아 온 **모든 학기**의 과목(이름·색·학기).
 """
 from __future__ import annotations
 
@@ -43,11 +44,11 @@ def _errors(fn: Callable[[], Any]) -> Any:
 
 # ---------------------------------------------------------------- 백엔드가 직접 부르는 것
 
-def status_summary() -> dict:
+def status_summary(get_courses: Optional[CoursesGetter] = None) -> dict:
     """/api/status 의 materials 칸 — 기능 타일 숫자 (F4-S01)."""
     with store.connect() as con:
         catalog.ensure_scan(con)
-        return service.status_summary(con)
+        return service.status_summary(con, get_courses)
 
 
 def overview(get_courses: Optional[CoursesGetter] = None, course: Optional[str] = None) -> dict:
@@ -69,25 +70,26 @@ def build_router(get_courses: Optional[CoursesGetter] = None) -> APIRouter:
 
     @r.get("/api/materials")
     def list_materials(course: Optional[str] = None, kind: Optional[str] = Query(None),
-                       q: Optional[str] = None, force: bool = False) -> dict:
+                       q: Optional[str] = None, force: bool = False,
+                       semester: Optional[str] = Query(None, pattern=r"^(all|\d{4}-(1|S|2|W))$")) -> dict:
         if kind and kind not in C.KIND_LABEL:
             raise HTTPException(422, f"종류는 {', '.join(C.KIND_LABEL)} 중 하나입니다")
         with store.connect() as con:
             scan = catalog.ensure_scan(con, force=force)
-            return service.overview(con, get_courses, course=course, kind=kind, q=q, scan=scan)
+            return service.overview(con, get_courses, course=course, kind=kind, q=q, scan=scan, semester=semester)
 
     @r.get("/api/materials/status")
     def materials_status() -> dict:
         with store.connect() as con:
             scan = catalog.ensure_scan(con)
-            return {**service.status_summary(con), "scan": scan, "source": service.source_block()}
+            return {**service.status_summary(con, get_courses), "scan": scan, "source": service.source_block()}
 
     @r.post("/api/materials/scan")
-    def rescan(force: bool = False) -> dict:
+    def rescan(force: bool = False, semester: Optional[str] = Query(None, pattern=r"^(all|\d{4}-(1|S|2|W))$")) -> dict:
         """수집 폴더를 다시 훑는다. force=1 이면 쪽수·해시까지 전부 다시 읽는다 (F4-R07)."""
         with store.connect() as con:
             scan = catalog.scan(con, force=force)
-            return service.overview(con, get_courses, scan=scan)
+            return service.overview(con, get_courses, scan=scan, semester=semester)
 
     @r.post("/api/materials")
     async def add_material(request: Request, course: str = Query(..., description="e클래스 과목 id"),

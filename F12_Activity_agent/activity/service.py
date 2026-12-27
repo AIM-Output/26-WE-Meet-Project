@@ -247,7 +247,7 @@ def _reasons(it: dict, interests: dict) -> list[str]:
         elif h["type"] == "exclude":
             out.append(f"제외 키워드 '{h['label']}' 가 {where}에 있어 관심 밖으로 뺐습니다")
         elif h["type"] == "llm":
-            out.append(f"키워드는 없지만 LLM 이 관련도를 판단했습니다{(' — ' + h['reason']) if h.get('reason') else ''}")
+            out.append(f"키워드는 없지만 AI 가 관련 정도를 판단했습니다{(' — ' + h['reason']) if h.get('reason') else ''}")
         elif h["type"] == "affiliation":
             out.append("관심사 키워드는 없지만 내 학과와 관련된 원천(사업단·학과 게시판)의 모집 글입니다")
     if not out:

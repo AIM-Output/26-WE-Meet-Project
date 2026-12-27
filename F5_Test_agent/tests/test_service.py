@@ -400,7 +400,7 @@ def test_semester_filter(db):
     o = service.overview(db, courses, today=TODAY)
     assert o["semester"]["id"] == "2026-2"
     assert [e["date"] for e in o["exams"]] == ["2026-10-23"]
-    assert o["semesters"] == ["2026-2", "2026-1"]
+    assert [(s["id"], s["count"], s["current"]) for s in o["semesters"]] == [("2026-2", 1, True), ("2026-1", 1, False)]
     o1 = service.overview(db, courses, "2026-1", TODAY)
     assert [e["date"] for e in o1["past"]] == ["2026-04-20"]
     with pytest.raises(service.Invalid):

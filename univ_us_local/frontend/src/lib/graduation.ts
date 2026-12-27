@@ -158,7 +158,7 @@ export interface GraduationStatus {
   ruleset: RulesetMeta;
   profile: { department: string | null; major: string | null; admissionYear: number | null; track: Track | null; deptCode: string | null; majorCode: string | null };
   profileMissing: string[];
-  data: { importedAt: string | null; hakstdCount: number; manualCount: number; count: number };
+  data: { importedAt: string | null; hakstdCount: number; manualCount: number; count: number; refresh?: GradRefresh | null };
   updatedAt: string | null;
 }
 
@@ -179,6 +179,15 @@ export interface GraduationSummary {
   importedAt?: string | null;
   import?: GradImportState;
   curriculum?: { running: boolean }; // 교육과정을 뒤에서 받는 중
+  refresh?: GradRefresh | null;
+}
+
+/** 학기가 끝났는데 이수 과목을 아직 다시 가져오지 않았다 (F2-R09). ready = 성적이 올라왔을 때가 지났다 */
+export interface GradRefresh {
+  semester: string;
+  label: string;
+  ready: boolean;
+  text: string;
 }
 
 export interface GradImportState extends JobState {

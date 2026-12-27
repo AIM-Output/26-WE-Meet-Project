@@ -68,6 +68,8 @@ export interface ProfileDoc {
   updatedAt: string | null;
   importedAt: string | null;
   changed?: string[];
+  /** 새 학기가 시작됐는데 학년·학적을 그 뒤로 확인하지 않았다 (C2-R13) */
+  recheck?: { semester: string; label: string; since: string; text: string } | null;
 }
 
 type Editable = Omit<ProfileFields, "collegeCode" | "deptCode" | "majorCode" | "college" | "department" | "major" | "deptPath" | "affiliationRetired">;
@@ -76,6 +78,7 @@ type Editable = Omit<ProfileFields, "collegeCode" | "deptCode" | "majorCode" | "
 export type ProfilePatch = { [K in keyof Editable]?: Editable[K] | null } & {
   affiliation?: { deptCode: string; majorCode: string | null } | null;
   onboardingSkipped?: boolean;
+  confirmed?: boolean; // 새 학기 확인 — '그대로입니다' (C2-R13)
 };
 
 /** 선택기 줄의 상태 — 교육과정검색은 지금까지 있었던 코드를 모두 주므로 서버가 가려 준다 (요구사항정의서 C2-R12)

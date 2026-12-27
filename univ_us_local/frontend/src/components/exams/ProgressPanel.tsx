@@ -1,6 +1,7 @@
 "use client";
 
-import { BookOpen, Check, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowCounterClockwiseIcon, CheckIcon, TrashIcon } from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Banner } from "@/components/ui/Feedback";
 import { Chip } from "@/components/ui/Chip";
 import { ProgressBar } from "@/components/ui/Progress";
@@ -52,7 +53,7 @@ export function ProgressPanel({
           tone="warn"
           action={
             <button type="button" className="btn btn-sm" onClick={onRebalance} disabled={busy}>
-              <RotateCcw aria-hidden />
+              <ArrowCounterClockwiseIcon aria-hidden />
               재조정하기
             </button>
           }
@@ -81,9 +82,9 @@ export function ProgressPanel({
                   {d.date.slice(5).replace("-", "/")}({d.weekday})
                 </span>
                 <span className="flex min-w-0 items-center gap-1.5 truncate">
-                  {d.kind === "review" && <BookOpen className="size-3.5 flex-none text-study" aria-hidden />}
+                  {d.kind === "review" && <CategoryIcon of="day.study" look="line" className="size-3.5 text-study" />}
                   <span className={d.done ? "line-through" : ""}>{dayText(d)}</span>
-                  {d.done && <Check className="size-3.5 flex-none text-ok-text" aria-hidden />}
+                  {d.done && <CheckIcon className="size-3.5 flex-none text-ok-text" aria-hidden />}
                   {d.moved && (
                     <Chip tone="neutral" square>
                       옮김
@@ -111,11 +112,11 @@ export function ProgressPanel({
       {plan.state === "active" && (
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <button type="button" className="btn btn-sm" onClick={onRebalance} disabled={busy}>
-            <RotateCcw aria-hidden />
+            <ArrowCounterClockwiseIcon aria-hidden />
             남은 날로 다시 나누기
           </button>
           <button type="button" className="btn btn-ghost btn-danger btn-sm" onClick={onCancel} disabled={busy}>
-            <Trash2 aria-hidden />
+            <TrashIcon aria-hidden />
             계획 취소 (완료분은 남김)
           </button>
         </div>

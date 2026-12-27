@@ -1,6 +1,9 @@
 """과목마다 중간·기말 — 일정이 안 나온 시험을 **임의로 잡아 두고**, 진짜 일정이 나오면 그 자리를 바꾼다 (2026-10-01 사용자 요청).
 
 규칙
+  0. **이번 정규 학기 과목만** 본다 (F5-R08a, 2026-12-26). 지난 학기 과목의 시험은 기록으로 두고 더 만들지도 옮기지도 않는다.
+     계절학기는 학사일정에 중간·기말고사 기간이 없다 → 잡지 않고 그 사실만 알린다(hints). 계절학기·수강 취소한 과목에
+     남아 있는 임의 일정은 치운다(계획을 등록해 둔 것은 둔다).
   1. 모든 과목은 중간고사·기말고사 2회를 본다고 둔다. 시험이 없는 과목은 사용자가 과목별로 끈다(course_settings).
      퀴즈·발표는 여기서 만들지 않는다 — 공지·직접 추가로만 생긴다.
   2. 중간고사 일정이 아직 없으면 학사일정 **'중간 수업평가' 기간** 안에서 **그 과목의 수업 회차**(F3)로 잡는다.
@@ -29,6 +32,8 @@ from typing import Any, Callable, Optional
 from . import academic, classes, store
 from . import config as C
 
+from calendar_core import terms  # noqa: E402 — config 가 C1 폴더를 sys.path 에 넣는다
+
 CoursesGetter = Callable[[], list[dict]]
 WD = "월화수목금토일"
 
@@ -37,7 +42,8 @@ WD = "월화수목금토일"
 #   2: 시각 미정 → 수업 시간 채우기 (2026-10-01)
 #   이 값이 없던 때 실제로 생긴 일: 1 이 같은 날 저장한 도장과 2 의 도장이 똑같아 시각 채우기가 한 번도 돌지 않았다
 #   (산학협력 발표 10/7 이 계속 '시각 미정'). 격리 테스트는 시간표 DB 경로가 달라 도장이 달라져서 이걸 놓쳤다.
-RULES_VERSION = 2
+#   3: 학기 규칙 — 이번 정규 학기 과목만 (2026-12-26)
+RULES_VERSION = 3
 LABEL = {"midterm": "중간", "final": "기말"}
 
 
@@ -111,14 +117,14 @@ def class_time(sessions: list[dict], when: str) -> Optional[dict]:
     return {"start": first["start"], "end": first["end"], "how": "그 과목 수업 시간"}
 
 
-def _stamp(con: sqlite3.Connection, today: date, course_ids: list[str]) -> str:
+def _stamp(con: sqlite3.Connection, today: date, sid: str, course_ids: list[str], stray: list[str]) -> str:
     try:
         st = C.F1_DB.stat()
         f1 = f"{st.st_mtime_ns}:{st.st_size}"
     except OSError:
         f1 = "-"
     settings = store.course_settings(con)
-    return json.dumps([RULES_VERSION, _iso(today), sorted(course_ids),
+    return json.dumps([RULES_VERSION, _iso(today), sid, sorted(course_ids), sorted(stray),
                        sorted((k, v["midterm"], v["final"]) for k, v in settings.items()),
                        f1, classes.stamp(), store.updated_at(con)], ensure_ascii=False, default=str)
 
@@ -133,23 +139,53 @@ def ensure(con: sqlite3.Connection, today: Optional[date] = None,
 
     today = today or date.today()
     courses = service.course_map(get_courses)
-    sid = service.semester_of(today)
-    stamp = _stamp(con, today, list(courses))
-    if not force and store.get_meta(con, "defaults_stamp") == stamp:
-        return {"skipped": True, "semester": sid, "created": [], "moved": [], "removed": [], "timed": [], "hints": []}
+    sid = terms.of(today)
+    seasonal = terms.is_seasonal(sid)
+    mine = service.current_courses(courses, today)
+    # 임의 일정이 있으면 안 되는 과목 — 수강 취소 · 계절학기
+    stray = [cid for cid, c in courses.items() if c["dropped"] or terms.is_seasonal(c["semester"] or (sid if cid in mine else None))]
+
+    def unchanged() -> bool:
+        return not force and store.get_meta(con, "defaults_stamp") == _stamp(con, today, sid, list(mine), stray)
+
+    if not unchanged():
+        with store.writing(con):
+            if not unchanged():                                 # 기다리는 사이 다른 요청이 맞춰 놓았으면 그대로 쓴다
+                return _fill(con, today, courses, sid, seasonal, mine, stray)
+    return {"skipped": True, "semester": sid, "created": [], "moved": [], "removed": [], "timed": [],
+            "hints": store.jload(store.get_meta(con, "defaults_hints"), [])}
+
+
+def _fill(con: sqlite3.Connection, today: date, courses: dict[str, dict], sid: str, seasonal: bool,
+          mine: dict[str, dict], stray: list[str]) -> dict:
+    from . import service
 
     per = academic.periods(sid)
     sess = classes.sessions(sid)
     out: dict[str, Any] = {"skipped": False, "semester": sid, "created": [], "moved": [], "removed": [], "hints": []}
-    if not per["available"]:
-        out["hints"].append("학사일정(F1)을 읽지 못해 시험 일정을 임의로 잡지 못했습니다")
+    if seasonal:
+        if mine:
+            out["hints"].append(f"{terms.short(sid)}는 학사일정에 중간·기말고사 기간이 없어 시험을 자동으로 잡지 않습니다 — "
+                                "공지에서 찾거나 직접 추가하세요")
+    elif not per["available"]:
+        out["hints"].append("학사일정을 읽지 못해 시험 일정을 임의로 잡지 못했습니다")
     elif not per["midterm"]["window"]:
         out["hints"].append(f"{service.semester_label(sid)} 학사일정에 '중간 수업평가' 기간이 아직 없습니다")
     if sess is None:
-        out["hints"].append("수업 시간표(F3)를 읽지 못해 시험 시각은 비워 둡니다")
+        out["hints"].append("수업 시간표를 읽지 못해 시험 시각은 비워 둡니다")
 
     t = _iso(today)
-    for cid, c in courses.items():
+    for cid in stray:
+        for kind in C.DEFAULT_EXAM_TYPES:
+            eid = service.exam_id(cid, kind, "")
+            cur = store.exam(con, eid)
+            if cur is None or cur["source"] != "auto" or cur["date"] < t or store.active_plan(con, eid) is not None:
+                continue
+            store.hard_delete_exam(con, eid)
+            short = courses[cid]["short"]
+            out["removed"].append({"examId": eid, "course": short, "type": kind, "label": f"{short} {C.type_label(kind)}"})
+
+    for cid, c in ({} if seasonal else mine).items():
         setting = store.course_setting(con, cid)
         for kind in C.DEFAULT_EXAM_TYPES:
             eid = service.exam_id(cid, kind, "")
@@ -201,12 +237,20 @@ def ensure(con: sqlite3.Connection, today: Optional[date] = None,
                                      "from": cur["date"], "to": spot["date"]})
 
     # 시각 미정 → 그 과목의 수업 시간 (2026-10-01 사용자 요청: 발표·시험 모두)
+    # 종강 뒤에 잡힌 지난 학기 시험은 그 학기의 수업 시간으로 — 아직 안 본 것만 (지난 기록을 새로 고치지 않는다)
     out["timed"] = []
-    if sess:
-        for r in store.exam_rows(con):
-            if r["time"] or r["course_id"] not in sess:
-                continue
-            slot = class_time(sess[r["course_id"]], r["date"])
+    by_term: dict[str, Any] = {sid: sess}
+    for r in store.exam_rows(con):
+        if r["time"]:
+            continue
+        rs = service.exam_semester(r, courses)
+        if rs != sid and r["date"] < t:
+            continue
+        if rs not in by_term:
+            by_term[rs] = classes.sessions(rs)
+        slots = (by_term[rs] or {}).get(r["course_id"])
+        if slots:
+            slot = class_time(slots, r["date"])
             if slot:
                 store.update_exam(con, r["id"], {"time": slot["start"], "end_time": slot["end"], "time_auto": 1})
                 out["timed"].append({"examId": r["id"], "course": courses.get(r["course_id"], {}).get("short", r["course_id"]),
@@ -214,7 +258,7 @@ def ensure(con: sqlite3.Connection, today: Optional[date] = None,
 
     if out["created"] or out["moved"] or out["removed"] or out["timed"]:
         store.touch(con)
-    store.set_meta(con, defaults_stamp=_stamp(con, today, list(courses)))
+    store.set_meta(con, defaults_stamp=_stamp(con, today, sid, list(mine), stray), defaults_hints=store.jdump(out["hints"]))
     out["periods"] = period_view(per)
     return out
 

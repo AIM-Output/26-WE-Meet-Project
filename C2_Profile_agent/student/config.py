@@ -28,6 +28,11 @@ if str(C0_AGENT_DIR) not in sys.path:
     sys.path.append(str(C0_AGENT_DIR))
 from osenv import FROZEN, IS_WINDOWS, browsers_dir, chromium_state, module_cmd, run_group  # noqa: E402,F401
 
+# C1 공통 학기 규칙 (calendar_core.terms — 전역 결정 G8)
+C1_AGENT_DIR = Path(os.environ.get("C1_AGENT_DIR") or PROJECT_ROOT / "C1_Calendar_agent")
+if str(C1_AGENT_DIR) not in sys.path:
+    sys.path.append(str(C1_AGENT_DIR))
+
 DATA_DIR = Path(os.environ.get("C2_DATA_DIR") or ROOT / "data")
 STATE_DIR = Path(os.environ.get("C2_STATE_DIR") or ROOT / "state")
 DB_PATH = DATA_DIR / "profile.db"

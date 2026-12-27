@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Calculator, RotateCcw } from "lucide-react";
+import { ArrowCounterClockwiseIcon, CalculatorIcon } from "@/components/ui/icons";
 import { Banner } from "@/components/ui/Feedback";
 import { TimeAllocator } from "@/components/exams/TimeAllocator";
 import { hm, type Difficulty, type ExamDetail, type PlanOptionsInput, type PlanPreview } from "@/lib/exams";
@@ -223,7 +223,7 @@ export function PlanOptions({
         aside={
           pinnedCount > 0 && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange({ dayMinutes: {} })}>
-              <RotateCcw aria-hidden />
+              <ArrowCounterClockwiseIcon aria-hidden />
               고르게 나누기
             </button>
           )
@@ -289,7 +289,7 @@ export function PlanOptions({
 
       <div className="flex items-center justify-end gap-2 pt-1">
         <button type="button" className="btn btn-primary btn-sm" onClick={onCalc} disabled={calculating}>
-          <Calculator aria-hidden />
+          <CalculatorIcon aria-hidden />
           미리보기
         </button>
       </div>
@@ -390,7 +390,7 @@ function DatePicker({
         </span>
         {!!value.studyDates?.length && (
           <button type="button" className="btn btn-ghost btn-sm ml-auto" onClick={() => onChange({ studyDates: [], studyDays: null })}>
-            <RotateCcw aria-hidden />
+            <ArrowCounterClockwiseIcon aria-hidden />
             자동으로
           </button>
         )}

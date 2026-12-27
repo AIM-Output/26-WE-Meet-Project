@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { ArrowCounterClockwiseIcon } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/Modal";
 import { Banner, ErrorPanel, SkeletonList } from "@/components/ui/Feedback";
 import { StackedBar } from "@/components/ui/Progress";
@@ -140,7 +140,7 @@ function Body({ examId, onChanged, onReplan }: { examId: string; onChanged: () =
           tone="warn"
           action={
             <button type="button" className="btn btn-sm" onClick={() => onReplan(examId)}>
-              <RotateCcw aria-hidden />
+              <ArrowCounterClockwiseIcon aria-hidden />
               계획 다시 만들기
             </button>
           }

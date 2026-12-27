@@ -74,12 +74,12 @@ def register(label: str, args: list[str], *, workdir: str | os.PathLike, times: 
                 break
             time.sleep(0.5 * (i + 1))
     except Exception as e:                                 # noqa: BLE001
-        return {"ok": False, "output": str(e)[-800:], "error": "예약 실행(launchd)에 등록하지 못했습니다"}
+        return {"ok": False, "output": str(e)[-800:], "error": "예약 실행을 등록하지 못했습니다"}
     text = (p.stdout + p.stderr).strip()
     ok = p.returncode == 0
     slots = "·".join(f"{h:02d}:{m:02d}" for h, m in times)
     return {"ok": ok, "output": (text or f"'{label}' 등록 완료 ({slots} + 로그인 시)")[-800:],
-            "error": None if ok else "예약 실행(launchd)에 등록하지 못했습니다"}
+            "error": None if ok else "예약 실행을 등록하지 못했습니다"}
 
 
 def unregister(label: str) -> dict:

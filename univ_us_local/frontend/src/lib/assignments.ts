@@ -1,6 +1,7 @@
 // F6 과제·마감 — 백엔드 F6_Eclass_agent/eclass/api.py 와 주고받는 모양 + 화면 문구.
 // 과제 한 건의 모양은 /api/events 의 deadline extendedProps(types.ts DeadlineProps)와 같다.
 
+import type { TermMark, TermOption } from "./term";
 import type { DeadlineProps, SyncState } from "./types";
 export { syncRunResult as runResult } from "./eclassSync";
 
@@ -15,6 +16,8 @@ export interface AssignmentView extends Omit<DeadlineProps, "kind"> {
 export interface AssignmentList {
   items: AssignmentView[];
   counts: { open: number; done: number; past: number };
+  semester?: string | null; // 보고 있는 학기 (전부면 null)
+  semesters?: TermOption[];
   updatedAt: string | null;
 }
 
@@ -92,6 +95,8 @@ export interface EclassStatus {
   nextSlot?: string;
   login?: LoginJob;
   feed?: FeedSummary | null; // 새 글·자료 — 안 읽은 수 · 안 읽은 공지 · updatedAt
+  semester?: string; // 숫자들이 말하는 학기 (지금 학기)
+  semesters?: TermOption[]; // 과제가 있는 학기
 }
 
 export interface TaskInfo {
@@ -162,7 +167,7 @@ export interface FeedSummary {
 }
 
 /** GET /api/eclass/feed 의 한 줄 — 공지 게시판 글 · 자료실 글 · 강의자료 파일 */
-export interface FeedItem {
+export interface FeedItem extends TermMark {
   id: string; // post:<게시판 cmid>:<글 번호> · file:<해시>
   kind: FeedKind;
   kindLabel: string;
@@ -190,6 +195,8 @@ export interface FeedList {
   counts: { all: number; unread: number; notice: number; board: number; material: number };
   updatedAt: string | null;
   settings: FeedSettings;
+  semester?: string | null;
+  semesters?: TermOption[];
 }
 
 export interface FeedSettings {

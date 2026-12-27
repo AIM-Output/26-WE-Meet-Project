@@ -490,7 +490,7 @@ def _courses(v: Any, what: str) -> Optional[list]:
 def validate(doc: Any) -> dict:
     """내 수정본으로 저장할 룰셋을 검사하고 깨끗한 모양으로 돌려준다. 틀리면 Invalid."""
     if not isinstance(doc, dict):
-        raise Invalid("룰셋은 JSON 객체입니다")
+        raise Invalid("졸업요건 기준의 형식이 올바르지 않습니다")
     areas_in = doc.get("areas")
     if not isinstance(areas_in, list) or not 1 <= len(areas_in) <= 20:
         raise Invalid("영역(areas)은 1~20개입니다")

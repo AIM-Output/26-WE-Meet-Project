@@ -144,3 +144,23 @@ def test_draft_context_retired(db):
     db.execute("PRAGMA wal_checkpoint(TRUNCATE)")                # 로그(-wal)를 파일에 합치고 비운다 — 앱을 닫을 때와 같다
     raw = b"".join(p.read_bytes() for p in C.DB_PATH.parent.glob("profile.db*"))
     assert "가정 형편 메모 2099".encode() not in raw
+
+
+def test_recheck_when_a_new_semester_starts(db):
+    """새 학기가 시작되면 학년·학적이 옛 값일 수 있다고 알린다 (C2-R13 · 전역 결정 G8)."""
+    from datetime import date
+    from student import store
+    assert service.recheck(db, date(2027, 3, 10)) is None                      # 넣은 값이 없다
+    service.patch(db, {"grade": 2, "enrollmentStatus": "재학"})
+    db.execute("UPDATE fields SET updated_at = '2026-09-28T10:00:00'")
+    assert service.recheck(db, date(2026, 12, 26)) is None                     # 2학기 개강 뒤에 넣은 값 — 겨울방학에도 그대로 맞다
+    assert service.recheck(db, date(2027, 2, 10)) is None                      # 1학기 개강 전
+    r = service.recheck(db, date(2027, 3, 10))
+    assert (r["semester"], r["since"]) == ("2027-1", "2026-09-28") and "9월 28일" in r["text"]
+    store.set_meta(db, "imported_at", "2027-03-05T09:00:00")                   # 다시 가져왔으면(값이 같아도) 확인한 것이다
+    assert service.recheck(db, date(2027, 3, 10)) is None
+    store.set_meta(db, "imported_at", None)
+    assert service.patch(db, {"confirmed": True})["changed"] == [] and store.get_meta(db, "checked_at")   # '그대로입니다' — 값·출처는 그대로
+    store.set_meta(db, "checked_at", "2027-03-06T09:00:00")
+    assert service.recheck(db, date(2027, 3, 10)) is None and service.recheck(db, date(2027, 9, 10)) is not None
+    assert "recheck" in service.get(db)

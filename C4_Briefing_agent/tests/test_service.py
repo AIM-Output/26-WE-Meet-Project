@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import pytest
 from conftest import NOW, FakeSources
 
-from briefing import service
+from briefing import service, store
 
 
 def test_before_scheduled_time_no_card():
@@ -122,8 +122,19 @@ def test_missing_ingredient_becomes_gap():
     """9절 — 시간표 데이터가 없으면 있는 섹션만. 못 읽은 재료는 gaps 로 적는다."""
     f = FakeSources(fail=("classes",))
     b = service.ensure_today(f.src, NOW)["briefing"]
-    assert b["gaps"] == ["F3 출결(수업)"]
+    assert b["gaps"] == ["출결(수업)"]
     assert "classes" not in [s["key"] for s in b["sections"]] and b["counts"]["deadlines"] == 8
+
+
+def test_old_snapshots_lose_their_feature_codes():
+    """예전 스냅샷에는 'F3 출결(수업)'처럼 저장돼 있다 — 지난 브리핑을 열어도 번호가 보이지 않는다."""
+    f = FakeSources()
+    service.ensure_today(f.src, NOW)
+    with store.connect() as con:
+        con.execute("UPDATE briefings SET gaps = ?", ('["F3 출결(수업)", "알림 센터"]',))
+        con.commit()
+        row = store.get(con, "2026-10-26")
+    assert service.view(row)["gaps"] == ["출결(수업)", "알림 센터"]
 
 
 def test_alerts_since_previous_briefing():

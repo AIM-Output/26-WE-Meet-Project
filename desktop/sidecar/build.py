@@ -4,6 +4,7 @@
     py -3.12 desktop/sidecar/build.py --skip-frontend    frontend/out 을 이미 만들었으면 (npm run build 생략)
 
 결과: desktop/sidecar/dist/univus-backend/univus-backend(.exe) + _internal/  — Tauri 가 resources 로 넣는다 (tauri.conf.json).
+묶기 전에 함께 싣는 공개 소프트웨어의 저작권 고지(out/licenses.txt)를 만든다 — notices.py.
 마지막에 그 실행 파일로 `--self-check`(모든 기능 모듈 import)를 돌려, 실패하면 빌드도 실패한다.
 빌드용 .venv 는 desktop/sidecar/.venv (C0 osenv.venv.ensure — requirements.txt 가 바뀌었을 때만 다시 설치). 개발 모드도 이 venv 를 쓴다.
 frontend/out 은 커밋하지 않는다 — 여기서 매번 만든다 (node_modules 가 없으면 npm ci 먼저).
@@ -43,6 +44,8 @@ def main() -> int:
     if "--skip-frontend" not in sys.argv[1:] and (code := build_frontend()) != 0:
         return code
     py = ensure(HERE / ".venv", HERE / "requirements.txt", log=sys.stderr)
+    if (code := _run([str(py), "-X", "utf8", str(HERE / "notices.py")], HERE)) != 0:
+        return code
     code = _run([str(py), "-m", "PyInstaller", "--noconfirm", "--clean",
                  "--distpath", str(HERE / "dist"), "--workpath", str(HERE / "build"), str(HERE / "univus-backend.spec")], HERE)
     if code != 0:

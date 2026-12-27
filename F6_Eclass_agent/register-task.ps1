@@ -82,7 +82,7 @@ $triggers += $logon
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2) -MultipleInstances IgnoreNew -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries
 
 # -User + -Settings (LogonType 생략 시 "로그인 중에만 실행", 비밀번호 불필요)
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings -User $env:USERNAME -Force -Description "유니버스 F6 전남대 e클래스 과제·마감·자료 자동 수집" | Out-Null
+Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings -User $env:USERNAME -Force -Description "유니버스 전남대 e클래스 과제·마감·자료 자동 수집" | Out-Null
 
 Write-Host "작업 '$TaskName' 등록 완료 ($IntervalHours 시간마다: $($slots -join '·')시 + 로그인 시, 로그인 중에만, 창 숨김)."
 Write-Host "로그: $stateDir\sync.log"

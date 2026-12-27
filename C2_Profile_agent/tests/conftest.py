@@ -8,6 +8,7 @@ from pathlib import Path
 _TMP = Path(tempfile.mkdtemp(prefix="c2test_"))
 os.environ["C2_DATA_DIR"] = str(_TMP / "data")
 os.environ["C2_STATE_DIR"] = str(_TMP / "state")
+os.environ["F1_DATA_DIR"] = str(_TMP / "f1")      # 학사일정 없음 — 학기는 해마다 비슷한 날짜로 (C1 terms)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest  # noqa: E402

@@ -1,4 +1,4 @@
-"""학사일정(F1)에서 수업 회차에 필요한 것만 읽는다 — 개강·종강 · 휴업일 · 학교 지정 보강일. 읽기 전용.
+"""학사일정(F1)에서 수업 회차에 필요한 것만 읽는다 — 개강·종강 · 계절학기 기간 · 휴업일 · 학교 지정 보강일. 읽기 전용.
 
 F1_Bachelor_agent/data/academic.db 의 items 표(원천 값)를 SQLite 읽기 전용 모드로 연다. 쓰는 열:
     title · type · start_date · end_date · removed_at
@@ -6,6 +6,7 @@ F1 이 없거나 아직 수집 전이면 빈 값을 주고, 화면이 '직접 �
 
 실측(2026-09-28) — 학사일정 표에는 이런 행이 있다:
     '제2학기 개강' 2026-09-01 · '제2학기 종강' 2026-12-21                          → 학기 범위
+    '동계 계절학기' 2026-12-28~2027-01-22                                          → 계절학기 범위 (C1 terms 가 읽는다)
     '추석연휴 (휴업)' 2026-09-24~25 (F1 이 type=holiday 로 만든다)                   → 휴업일
     '9. 24.(목) 추석연휴 보강' 2026-12-10                                            → 학교 지정 보강일
     '자체 보강일' 2026-12-08                                                        → 교수 재량 — 자동으로 넣지 않는다
@@ -19,6 +20,8 @@ from pathlib import Path
 from typing import Optional
 
 from . import config as C
+
+from calendar_core import terms  # noqa: E402 — config 가 C1 폴더를 sys.path 에 넣는다
 
 _OPEN = re.compile(r"^\s*제\s*([12])\s*학기\s*개강\s*$")
 _CLOSE = re.compile(r"^\s*제\s*([12])\s*학기\s*종강\s*$")
@@ -53,7 +56,7 @@ def _d(s: Optional[str]) -> Optional[date]:
 
 
 def load(db: Optional[Path] = None) -> dict:
-    """{available, semesters: {'2026-2': {start, end}}, holidays: {날짜: 이름}, makeups: [{date, original, name}]}"""
+    """{available, semesters: {'2026-2': {start, end}, '2026-W': …}, holidays: {날짜: 이름}, makeups: [{date, original, name}]}"""
     rows = _rows(db)
     if rows is None:
         return {"available": False, "semesters": {}, "holidays": {}, "makeups": []}
@@ -86,6 +89,9 @@ def load(db: Optional[Path] = None) -> dict:
             if orig > s:                                  # 1월 보강일이 전년도 12월 휴일을 메우는 경우
                 orig = orig.replace(year=s.year - 1)
             makeups.append({"date": s.isoformat(), "original": orig.isoformat(), "name": m.group(3).strip()})
+    for sid, p in terms.calendar(Path(db or C.F1_DB)).items():
+        if terms.is_seasonal(sid):
+            sems[sid] = dict(p)
     return {"available": True, "semesters": sems, "holidays": holidays,
             "makeups": sorted(makeups, key=lambda x: x["date"])}
 
@@ -102,12 +108,9 @@ def fixed_holidays(start: date, end: date) -> dict[str, str]:
 
 
 def semester_of(d: date) -> str:
-    """날짜가 속한(또는 방학이면 가까운) 정규 학기 id — 학사일정이 없을 때의 추정. 3~8월 1학기, 9~2월 2학기."""
-    if 3 <= d.month <= 8:
-        return f"{d.year}-1"
-    return f"{d.year if d.month >= 9 else d.year - 1}-2"
+    """날짜의 학기 id — 모든 기능이 같은 규칙(C1 terms): 종강 다음 날이면 계절학기, 계절학기가 끝나면 다음 정규 학기."""
+    return terms.of(d)
 
 
 def semester_label(sid: str) -> str:
-    y, t = sid.split("-")
-    return f"{y}-{t}학기" if t in ("1", "2") else sid
+    return terms.label(sid)                                # '2026학년도 2학기' · '2026학년도 겨울 계절학기'

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, RefreshCw, Search } from "lucide-react";
+import { ArrowsClockwiseIcon, CheckIcon, MagnifyingGlassIcon } from "@/components/ui/icons";
 import { useDepartments } from "@/lib/useProfile";
 import type { DeptEntry } from "@/lib/profile";
 import { fmtShortStamp } from "@/lib/dates";
@@ -81,7 +81,7 @@ export function DeptPicker({ value, onChange }: { value: string | null; onChange
             {d.status === "past" && d.until && <span className="ml-1.5 text-[12px] text-muted">({d.until}학년도 입학생까지)</span>}
             {isOld && <span className="ml-1.5 text-[12px] text-warn-text">({oldLabel(d)})</span>}
           </span>
-          {on && <Check className="size-4 flex-none text-primary" aria-hidden />}
+          {on && <CheckIcon className="size-4 flex-none text-primary" aria-hidden />}
         </button>
       </li>
     );
@@ -93,7 +93,7 @@ export function DeptPicker({ value, onChange }: { value: string | null; onChange
         학과 검색
       </label>
       <div className="relative">
-        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" aria-hidden />
+        <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" aria-hidden />
         <input
           id="dept-q"
           ref={inputRef}
@@ -181,7 +181,7 @@ export function DeptPicker({ value, onChange }: { value: string | null; onChange
             </button>
           )}
           <button type="button" className="btn btn-ghost btn-sm" disabled={syncing} onClick={() => void sync()}>
-            <RefreshCw className={syncing ? "animate-spin" : ""} aria-hidden />
+            <ArrowsClockwiseIcon className={syncing ? "animate-spin" : ""} aria-hidden />
             {syncing ? "받는 중… (1분쯤)" : "학과 목록 갱신"}
           </button>
         </div>

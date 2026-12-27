@@ -5,7 +5,7 @@
     python -m eclass tick [--force] [--log FILE]          작업 스케줄러용 — 이번 주기를 이미 돌았으면 건너뛰고, 네트워크 오류면 재시도
 
 보기 (표준 라이브러리만 — `desktop/cli.py eclass`)
-    python -m eclass list [--tab open|done|past]          과제 목록
+    python -m eclass list [--tab open|done|past] [--semester 2026-2|all]   과제 목록 (비우면 지금 학기)
     python -m eclass runs [-n 10]                         실행 이력
     python -m eclass status                               요약 · 연속 실패 · 다음 주기 · 앞으로 울릴 알림
     python -m eclass reconcile                            수집 JSON 을 원장에 다시 반영 (부분 반영 — 사라짐 판정 안 함)
@@ -37,6 +37,7 @@ def main(argv: list[str]) -> int:
     t.add_argument("--log", metavar="FILE")
     li = sub.add_parser("list")
     li.add_argument("--tab", choices=["open", "done", "past"])
+    li.add_argument("--semester", metavar="ID", help="2026-2 · 2026-W · all (비우면 지금 학기)")
     ru = sub.add_parser("runs")
     ru.add_argument("-n", type=int, default=10)
     sub.add_parser("status")
@@ -61,10 +62,13 @@ def main(argv: list[str]) -> int:
     from . import notify, reconcile, schedule, service, store
     from . import runs as R
     if a.cmd == "list":
+        if a.semester not in (None, "all") and not service.semesters.terms.valid(a.semester):
+            print("학기는 2026-1 · 2026-S(여름) · 2026-2 · 2026-W(겨울) · all 로 적습니다.")
+            return C.EXIT_ERROR
         with store.connect() as con:
             service.ensure_reconciled(con)
-            out = service.list_assignments(con, a.tab)
-        print(f"진행 중 {out['counts']['open']} · 완료 {out['counts']['done']} · 지난 마감 {out['counts']['past']}")
+            out = service.list_assignments(con, a.tab, semester=a.semester)
+        print(f"[{out['semester']}] 진행 중 {out['counts']['open']} · 완료 {out['counts']['done']} · 지난 마감 {out['counts']['past']}")
         for x in out["items"]:
             mark = "✓" if x["submitted"] else ("☑" if x["userDone"] else " ")
             chg = f"  (변경: {x['changed']['before'][:16]} →)" if x["changed"] else ""

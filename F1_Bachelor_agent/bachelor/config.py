@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent            # F1_Bachelor_agent/
 C0_AGENT_DIR = Path(os.environ.get("C0_AGENT_DIR") or ROOT.parent / "C0_Platform_agent")
 if str(C0_AGENT_DIR) not in sys.path:
     sys.path.append(str(C0_AGENT_DIR))
-from osenv import FROZEN, module_cmd, pid_alive, run_group, task_command  # noqa: E402,F401 — runner·pipeline 이 쓴다
+from osenv import FROZEN, module_cmd, pid_alive, rotate_log, run_group, task_command  # noqa: E402,F401 — runner·pipeline 이 쓴다
 
 # F11 장학 — 첨부 읽기(HWP·HWPX·DOCX)와 OCR 글자 다듬기를 빌려 쓴다 (scholarship.attachments, F12 도 같은 것을 쓴다).
 # 수집 프로세스(pipeline)만 import 한다. 폴더가 없으면 PDF 만 읽는다.
@@ -134,7 +134,6 @@ BUILTIN_SOURCES: list[dict] = [
         "kind": "calendar_table",
         "url": "https://www.jnu.ac.kr/WebApp/web/HOM/TOP/Schedule300.aspx?type=1",
         "priority": 1,
-        "interval": "06·18시",
         "enabled": True,
     },
     {
@@ -146,7 +145,6 @@ BUILTIN_SOURCES: list[dict] = [
         "params": {"boardID": "5", "cate": "5"},     # cate=5 학사안내
         "url": "https://www.jnu.ac.kr/WebApp/web/HOM/COM/Board/board.aspx?boardID=5&cate=5",
         "priority": 2,
-        "interval": "06·18시",
         "enabled": True,
     },
     {
@@ -155,7 +153,6 @@ BUILTIN_SOURCES: list[dict] = [
         "kind": "profile_board",
         "scope": "dept",                 # 프로필의 학과(학부) → 그 홈페이지
         "priority": 3,
-        "interval": "06·18시",
         "enabled": True,
     },
     {
@@ -164,7 +161,6 @@ BUILTIN_SOURCES: list[dict] = [
         "kind": "profile_board",
         "scope": "college",              # 프로필의 단과대학 → 그 홈페이지
         "priority": 4,
-        "interval": "06·18시",
         "enabled": True,
     },
 ]

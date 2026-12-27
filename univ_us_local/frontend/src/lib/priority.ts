@@ -4,6 +4,7 @@
 // 사용자가 고친 소요시간·'내가 체크함'은 F6 과제 원장(서버)에 있고 /api/events 의 deadline 에 실려 온다.
 // 여기서는 그 둘을 합친다: 진행 중인 과제는 서버 순위·이유를, 완료한 과제는 /api/events 의 값을 쓴다.
 
+import type { AssignmentView } from "./assignments";
 import type { CalEvent, DeadlineProps } from "./types";
 import { parseLocal } from "./dates";
 
@@ -145,6 +146,30 @@ export interface Assignment {
 
 const KIND_LABEL: Record<string, string> = { 퀴즈: "퀴즈", 동영상: "동영상" };
 
+/** 순위 없는 과제 한 줄 — 완료한 과제 · 지난 학기 과제(F7 은 지금 학기 것만 순위를 매긴다) */
+function plain(id: string, title: string, p: DeadlineProps, now: Date): Assignment {
+  const due = p.due ? parseLocal(p.due) : null;
+  return {
+    id,
+    title,
+    p,
+    due,
+    kindLabel: KIND_LABEL[p.type] ?? "과제",
+    submitted: p.submitted,
+    userDone: !p.submitted && !!p.userDone,
+    estimate: p.estimateHours ?? null,
+    estimateSource: p.estimateHours !== null && p.estimateHours !== undefined ? "user" : "default",
+    remainingHours: due ? (due.getTime() - now.getTime()) / 3_600_000 : null,
+    group: null,
+    rank: null,
+    reason: null,
+    stale: false,
+  };
+}
+
+/** GET /api/assignments?semester= 의 한 줄 → 화면이 쓰는 모양 */
+export const fromView = (v: AssignmentView, now = new Date()): Assignment => plain(v.id, v.title, { ...v, kind: "deadline" }, now);
+
 /** 서버 순위(진행 중) + /api/events 의 과제(완료 포함)를 합친다. 순서는 정하지 않는다 — 화면이 탭·정렬에 맞춰 정한다. */
 export function buildAssignments(events: CalEvent[], overview: PriorityOverview | null, now = new Date()): Assignment[] {
   const ranked = new Map((overview?.items ?? []).map((r) => [r.id, r]));
@@ -156,25 +181,23 @@ export function buildAssignments(events: CalEvent[], overview: PriorityOverview 
     const done = p.submitted || !!p.userDone;
     // 화면이 먼저 바뀐 값(내가 체크함)이 서버 순위보다 앞선다 — 체크하자마자 목록에서 빠져야 한다
     const r = done ? undefined : ranked.get(ev.id);
-    const due = parseLocal(p.due);
+    const a = plain(ev.id, ev.title, p, now);
     seen.add(ev.id);
-    out.push({
-      id: ev.id,
-      title: ev.title,
-      p,
-      due,
-      kindLabel: r?.kindLabel ?? KIND_LABEL[p.type] ?? "과제",
-      submitted: p.submitted,
-      userDone: !p.submitted && !!p.userDone,
-      // 소요시간은 화면 값(방금 고친 값)을 먼저 — 서버 재계산이 오기 전에도 고른 값이 보인다
-      estimate: p.estimateHours ?? r?.estimatedHours ?? null,
-      estimateSource: p.estimateHours !== null && p.estimateHours !== undefined ? "user" : "default",
-      remainingHours: r?.remainingHours ?? (due.getTime() - now.getTime()) / 3_600_000,
-      group: r?.group ?? null,
-      rank: r?.rank ?? null,
-      reason: r?.reason ?? null,
-      stale: !!r?.stale,
-    });
+    out.push(
+      r
+        ? {
+            ...a,
+            kindLabel: r.kindLabel,
+            // 소요시간은 화면 값(방금 고친 값)을 먼저 — 서버 재계산이 오기 전에도 고른 값이 보인다
+            estimate: a.estimate ?? r.estimatedHours,
+            remainingHours: r.remainingHours ?? a.remainingHours,
+            group: r.group,
+            rank: r.rank,
+            reason: r.reason,
+            stale: r.stale,
+          }
+        : a,
+    );
   }
   // 마감 없는 과제는 캘린더(/api/events)에 없다 — 서버 목록에서만 온다
   for (const r of overview?.items ?? []) {

@@ -25,6 +25,7 @@ import os
 import re
 import shutil
 import sqlite3
+import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -82,12 +83,17 @@ def manifest_stamp() -> str:
         return ""
 
 
+def _courses() -> list[dict]:
+    """e클래스 과목 — 방금 끝난 학기 과목까지 (같은 과목이면 지금 목록의 것)."""
+    raw = [*(_read_json(C.ECLASS_PAST_COURSES, []) or []), *(_read_json(C.ECLASS_COURSES, []) or [])]
+    return [c for c in raw if isinstance(c, dict)]
+
+
 def activity_mods() -> dict[str, str]:
-    """활동 번호(cmid) → 모듈 이름. 자료의 종류(강의자료·게시판·과제)를 가르는 기준."""
+    """활동 번호(cmid) → 모듈 이름. 자료의 종류(강의자료·게시판·과제)를 가르는 기준.
+    목록에서 빠진 지난 학기 과목은 여기 없다 — 그때는 kind_of 가 경로·글로 가른다."""
     out: dict[str, str] = {}
-    for c in _read_json(C.ECLASS_COURSES, []) or []:
-        if not isinstance(c, dict):
-            continue
+    for c in _courses():
         for a in c.get("activities") or []:
             if isinstance(a, dict) and a.get("cmid"):
                 out[str(a["cmid"])] = str(a.get("mod", ""))
@@ -95,8 +101,7 @@ def activity_mods() -> dict[str, str]:
 
 
 def course_names() -> dict[str, str]:
-    return {str(c.get("id")): str(c.get("name", "")) for c in _read_json(C.ECLASS_COURSES, []) or []
-            if isinstance(c, dict) and c.get("id")}
+    return {str(c.get("id")): str(c.get("name", "")) for c in _courses() if c.get("id")}
 
 
 _STAMP_RE = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?")
@@ -455,19 +460,40 @@ def upload_stamp() -> str:
     return f"{len(files)}:{max((s.st_mtime_ns for s in files), default=0)}"
 
 
+# 처음 훑을 때는 파일을 모두 읽느라 몇 초가 걸린다 — 저장소가 기다려 주는 10초를 넘길 수 있어 앱 안에서는 이 줄에 먼저 선다
+_scan_lock = threading.Lock()
+
+
+def _files_stamp() -> str:
+    return f"{manifest_stamp()}|{upload_stamp()}"
+
+
+def _scanned(con: sqlite3.Connection) -> bool:
+    """지금 파일 상태로 이미 훑었나."""
+    return bool(_files_stamp() == store.get_meta(con, "scan_stamp") and store.get_meta(con, "scanned_at")
+                and store.get_meta(con, "scan_version") == SCAN_VERSION)
+
+
+def _unchanged(con: sqlite3.Connection) -> dict:
+    n = con.execute("SELECT COUNT(*) FROM materials").fetchone()[0]
+    return {"skipped": True, "files": n, "new": 0, "changed": 0, "removed": 0, "missing": 0, "reread": 0,
+            "duplicates": 0, "elapsedMs": 0, "updatedAt": store.updated_at(con)}
+
+
 def ensure_scan(con: sqlite3.Connection, force: bool = False) -> dict:
     """화면이 자료를 물어볼 때마다 부른다.
 
     manifest.json 과 직접 추가 폴더가 그대로면 **훑지 않는다** — /api/status 는 1분(수집 중에는 3초)마다
     오는데 그때마다 파일 43개를 stat 할 이유가 없다. 파일을 밖에서 바꿔치기했을 때를 위해 '다시 훑기'(force)를 둔다.
-    스캔 규칙의 판(SCAN_VERSION)이 올라가면 한 번은 훑는다 — 앱을 고친 뒤 새 칸(올라온 시각 등)이 비어 있지 않게."""
-    stamp = f"{manifest_stamp()}|{upload_stamp()}"
-    if (not force and stamp == store.get_meta(con, "scan_stamp") and store.get_meta(con, "scanned_at")
-            and store.get_meta(con, "scan_version") == SCAN_VERSION):
-        n = con.execute("SELECT COUNT(*) FROM materials").fetchone()[0]
-        return {"skipped": True, "files": n, "new": 0, "changed": 0, "removed": 0, "missing": 0, "reread": 0,
-                "duplicates": 0, "elapsedMs": 0, "updatedAt": store.updated_at(con)}
-    stats = scan(con, force=force)
-    store.set_meta(con, scan_stamp=stamp)
+    스캔 규칙의 판(SCAN_VERSION)이 올라가면 한 번은 훑는다 — 앱을 고친 뒤 새 칸(올라온 시각 등)이 비어 있지 않게.
+    훑는 일은 한 번에 한 요청만 — 같은 순간에 온 요청은 기다렸다가 그 결과를 쓴다(파일도 함께 옮기므로 겹치면 안 된다)."""
+    if not force and _scanned(con):
+        return _unchanged(con)
+    with _scan_lock, store.writing(con):
+        if not force and _scanned(con):
+            return _unchanged(con)               # 기다리는 사이 다른 요청이 훑었다
+        stamp = _files_stamp()
+        stats = scan(con, force=force)
+        store.set_meta(con, scan_stamp=stamp)
     stats["skipped"] = False
     return stats

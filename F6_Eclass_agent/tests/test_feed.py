@@ -44,7 +44,7 @@ def test_first_sync_is_baseline_then_new_items_alert(db):
     write_manifest([("1", "공지사항 게시판", "강의실 변경 안내", "본문")], [("900", "week1.pdf", "ubfile")])
     r = feed.sync(db, NOW)
     assert (r["new"], r["baseline"]) == (0, 2)
-    assert feed.summary(db)["unread"] == 0                       # 이미 있던 것은 읽음으로 — 알림 폭탄 없음
+    assert feed.summary(db, NOW)["unread"] == 0                  # 이미 있던 것은 읽음으로 — 알림 폭탄 없음
     assert feed.deliver(db, FakePush(), NOW) == 0
     write_manifest([("1", "공지사항 게시판", "강의실 변경 안내", "본문"), ("2", "공지사항 게시판", "중간고사 일정", "10월 21일 화요일"),
                     ("3", "자료실 게시판", "5주차 자료", "첨부 확인")],
@@ -72,9 +72,9 @@ def test_read_marks_and_settings(db):
     assert feed.detail(db, item["id"])["body"] == "휴강합니다"
     feed.save_settings(db, notices=False)
     assert feed.deliver(db, FakePush(), NOW) == 0                # 공지 알림 끔
-    assert feed.mark_read(db, [item["id"]]) == 1 and feed.summary(db)["unread"] == 0
+    assert feed.mark_read(db, [item["id"]]) == 1 and feed.summary(db, NOW)["unread"] == 0
     feed.mark_read(db, [item["id"]], read=False)
-    assert feed.summary(db)["unreadNotices"] == 1
+    assert feed.summary(db, NOW)["unreadNotices"] == 1
     assert feed.mark_read(db) == 1
 
 

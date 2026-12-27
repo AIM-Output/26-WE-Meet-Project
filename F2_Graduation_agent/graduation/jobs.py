@@ -72,7 +72,7 @@ def import_problem(interactive: bool) -> Optional[str]:
     if not C.C3_BROWSERS.exists():
         return "브라우저 엔진이 없습니다 — 앱을 다시 실행하면 내려받습니다"
     if not (C.C2_AGENT_DIR / "student" / "hakstd.py").exists():
-        return "C2_Profile_agent 가 없습니다 — 학사정보시스템 로그인 절차를 거기서 빌려 씁니다"
+        return "학사정보시스템에 로그인하는 데 쓰는 파일이 없습니다 — 앱을 다시 설치해 주세요"
     if not interactive and not (C.C3_STATE.exists() or C.C3_CRED.exists() or C.C2_HAKSTD_STATE.exists()):
         return "학교 로그인 기록이 없습니다 — '로그인 창 열기'로 가져오세요"
     return None

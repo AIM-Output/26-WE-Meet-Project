@@ -154,6 +154,7 @@ F1_ITEMS = [
 def make_f1(items=F1_ITEMS):
     import sqlite3
     from exams import academic, config as C
+    from calendar_core import terms
     C.F1_DB.parent.mkdir(parents=True, exist_ok=True)
     if C.F1_DB.exists():
         C.F1_DB.unlink()
@@ -163,6 +164,7 @@ def make_f1(items=F1_ITEMS):
     con.commit()
     con.close()
     academic.reset_cache()
+    terms.reset_cache()
 
 
 def weekly_sessions(weekdays, start, end, times):

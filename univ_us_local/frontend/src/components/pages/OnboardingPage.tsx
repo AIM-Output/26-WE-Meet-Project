@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, ArrowRight, Check, Download, GraduationCap } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, DownloadSimpleIcon } from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Page } from "@/components/ui/Layout";
 import { Chip } from "@/components/ui/Chip";
 import { useToast } from "@/components/ui/Toast";
@@ -39,9 +40,7 @@ export default function OnboardingPage() {
     <Page>
       <div className="mx-auto max-w-[640px]">
         <div className="mb-6 flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-xl bg-primary text-on-primary">
-            <GraduationCap className="size-5" aria-hidden />
-          </span>
+          <CategoryIcon of="setting.profile" className="size-11" />
           <div>
             <h1 className="text-[24px] font-bold tracking-tight">첫 설정</h1>
             <p className="text-[14px] text-muted">내 학과·입학년도에 맞는 학사일정과 졸업요건을 골라 드립니다</p>
@@ -59,7 +58,7 @@ export default function OnboardingPage() {
                     done ? "bg-primary text-on-primary" : on ? "bg-primary-soft text-primary ring-2 ring-primary" : "bg-surface-3 text-faint"
                   }`}
                 >
-                  {done ? <Check className="size-4" aria-hidden /> : i + 1}
+                  {done ? <CheckIcon className="size-4" aria-hidden /> : i + 1}
                 </span>
                 <span className={`hidden text-[13px] font-semibold sm:inline ${on ? "text-text" : "text-faint"}`}>{l}</span>
                 {i < 2 && <span className={`h-px flex-1 ${done ? "bg-primary" : "bg-border"}`} aria-hidden />}
@@ -171,7 +170,7 @@ export default function OnboardingPage() {
                     </ul>
                   ) : (
                     <button type="button" className="btn btn-primary" disabled={imp.running} onClick={() => void imp.start()}>
-                      {imp.running ? <span className="spin" aria-hidden /> : <Download aria-hidden />}
+                      {imp.running ? <span className="spin" aria-hidden /> : <DownloadSimpleIcon aria-hidden />}
                       {imp.running ? "가져오는 중… (30초쯤)" : "학사정보시스템에서 가져오기"}
                     </button>
                   )}
@@ -184,7 +183,7 @@ export default function OnboardingPage() {
         <div className="mt-5 flex flex-wrap items-center gap-2">
           {n > 1 ? (
             <button type="button" className="btn btn-ghost" onClick={() => navigateQuery({ step: String(n - 1) }, "replace")}>
-              <ArrowLeft aria-hidden />
+              <ArrowLeftIcon aria-hidden />
               이전
             </button>
           ) : (
@@ -213,13 +212,13 @@ export default function OnboardingPage() {
                 onClick={() => go(n + 1)}
               >
                 다음
-                <ArrowRight aria-hidden />
+                <ArrowRightIcon aria-hidden />
               </button>
             ) : (
               imported && (
                 <button type="button" className="btn btn-primary" onClick={() => void finish("설정을 마쳤습니다 — 이제 내 해당 일정만 골라 드립니다")}>
                   완료
-                  <Check aria-hidden />
+                  <CheckIcon aria-hidden />
                 </button>
               )
             )}

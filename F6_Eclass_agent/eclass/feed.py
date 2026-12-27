@@ -8,6 +8,8 @@
     material  강의자료 파일 (ubfile·resource·folder 활동)     → 위와 같이 묶음
     (게시판 글·과제에 붙은 첨부 파일은 그 글·과제의 일부라 따로 세지 않는다)
 
+학기 (F6-R60~R64): 과목의 학기로 묶고, 화면의 기본은 지금 학기다. 방금 끝난 학기의 글도 올라온 지 2주 안이면 함께 보인다(성적 공고 등).
+
 처음 들여올 때(표가 비어 있을 때)는 기준선 — 이미 있던 글·자료를 '새 글'로 알리지 않고 읽은 것으로 둔다.
 manifest 가 바뀔 때만(수정 시각·크기) 다시 읽는다. 수집기는 학생 글이 올라오는 게시판(Q&A·팀빌딩)을 모으지 않으므로 여기도 없다.
 """
@@ -22,7 +24,8 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import config as C
-from . import store
+from . import semesters, store
+from .semesters import Book, terms
 
 KINDS = ("notice", "board", "material")
 KIND_LABEL = {"notice": "공지", "board": "자료실 글", "material": "강의자료"}
@@ -61,9 +64,9 @@ def _stamp() -> Optional[str]:
 
 
 def incoming() -> dict[str, dict]:
-    """manifest.json + courses.json → {id: 행}."""
+    """manifest.json + courses.json(+ 함께 본 지난 학기 과목) → {id: 행}."""
     m = _read(C.MANIFEST_FILE, {}) or {}
-    courses = _read(C.COURSES_FILE, []) or []
+    courses = [*(_read(C.PAST_COURSES_FILE, []) or []), *(_read(C.COURSES_FILE, []) or [])]
     mods = {str(a.get("cmid")): a.get("mod") for c in courses if isinstance(c, dict) for a in c.get("activities", []) or []}
     out: dict[str, dict] = {}
     for key, p in (m.get("posts") or {}).items():
@@ -108,12 +111,21 @@ def sync(con: sqlite3.Connection, now: Optional[datetime] = None, force: bool = 
         return {"new": 0, "skipped": True}
     if not force and store.get_meta(con, "feed_stamp") == stamp:
         return {"new": 0, "skipped": True}
-    ts = (now or datetime.now()).isoformat(timespec="seconds")
+    with store.writing(con):
+        if not force and store.get_meta(con, "feed_stamp") == stamp:
+            return {"new": 0, "skipped": True}       # 기다리는 사이 다른 요청이 반영했다
+        return _sync(con, stamp, now or datetime.now())
+
+
+def _sync(con: sqlite3.Connection, stamp: str, now: datetime) -> dict:
+    ts = now.isoformat(timespec="seconds")
     rows = incoming()
-    existing = {r["id"]: r for r in con.execute("SELECT id, removed_at FROM feed")}
+    existing = {r["id"]: r for r in con.execute("SELECT id, url, removed_at FROM feed")}
     baseline = not existing and not store.get_meta(con, "feed_baselined")
     new = 0
     for iid, r in rows.items():
+        if iid in existing and not r["url"]:
+            r["url"] = existing[iid]["url"]             # 목록에서 빠진 지난 학기 과목 — 활동 종류를 몰라 주소를 못 만든다. 전에 알던 것을 지킨다
         vals = [r[k] for k in FIELDS]
         if iid in existing:
             con.execute(f"UPDATE feed SET {', '.join(f'{k} = ?' for k in FIELDS)}, removed_at = NULL WHERE id = ?", (*vals, iid))
@@ -150,7 +162,13 @@ def _body(path: str) -> str:
         return "\n".join(l for l in lines[1:] if not l.startswith("- ") and not l.startswith("#")).strip()
 
 
-def view(r: sqlite3.Row, full: bool = False) -> dict:
+def _semester(r: sqlite3.Row, book: Book) -> tuple[str, bool]:
+    """(학기, 지난 학기 것이지만 지금 학기 화면에도 보일 것인가)."""
+    sid = book.semester(r["course_id"], r["posted_at"], r["fetched_at"], r["first_seen"])
+    return sid, book.carries(sid, semesters.parse_dt(_order_key(r)), True)
+
+
+def view(r: sqlite3.Row, full: bool = False, book: Optional[Book] = None) -> dict:
     body = _body(r["path"]) if r["kind"] != "material" else ""
     flat = " ".join(body.split())
     out = {
@@ -161,6 +179,10 @@ def view(r: sqlite3.Row, full: bool = False) -> dict:
         "removed": bool(r["removed_at"]), "excerpt": flat[:EXCERPT] + ("…" if len(flat) > EXCERPT else ""),
         "localPath": r["path"],
     }
+    if book:
+        out["semester"], out["carry"] = _semester(r, book)
+        out["semesterName"] = terms.short(out["semester"])
+        out["courseColor"] = book.color(r["course_id"], r["course"]) or "#64748b"
     if full:
         out["body"] = body
     return out
@@ -171,9 +193,22 @@ def _order_key(r: sqlite3.Row) -> str:
     return r["posted_at"] or r["fetched_at"] or r["first_seen"] or ""
 
 
+def _live(con: sqlite3.Connection, book: Book) -> list[tuple[sqlite3.Row, dict]]:
+    """살아 있는 글·자료와 그 학기 — [(행, {semester, carry})]."""
+    out = []
+    for r in con.execute("SELECT * FROM feed WHERE removed_at IS NULL"):
+        sid, carry = _semester(r, book)
+        out.append((r, {"semester": sid, "carry": carry}))
+    return out
+
+
 def list_items(con: sqlite3.Connection, kind: Optional[str] = None, course: Optional[str] = None,
-               unread: bool = False, limit: int = 300) -> dict:
-    rows = [r for r in con.execute("SELECT * FROM feed WHERE removed_at IS NULL")]
+               unread: bool = False, limit: int = 300, semester: Optional[str] = "all", now: Optional[datetime] = None) -> dict:
+    """GET /api/eclass/feed — semester 는 학기 id · None(지금 학기 + 2주 안에 올라온 지난 학기 것) · 'all'(전부). 건수도 그 학기 것만."""
+    book = Book(con, now)
+    live = _live(con, book)
+    sid = semesters.resolve(semester, book.current)
+    rows = [r for r, s in live if semesters.in_view(s, sid, book.current)]
     counts = {"all": len(rows), "unread": sum(1 for r in rows if not r["read_at"]), **{k: 0 for k in KINDS}}
     for r in rows:
         counts[r["kind"]] = counts.get(r["kind"], 0) + 1
@@ -184,17 +219,24 @@ def list_items(con: sqlite3.Connection, kind: Optional[str] = None, course: Opti
     if unread:
         rows = [r for r in rows if not r["read_at"]]
     rows.sort(key=_order_key, reverse=True)
-    return {"items": [view(r) for r in rows[:limit]], "counts": counts,
-            "updatedAt": store.get_meta(con, "feed_updated_at"), "settings": settings(con)}
+    return {"items": [view(r, book=book) for r in rows[:limit]], "counts": counts,
+            "updatedAt": store.get_meta(con, "feed_updated_at"), "settings": settings(con),
+            "semester": sid, "semesters": semesters.options(book, [s for _, s in live])}
 
 
 def detail(con: sqlite3.Connection, iid: str) -> Optional[dict]:
     r = con.execute("SELECT * FROM feed WHERE id = ?", (iid,)).fetchone()
-    return view(r, full=True) if r else None
+    return view(r, full=True, book=Book(con)) if r else None
 
 
-def mark_read(con: sqlite3.Connection, ids: Optional[list[str]] = None, read: bool = True) -> int:
+def mark_read(con: sqlite3.Connection, ids: Optional[list[str]] = None, read: bool = True,
+              semester: Optional[str] = "all", now: Optional[datetime] = None) -> int:
+    """읽음 표시. ids 를 비우면 그 학기 화면에 보이는 것 전부(semester 는 list_items 와 같다)."""
     ts = datetime.now().isoformat(timespec="seconds")
+    if ids is None and semester != "all":
+        book = Book(con, now)
+        sid = semesters.resolve(semester, book.current)
+        ids = [r["id"] for r, s in _live(con, book) if not r["read_at"] and semesters.in_view(s, sid, book.current)]
     if ids is None:
         n = con.execute("UPDATE feed SET read_at = ? WHERE read_at IS NULL", (ts,)).rowcount
     else:
@@ -206,10 +248,12 @@ def mark_read(con: sqlite3.Connection, ids: Optional[list[str]] = None, read: bo
     return n
 
 
-def summary(con: sqlite3.Connection) -> dict:
-    r = con.execute("SELECT COUNT(*) AS total, SUM(read_at IS NULL) AS unread, "
-                    "SUM(read_at IS NULL AND kind = 'notice') AS notices FROM feed WHERE removed_at IS NULL").fetchone()
-    return {"total": r["total"] or 0, "unread": r["unread"] or 0, "unreadNotices": r["notices"] or 0,
+def summary(con: sqlite3.Connection, now: Optional[datetime] = None) -> dict:
+    """배지 숫자 — 지금 학기 화면에 보이는 것만 (예전 학기의 안 읽은 글이 배지에 계속 남지 않게)."""
+    book = Book(con, now)
+    rows = [r for r, s in _live(con, book) if semesters.in_view(s, book.current, book.current)]
+    unread = [r for r in rows if not r["read_at"]]
+    return {"total": len(rows), "unread": len(unread), "unreadNotices": sum(1 for r in unread if r["kind"] == "notice"),
             "updatedAt": store.get_meta(con, "feed_updated_at")}
 
 

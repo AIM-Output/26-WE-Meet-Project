@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { CalendarClock, KeyRound, RefreshCw } from "lucide-react";
+import { ArrowsClockwiseIcon, LockKeyIcon } from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Section } from "@/components/ui/Layout";
 import { Chip, StatusBadge } from "@/components/ui/Chip";
 import { Banner } from "@/components/ui/Feedback";
@@ -9,10 +10,12 @@ import { useToast } from "@/components/ui/Toast";
 import { useAppData } from "@/components/app/AppData";
 import { EclassSyncBanner, LoginButton } from "./EclassSyncBanner";
 import { LoginCredsButton } from "./LoginCreds";
+import { RangeNote } from "@/components/term/TermParts";
 import { api } from "@/lib/api";
 import { RUN_SOURCE_LABEL, fmtDuration, runResult, type EclassSource, type RunRecord } from "@/lib/assignments";
 import { fmtRelative, fmtShortStamp, fmtTime, parseLocal } from "@/lib/dates";
 import { attachmentWarning, hasSyncWarning, redactSyncDetails, syncFailureText } from "@/lib/eclassSync";
+import { plainLog } from "@/lib/plainLog";
 
 // /settings/sources 의 e클래스 행 (F6-S08 · Frontend-Route 11-6) — 주기 · 예약 작업 · 마지막 성공 · 학교 로그인 · 최근 실행.
 
@@ -99,9 +102,10 @@ export function EclassSourceSection() {
   return (
     <Section
       title="e클래스 (과제·동영상·공지·강의자료)"
+      icon={<CategoryIcon of="feature.assignments" />}
       action={
         <button type="button" className="btn btn-primary btn-sm" onClick={() => void startSync()} disabled={syncing || !!login?.problem}>
-          <RefreshCw className={syncing ? "animate-spin" : ""} aria-hidden />
+          <ArrowsClockwiseIcon className={syncing ? "animate-spin" : ""} aria-hidden />
           {syncing ? (status?.sync.source === "external" ? "예약 동기화 진행 중…" : "진행 중…") : "지금 수집"}
         </button>
       }
@@ -110,6 +114,9 @@ export function EclassSourceSection() {
         <EclassSyncBanner />
         {failed && <Banner tone="danger">수집 원천 정보를 불러오지 못했습니다: {failed}</Banner>}
         {login?.problem && <Banner tone="warn">{login.problem}</Banner>}
+        <RangeNote>
+          지금 수강 중인 과목의 과제·동영상·공지·강의자료 전부. 학기가 바뀌면 2주 동안은 지난 학기 과목도 함께 확인하고(늦은 제출·성적 공지), 모은 것은 학기별로 남겨 둡니다.
+        </RangeNote>
       </div>
 
       <Row
@@ -139,7 +146,6 @@ export function EclassSourceSection() {
       <Row
         label={
           <span className="inline-flex items-center gap-1.5">
-            <CalendarClock className="size-4 text-faint" aria-hidden />
             예약 실행
           </span>
         }
@@ -147,7 +153,7 @@ export function EclassSourceSection() {
           !task
             ? "확인 중"
             : !task.available
-              ? task.error ?? "이 서버에서는 예약 실행을 쓰지 않습니다"
+              ? task.error ?? "지금은 예약 실행을 쓸 수 없습니다 — '지금 수집'은 됩니다"
               : task.registered
                 ? `${task.pathOk === false ? "옛 폴더를 가리킵니다 — 다시 등록하세요 · " : ""}다음 실행 ${task.nextRun ? fmtShortStamp(task.nextRun) : "-"}${task.lastRun ? ` · 마지막 ${fmtShortStamp(task.lastRun)}` : ""}`
                 : `등록되지 않았습니다 — 켜면 PC 가 켜져 있는 동안 창 없이 주기마다 수집합니다${task.legacy?.length ? ` · 예전 작업(${task.legacy.map((l) => l.name).join(", ")})은 등록할 때 지웁니다` : ""}`
@@ -182,19 +188,19 @@ export function EclassSourceSection() {
       <Row
         label={
           <span className="inline-flex items-center gap-1.5">
-            <KeyRound className="size-4 text-faint" aria-hidden />
-            학교 로그인 (C3)
+            <LockKeyIcon className="size-4 text-faint" aria-hidden />
+            학교 로그인
           </span>
         }
         hint={
           login
-            ? `${login.hasSession ? `세션 저장 ${login.sessionSavedAt ? fmtRelative(login.sessionSavedAt) : ""}` : "세션 없음"} · ${
-                login.hasCreds ? "자동 로그인 정보 저장됨 — 세션이 만료돼도 창 없이 다시 로그인합니다" : "자동 로그인 정보 없음 — 세션이 만료되면 로그인 창이 필요합니다"
+            ? `${login.hasSession ? `마지막 로그인 ${login.sessionSavedAt ? fmtRelative(login.sessionSavedAt) : "시각 모름"}` : "아직 로그인하지 않았습니다"} · ${
+                login.hasCreds ? "자동 로그인 정보 저장됨 — 로그인이 풀려도 창 없이 다시 로그인합니다" : "자동 로그인 정보 없음 — 로그인이 풀리면 로그인 창이 필요합니다"
               }`
             : "확인 중"
         }
       >
-        {login && <Chip square>{login.hasCreds ? "완전 무인" : "반자동"}</Chip>}
+        {login && <Chip square>{login.hasCreds ? "자동 로그인" : "직접 로그인"}</Chip>}
         {login && <LoginCredsButton saved={login.hasCreds} onChanged={() => void load()} />}
         <LoginButton />
       </Row>
@@ -217,8 +223,8 @@ export function EclassSourceSection() {
         )}
         {src && src.log.length > 0 && (
           <details className="mt-3">
-            <summary className="cursor-pointer text-[13px] font-semibold text-muted">자세히 — sync.log 끝부분</summary>
-            <pre className="thin-scroll mt-2 max-h-48 overflow-auto rounded-lg bg-surface-2 p-3 text-[12px] leading-relaxed whitespace-pre-wrap">{src.log.map(redactSyncDetails).join("\n")}</pre>
+            <summary className="cursor-pointer text-[13px] font-semibold text-muted">자세히 — 실행 기록 끝부분</summary>
+            <pre className="thin-scroll mt-2 max-h-48 overflow-auto rounded-lg bg-surface-2 p-3 text-[12px] leading-relaxed whitespace-pre-wrap">{src.log.map(redactSyncDetails).map(plainLog).join("\n")}</pre>
           </details>
         )}
       </div>

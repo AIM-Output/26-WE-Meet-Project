@@ -16,7 +16,7 @@ _error: Optional[str] = None
 def _load():
     global _error
     if not (C.C3_AGENT_DIR / "login" / "api.py").exists():
-        _error = f"C3_Login_agent 가 없습니다: {C.C3_AGENT_DIR}"
+        _error = C.load_failed("학교 로그인", C.C3_AGENT_DIR)
         return None
     if str(C.C3_AGENT_DIR) not in sys.path:
         sys.path.append(str(C.C3_AGENT_DIR))
@@ -24,7 +24,7 @@ def _load():
         from login import api as c3_api         # type: ignore[import-not-found]
         return c3_api
     except Exception as e:                      # noqa: BLE001 — C3 가 못 뜨면 나머지는 살린다
-        _error = f"C3 모듈을 불러오지 못했습니다: {type(e).__name__}: {e}"
+        _error = C.load_failed("학교 로그인", C.C3_AGENT_DIR, e)
         return None
 
 

@@ -7,6 +7,9 @@
 
 처음 반영할 때(원장이 비어 있을 때)는 '기준선' — 이미 있던 과제를 신규로 알리지 않는다.
 
+**학기가 바뀌면**(e클래스 목록이 통째로 새 학기로 넘어가면) 지난 학기 과제는 사라진 것이 아니다 — 그대로 둔다(semesters.py, F6-R61).
+'사라짐'은 **이번에 과목 화면을 본 과목**과 같은 학기 안에서 목록에서 빠진 과목(수강 취소)만 판정한다.
+
 id 는 'dl:<cmid>' (e클래스 활동 번호). 활동 링크가 없는 캘린더 일정(과목 일정·개인 일정)만 'dl:e<과목|이름 해시>'.
 """
 from __future__ import annotations
@@ -20,7 +23,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import config as C
-from . import store
+from . import semesters, store
 
 MOD_RE = re.compile(r"/mod/([a-z0-9_]+)/view\.php\?id=(\d+)")
 DUE_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2}) (\d{1,2}):(\d{2})$")
@@ -97,7 +100,7 @@ def incoming(now: datetime) -> tuple[dict[str, dict], dict]:
     items = dl.get("items", []) if isinstance(dl, dict) else (dl or [])
     stamp = dl.get("updated_at") if isinstance(dl, dict) else None
     assigns = _read(C.ASSIGNMENTS_FILE, []) or []
-    courses = _read(C.COURSES_FILE, []) or []
+    courses = [*(_read(C.PAST_COURSES_FILE, []) or []), *(_read(C.COURSES_FILE, []) or [])]     # 이름이 같으면 이번 학기 과목
     course_ids = {str(c.get("name")): str(c.get("id")) for c in courses if isinstance(c, dict)}
     course_names = {v: k for k, v in course_ids.items()}
     by_url = {a.get("url"): a for a in assigns if isinstance(a, dict)}
@@ -143,7 +146,7 @@ def incoming(now: datetime) -> tuple[dict[str, dict], dict]:
         if isinstance(a, dict) and item_id({"url": a.get("url"), "cmid": a.get("cmid")}) not in out:
             put(a, "assign", "과제", "", a.get("due", ""), a.get("label") or a.get("submitted", ""))
     cal_count = sum(1 for it in items if isinstance(it, dict) and (it.get("source") or "calendar") == "calendar")
-    return out, {"stamp": stamp, "courseIds": set(course_ids.values()), "calendarCount": cal_count}
+    return out, {"stamp": stamp, "calendarCount": cal_count}
 
 
 FIELDS = ("cmid", "mod", "type", "source", "course", "course_id", "name", "url", "start", "due", "status", "submitted",
@@ -151,8 +154,13 @@ FIELDS = ("cmid", "mod", "type", "source", "course", "course_id", "name", "url",
 
 
 def apply(con: sqlite3.Connection, full: bool = True, now: Optional[datetime] = None, force: bool = False) -> dict:
-    """JSON → 원장. full=False(과목·부분만 돌린 수집)면 '사라진 과제' 판정을 하지 않는다. 결과 건수."""
-    now = now or datetime.now()
+    """JSON → 원장. full=False(과목·부분만 돌린 수집)면 '사라진 과제' 판정을 하지 않는다. 결과 건수.
+    앱의 여러 요청과 수집기가 함께 부를 수 있다 — 하나가 반영하는 동안 나머지는 기다렸다가 건너뛴다."""
+    with store.writing(con):
+        return _apply(con, full, now or datetime.now(), force)
+
+
+def _apply(con: sqlite3.Connection, full: bool, now: datetime, force: bool) -> dict:
     ts = now.isoformat(timespec="seconds")
     rows, info = incoming(now)
     result = {"new": 0, "changed": 0, "removed": 0, "restored": 0, "submitted": 0, "promoted": 0, "total": len(rows),
@@ -164,6 +172,8 @@ def apply(con: sqlite3.Connection, full: bool = True, now: Optional[datetime] = 
         result["skipped"] = True
         return result
     baseline = con.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 0 and not store.get_meta(con, "baselined")
+    semesters.ensure(con, now)
+    seen = semesters.sync(con, now)             # 이번에 본 과목 · 목록의 학기
     existing = {r["id"]: r for r in con.execute("SELECT * FROM items")}
 
     for iid, new in rows.items():
@@ -177,6 +187,10 @@ def apply(con: sqlite3.Connection, full: bool = True, now: Optional[datetime] = 
             store.add_change(con, iid, "new", None, {"due": new["due"], "name": new["name"]}, notified=baseline, at=ts)
             result["new"] += 1
             continue
+        if new["source"] == "calendar" and old["course_id"] and old["course_id"] not in seen["visited"]:
+            # 과목 화면을 보지 않은 지난 학기 과목 — 캘린더엔 제출 상태·정식 과목 이름이 없다. 마감만 새로 받고 나머지는 지킨다
+            vals = {**{k: old[k] for k in FIELDS}, "due": new["due"] or old["due"], "start": new["start"] or old["start"]}
+            new = {**new, **vals}
         extra: dict[str, Any] = {"last_seen": ts}
         if old["removed_at"]:
             extra["removed_at"] = None
@@ -210,7 +224,10 @@ def apply(con: sqlite3.Connection, full: bool = True, now: Optional[datetime] = 
             if iid in rows or old["removed_at"]:
                 continue
             gone = False
-            if old["course_id"] and info["courseIds"] and old["course_id"] not in info["courseIds"]:
+            cid = old["course_id"]
+            if cid and cid not in seen["visited"]:
+                if seen["semesterOf"].get(cid, seen["current"]) != seen["current"]:
+                    continue                    # 지난 학기 과목 — e클래스 목록이 새 학기로 넘어간 것이지 지워진 것이 아니다 (F6-R61)
                 gone = True                     # 과목 중도 취소 — 목록에서 빠진다 (8절)
             elif old["source"] in ("assign", "quiz", "vod") or old["mod"] in ("assign", "quiz"):
                 gone = True                     # 과목 화면의 활동 목록에서 사라졌다 (삭제·숨김) — 과제·퀴즈·동영상은 과목 화면에서 다 본다

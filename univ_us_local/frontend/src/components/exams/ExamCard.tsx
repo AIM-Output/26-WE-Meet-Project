@@ -1,10 +1,23 @@
 "use client";
 
-import { Check, CircleCheck, ExternalLink, ListChecks, Pencil, RotateCcw, Target, Trash2, TriangleAlert } from "lucide-react";
+import {
+  ArrowCounterClockwiseIcon,
+  ArrowSquareOutIcon,
+  CalendarPlusIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  ListChecksIcon,
+  PencilSimpleIcon,
+  TrashIcon,
+  WarningIcon,
+} from "@/components/ui/icons";
+import { CategoryIcon, markOf } from "@/components/ui/CategoryIcon";
 import { Chip, CourseChip, StatusBadge } from "@/components/ui/Chip";
+import { CarryChip } from "@/components/term/TermParts";
 import { ProgressBar, StackedBar } from "@/components/ui/Progress";
 import { navigateQuery } from "@/lib/useQueryState";
 import { isPrep, pagesText, scopeText, TYPE_TONE, type Exam } from "@/lib/exams";
+import { useTerm } from "@/lib/useTerm";
 
 // 시험 카드 (Frontend-Route 10-3) — D-day · 과목 · 범위 · 진도 · 근거.
 // 공지에서 온 시험은 **근거 원문 링크**를 늘 보여 준다 (F5 9절 '신뢰').
@@ -32,6 +45,8 @@ export function ExamCard({
   onDelete: () => void;
 }) {
   const prep = isPrep(e);
+  const termId = useTerm()?.id;
+  const thisTerm = !termId || !e.semester || e.semester === termId; // '과목별 시험' 창에는 이번 학기 과목만 있다
   const plan = prep ? null : e.plan;
   const st = e.study && e.study.total > 0 ? e.study : null;
   const unit = st?.unit === "files" ? "개" : "쪽";
@@ -46,17 +61,19 @@ export function ExamCard({
             e.past ? "bg-surface-3 text-faint" : prep && e.ready ? "bg-ok-soft text-ok-text" : e.soon ? "bg-accent-soft text-accent-text" : "bg-surface-3 text-muted"
           }`}
         >
-          <span className="text-[20px] leading-tight font-bold">{e.ddayLabel}</span>
+          {/* 지난 학기 시험은 D+101 처럼 세 자리다 — 칸을 넘지 않게 */}
+          <span className={`leading-tight font-bold ${e.ddayLabel.length > 4 ? "text-[17px]" : "text-[20px]"}`}>{e.ddayLabel}</span>
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-[16px] font-bold">{e.course}</h3>
-            <Chip tone={TYPE_TONE[e.type]} square>
+            <Chip tone={TYPE_TONE[e.type]} square icon={<CategoryIcon of={markOf("exam", e.type, "exam.etc")} look="line" />}>
               {e.typeLabel}
             </Chip>
+            <CarryChip p={e} />
             {prep && e.title && e.title !== e.typeLabel && <span className="text-[14px] text-muted">{e.title}</span>}
             {prep && e.ready && (
-              <Chip tone="ok" icon={<CircleCheck aria-hidden />}>
+              <Chip tone="ok" icon={<CheckCircleIcon aria-hidden />}>
                 준비 완료
               </Chip>
             )}
@@ -98,10 +115,14 @@ export function ExamCard({
           {e.saidType && e.note && (
             <p className="mt-2 rounded-lg border border-dashed border-border-strong px-3 py-2 text-[13px] text-muted">
               {e.note}.{" "}
-              <button type="button" className="font-semibold text-primary hover:underline" onClick={() => navigateQuery({ setup: "courses" }, "push")}>
-                과목별 시험
-              </button>
-              에서 {e.saidTypeLabel}를 다시 켜면 시험으로 돌아갑니다.
+              {thisTerm && (
+                <>
+                  <button type="button" className="font-semibold text-primary hover:underline" onClick={() => navigateQuery({ setup: "courses" }, "push")}>
+                    과목별 시험
+                  </button>
+                  에서 {e.saidTypeLabel}를 다시 켜면 시험으로 돌아갑니다.
+                </>
+              )}
             </p>
           )}
           {e.needsReview && e.evidence[0] && (
@@ -149,12 +170,12 @@ export function ExamCard({
                   </span>
                 )}
                 {plan?.behind && (
-                  <Chip tone="accent" icon={<TriangleAlert aria-hidden />}>
+                  <Chip tone="accent" icon={<WarningIcon aria-hidden />}>
                     {plan.progress.behindDays ? `${plan.progress.behindDays}일 밀림` : `${plan.progress.behindPages}쪽 밀림`}
                   </Chip>
                 )}
                 {plan?.state === "done" && (
-                  <Chip tone="ok" icon={<Check aria-hidden />}>
+                  <Chip tone="ok" icon={<CheckIcon aria-hidden />}>
                     계획 완료
                   </Chip>
                 )}
@@ -174,12 +195,12 @@ export function ExamCard({
                 진도 {plan.progress.donePages}/{plan.progress.plannedPages}쪽
               </span>
               {plan.behind && (
-                <Chip tone="accent" icon={<TriangleAlert aria-hidden />}>
+                <Chip tone="accent" icon={<WarningIcon aria-hidden />}>
                   {plan.progress.behindDays ? `${plan.progress.behindDays}일 밀림` : `${plan.progress.behindPages}쪽 밀림`}
                 </Chip>
               )}
               {plan.state === "done" && (
-                <Chip tone="ok" icon={<Check aria-hidden />}>
+                <Chip tone="ok" icon={<CheckIcon aria-hidden />}>
                   계획 완료
                 </Chip>
               )}
@@ -197,7 +218,7 @@ export function ExamCard({
             className="mr-auto inline-flex items-center gap-1 text-[13px] font-semibold text-primary hover:underline"
           >
             공지 원문 보기
-            <ExternalLink className="size-3.5" aria-hidden />
+            <ArrowSquareOutIcon className="size-3.5" aria-hidden />
           </a>
         ) : (
           // 임의 일정은 위의 점선 칩이 이미 말한다 — 같은 말을 두 번 하지 않는다
@@ -210,32 +231,32 @@ export function ExamCard({
             onClick={() => navigateQuery({ study: e.id }, "push")}
             title="서비스 밖에서 공부한 강의자료를 체크합니다"
           >
-            <ListChecks aria-hidden />
+            <ListChecksIcon aria-hidden />
             자료 체크
           </button>
         )}
         <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label="시험 수정" onClick={onEdit} disabled={busy}>
-          <Pencil aria-hidden />
+          <PencilSimpleIcon aria-hidden />
         </button>
         <button type="button" className="btn btn-ghost btn-icon btn-sm btn-danger" aria-label="시험 삭제" onClick={onDelete} disabled={busy}>
-          <Trash2 aria-hidden />
+          <TrashIcon aria-hidden />
         </button>
         {e.needsReview ? (
           <button type="button" className="btn btn-primary btn-sm" onClick={onConfirm} disabled={busy}>
-            <Check aria-hidden />
+            <CheckIcon aria-hidden />
             맞아요
           </button>
         ) : prep ? (
           e.ready ? (
             <button type="button" className="btn btn-sm" onClick={() => onReady(false)} disabled={busy} title="준비 완료를 풉니다">
-              <RotateCcw aria-hidden />
+              <ArrowCounterClockwiseIcon aria-hidden />
               준비 완료 취소
             </button>
           ) : e.past ? (
             <span className="text-[13px] text-faint">지난 발표</span>
           ) : (
             <button type="button" className="btn btn-primary btn-sm" onClick={() => onReady(true)} disabled={busy}>
-              <Check aria-hidden />
+              <CheckIcon aria-hidden />
               준비 완료
             </button>
           )
@@ -254,7 +275,7 @@ export function ExamCard({
           <span className="text-[13px] text-faint">지난 시험</span>
         ) : (
           <button type="button" className="btn btn-primary btn-sm" onClick={() => open("options")} disabled={busy}>
-            <Target aria-hidden />
+            <CalendarPlusIcon aria-hidden />
             계획 만들기
           </button>
         )}

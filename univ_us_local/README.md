@@ -8,8 +8,8 @@
 
 ```
 univ_us_local/
-├── backend/            FastAPI (127.0.0.1:<빈 포트>, 개발 모드 8020) — /api + 프론트 정적 서빙
-│   ├── desktop.py      사이드카 진입점 — 앱 데이터 폴더·빈 포트·세션 쿠키·Chromium 첫 실행 내려받기 · --run-module
+├── backend/            FastAPI (127.0.0.1:<지난번 포트 · 없으면 빈 포트>, 개발 모드 8020) — /api + 프론트 정적 서빙
+│   ├── desktop.py      사이드카 진입점 — 앱 데이터 폴더·지난번 포트 다시 쓰기·세션 쿠키·Chromium 첫 실행 내려받기 · --run-module
 │   ├── app/main.py     라우트 (courses / status / sync) + C1·F6·C3·C2·F1·F2·F3·F4·F5·F7·F8·F11·F12·C4 라우터 include + 캘린더 소스 배선 · 앱 세션 확인
 │   ├── app/login_creds.py ../C3_Login_agent 의 API(login.api)를 붙인다 — 자동 로그인 정보 저장·지우기 (C3)
 │   ├── app/calendar_events.py ../C1_Calendar_agent 의 API(calendar_core.api)를 붙인다 — /api/events · 내 일정·할 일 (C1)
@@ -26,13 +26,15 @@ univ_us_local/
 │   ├── app/scholarship.py ../F11_Scholarship_agent 의 API(scholarship.api)를 붙인다 — 장학 판정·원천·알림, 마감·서류 → C1 (F11) · 초안은 2026-11-19 폐기(걷어냄)
 │   ├── app/activity.py ../F12_Activity_agent 의 API(activity.api)를 붙인다 — 관심사 등급·담기·원천·알림, 마감·서류 → C1 (F12) · 초안은 2026-11-19 폐기(걷어냄)
 │   ├── app/briefing.py ../C4_Briefing_agent 의 API(briefing.api)를 붙인다 — 각 기능의 브리핑 재료·수집 중 여부·알림 센터 한 줄을 넘겨준다 (C4)
+│   ├── app/terms.py    오늘의 학기 · 이번 학기 과목 수 · 과목이 없는 까닭 — C1 `calendar_core.terms`·`empty` 를 `/api/status` 의 `term` 으로 (전역 G8)
+│   ├── app/updates.py  새 버전이 나왔는지 하루 한 번 묻고 `/api/status` 의 `update` 로 알린다 — 내려받기·설치는 하지 않는다 (전역 G10)
 │   ├── app/config.py   기능 폴더 경로·포트·허용 Origin·과목 색·세션 쿠키
 │   └── tests/          사이드카 세션(실행 코드·쿠키·앱 데이터 폴더) — 개발 venv 로 pytest
-├── frontend/           Next.js 16 + Tailwind 4 + FullCalendar 7 + motion + lucide-react
-│   ├── DESIGN.md       디자인 시스템 v3 Paper & Pine (토큰·글자·치수·공용 부품 — 라이트만)
-│   ├── src/app/        라우트 18개 (Frontend-Route 2-1) — 각 page.tsx 는 Suspense 로 감싼 클라이언트 화면
-│   ├── src/components/ app(헤더·공용 데이터) · ui(공용 부품) · dashboard · events(상세·새 일정 모달) · pages(기능 화면)
-│   └── src/lib/        api · useQueryState(모달=push/탭=replace) · priority·usePriority(F7, 서버 순위를 여러 부품이 나눠 씀) · briefing·useBriefing(C4 스냅샷) · demo/(예시 데이터)
+├── frontend/           Next.js 16 + Tailwind 4 + FullCalendar 7 + motion + @phosphor-icons/react
+│   ├── DESIGN.md       디자인 시스템 v3 Paper & Pine (토큰·글자·치수·아이콘·공용 부품 — 라이트만)
+│   ├── src/app/        라우트 20개 (Frontend-Route 2-1) — 각 page.tsx 는 Suspense 로 감싼 클라이언트 화면
+│   ├── src/components/ app(헤더·공용 데이터) · ui(공용 부품) · dashboard · events(상세·새 일정 모달) · guide(사용 설명서) · pages(기능 화면)
+│   └── src/lib/        api · useQueryState(모달=push/탭=replace) · priority·usePriority(F7, 서버 순위를 여러 부품이 나눠 씀) · briefing·useBriefing(C4 스냅샷) · guide/(사용 설명서의 글과 찾기) · demo/(예시 데이터)
 └── README.md
 ```
 
@@ -44,7 +46,7 @@ univ_us_local/
   `next.config.ts` rewrites 로 이 백엔드(127.0.0.1:8020, `desktop/sidecar/.venv` python 으로 `backend/desktop.py --dev`)에 간다. 데이터는 `desktop/.dev-data`.
 - **설치본**: `py -3.12 desktop/sidecar/build.py`(화면 `npm run build` → PyInstaller) → `desktop/` 에서 `npx tauri build`.
 - 앱 창 밖(브라우저·다른 프로그램)에서 부르면 모든 요청이 403 이다 — 세션 쿠키는 앱 창만 가진다.
-- 테스트: `backend` 에서 개발 venv 로 `python -m pytest tests -q`.
+- 테스트: `backend` 에서 개발 venv 로 `python -m pytest tests -q` · 화면의 순수 함수(동기화 문구·학기)와 화면 글(기능 번호가 없는지 · 설명서에 적은 버튼 이름과 링크가 살아 있는지 — 전역 G9)은 `frontend` 에서 `node --test tests/`.
 
 ## 화면 (Frontend-Route · Frontend-Screens 기준, 2026-09-27 전면 재작성)
 
@@ -52,7 +54,7 @@ univ_us_local/
 
 | 라우트 | 화면 | 데이터 |
 |---|---|---|
-| `/` | 브리핑 카드 → 3단(등록·빠른 실행·확인 필요·대화 카드 / 캘린더 월·주·목록·학기 / 먼저 할 것·할 일) → 기능 타일 10개. `?event=` 상세 · `?new=event` 새 일정 · `?place=preview` 공강 배치 | **실제**(일정·마감·학사일정·동기화 2종 · 공강 배치 F8_Plan_agent — 학습 블록 `자동` 칩, 끌어 옮기면 고정) |
+| `/` | 브리핑 카드 → 3단(등록·빠른 실행·확인 필요·대화 카드 / 캘린더 월·주·목록·학기 / 먼저 할 것·할 일) → 기능 타일 10개. 새 버전이 나오면 맨 위에 한 줄. `?event=` 상세 · `?new=event` 새 일정 · `?place=preview` 공강 배치 | **실제**(일정·마감·학사일정·동기화 2종 · 공강 배치 F8_Plan_agent — 학습 블록 `자동` 칩, 끌어 옮기면 고정) |
 | `/assignments` | 진행 중/완료/지난 마감 · 급한 순 그룹(F7 — 놓친 마감·지금 해야 함·이번 주·나중에·마감 없음, 이유 한 줄, 오늘 남은 시간 막대) · 소요시간 편집 · 내가 체크함 · `?setup=priority` 우선순위 설정 | **실제** (F6 원장 · F7_Task_agent — 순위는 서버 계산) |
 | `/academic` | 학기 선택 · 전체/내 해당/확인 필요/숨김 · 월 묶음 · 확인 필요 카드(날짜 고쳐 승인) · 내 캘린더에 담기 | **실제** (F1_Bachelor_agent) |
 | 헤더 🔔 | 알림 팝오버 — 놓친 알림 / 최근, 같은 시각 알림 묶음, 모두 읽음 | **실제** (학사일정 알림 · 출결 경고 · e클래스 마감 · 새 장학) |
@@ -64,7 +66,8 @@ univ_us_local/
 | `/scholarships` | 장학(공지 / 상시 장학) — 해당 · 확인 필요 · 비해당·마감 접기, 상세(조건별 대조표 + 민감정보 그 자리 입력 · ~~초안~~ · 제출 준비) · 이력 · **원천**(학교·부서·사업단·내 학과, 내 학과 관련 여부·켜고 끄기) · `?item=` `?view=` `?kind=` | **실제** (F11_Scholarship_agent, 2026-10-09) · 초안 탭은 2026-11-19 폐기(걷어냄 — 상세는 판정 · 제출 준비 두 단계, 예전 `?view=draft` 는 판정으로 열린다) |
 | `/opportunities` | 대외활동 — 장학 외 공지를 관심사로 '내 관심사 · 관련 있음 · 관심 밖(접힘) · 마감·결과(접힘)', 분류 필터·담은 것만, 상세(왜 걸렸나 · 대상·기간·장소·혜택 · ~~초안~~ · 제출 준비) · 관심사 설정 · 이력 · **원천**(F11 과 같은 목록, 켜고 끄기는 따로) · `?tab=` `?item=` `?view=` `?cat=` `?saved=1` `?interests=1` | **실제** (F12_Activity_agent, 2026-10-10) · 초안은 2026-11-19 폐기(걷어냄 — 상세는 공지·관심사 · 제출 준비 두 단계) |
 | `/briefing` | 브리핑 — 왼쪽 지난 날짜(보관 기간) · 오른쪽 그날 스냅샷(섹션 6종 · 놓친 브리핑 칩 · 못 읽은 재료) · `다시 만들기`/`지금 만들기` · `?date=` | **실제** (C4_Briefing_agent, 2026-10-25) |
-| `/chat` | **대화** — 날짜별 내역 · 쓰기는 미리보기 카드 확인 뒤 · `?q=` 로 질문을 실어 옴. 모델은 **로컬 LLM**(앱 내장, 2026-11-18 — 사이드카가 띄우는 llama-server, `F9_LLM_BASE_URL`), 처음 한 번 이 화면에서 내려받는다. 대시보드의 대화 타일이 모델 상태(받기 전 `모델 받기` · `받는 중`)를 보여 준다 | **실제** (F9_Chat_agent) |
+| `/chat` | **대화** — 날짜별 내역 · 쓰기는 미리보기 카드 확인 뒤 · `?q=` 로 질문을 실어 옴. 모델은 **로컬 LLM**(앱 내장, 2026-11-18 — 사이드카가 띄우는 llama-server, `F9_LLM_BASE_URL`), 처음 한 번 이 화면에서 내려받는다. 대시보드의 대화 타일이 모델 상태(받기 전 `모델 받기` · `받는 중`)를 보여 준다. 2026-12-26: 입력창 위에서 **답하는 곳**을 고른다 — `이 PC 안에서`(기본) / `외부 AI`(사용자가 동의하고 자기 API 키를 넣었을 때만 · 동의 · 연결 모달 `?external=1`) | **실제** (F9_Chat_agent) |
+| `/guide` | **사용 설명서** (2026-12-27) — 하고 싶은 일로 찾기 · 처음 설정 순서(앱 상태로 저절로 체크) · 대시보드 지도 · 주제 19개 · 앱이 알아서 하는 하루. 헤더의 물음표가 지금 화면의 주제를 연다. 글은 `src/lib/guide/topics/*.ts` | 글은 화면 코드 안 · 순서표와 하루 시간표만 **실제** 상태 |
 | `/team` | F16 기능 화면 뼈대 (2026-10-09 타일 없음) | 예시 |
 
 - **예시 데이터**는 `src/lib/demo/` 에 모여 있고 화면마다 "예시 데이터" 띠로 표시한다. API 가 생기면 `lib/api.ts` 에 같은 모양의 함수를 만들고 바꿔 끼운다.
@@ -79,8 +82,9 @@ univ_us_local/
 | GET | `/api/events?start&end` | 캘린더 전체 — 내 일정 + e클래스 마감 + 학사 일정 + 수업 회차 (FullCalendar 형식, `extendedProps.kind` = `user` / `deadline` / `academic` / `class`). 합치는 곳은 C1 이고 소스 배선은 `app/main.py` 의 `CALENDAR_SOURCES` |
 | POST | `/api/events` | 내 일정/할 일 추가 `{title, start, end, all_day, category, memo, is_todo, done, origin?}` — `origin='ac:…'` 은 학사 일정 '내 일정에 넣기'(같은 학사 일정이면 409) |
 | PATCH / DELETE | `/api/events/{id}` | 내 일정만 (`dl:`·`ac:`·`cl:` 로 시작하는 id 는 거부) — 나머지는 [C1_Calendar_agent/README.md](../C1_Calendar_agent/README.md) |
-| GET | `/api/courses` | 과목 + 색 |
-| GET | `/api/status` | `updated_at`(마지막 e클래스 수집 성공), 동기화 진행 상태 `sync`, 건수, 분류표, sync.log 끝부분, **`calendar`**(내 일정 DB 자리·건수·분류표, C1), **`eclass`**(진행 중·지난 마감 수·연속 실패·로그인 필요·재시도·다음 주기·updatedAt, F6), **`academic`**(학사 원천 상태·확인 필요 건수·마지막 수집의 신규 건수 `newCount`·`lastRunAt`·updatedAt), **`graduation`**(남은 학점·판정·한 줄 요약·updatedAt — 기능 타일) |
+| GET | `/api/courses?semester=` | 과목 + 색 + 학기 — 비우면 이번 학기, `2026-2` 그 학기, `all` 전부 (2026-12-26) |
+| GET | `/api/status` | `updated_at`(마지막 e클래스 수집 성공), 동기화 진행 상태 `sync`, 건수, 분류표, sync.log 끝부분, **`term`**(오늘의 학기·이번 학기 과목 수·학기 목록·캘린더 `학기` 보기의 달 `spans`·과목이 없는 까닭 `reason` — 2026-12-26, 전역 G8), **`calendar`**(내 일정 DB 자리·건수·분류표, C1), **`eclass`**(진행 중·지난 마감 수·연속 실패·로그인 필요·재시도·다음 주기·updatedAt, F6), **`academic`**(학사 원천 상태·확인 필요 건수·마지막 수집의 신규 건수 `newCount`·`lastRunAt`·updatedAt), **`graduation`**(남은 학점·판정·한 줄 요약·updatedAt — 기능 타일), **`update`**(새 버전 `{version, url}` — 없거나 닫았으면 `null`, 전역 G10) |
+| POST | `/api/update/dismiss` | `{version}` 새 버전 안내 닫기 — 그 버전은 다시 알리지 않는다 |
 | POST | `/api/sync` | e클래스 수집 시작(F6). 이미 돌고 있으면 띄우지 않고 `already_running: true` 를 붙여 상태만 반환 |
 | GET / PATCH | `/api/assignments/{id}` | F6 과제 상세(변경 이력) · `{userDone}` 내가 체크함 · `{estimatedHours}` 소요시간. 목록 `GET /api/assignments?tab=`, 알림 시점 `GET/PUT /api/assignments/settings` — 나머지는 [F6_Eclass_agent/README.md](../F6_Eclass_agent/README.md) |
 | GET / PATCH | `/api/sources/eclass` | e클래스 수집 원천 — 주기·예약 작업·최근 실행·연속 실패·로그인 상태 · `{intervalHours}` 주기 변경(작업 스케줄러 재등록) · `{scheduled}` 예약 켜기/끄기 |
@@ -117,7 +121,7 @@ univ_us_local/
 과제 마감(F6)은 `extendedProps.kind = "deadline"`, id `dl:<e클래스 활동 번호>` 로 온다 — 제출 상태·내가 체크함·변경 이력(`changed`)·첨부 이름이 같이 실린다.
 
 시험(F5)은 `extendedProps.kind = "exam"`, id `ex:<과목>:<해시8>` 로 온다 — **날짜가 확정된 시험만**(임의 일정·확인 필요는 빠진다).
-공부 계획(학습 블록)은 `/api/events` 에 넣지 않는다 — F5 의 공부 캘린더(`/study-calendar`, 데이터 `GET /api/study-calendar`)에만 있다 (2026-10-01).
+공부 계획(학습 블록)은 `/api/events` 에 넣지 않는다 — F5 의 공부 캘린더(`/study-calendar`, 데이터 `GET /api/study-calendar`)에만 있다 (2026-10-01). 그 화면이 앱과 같은 글꼴을 쓰도록 `app/main.py` 가 `/fonts/pretendard.woff2` 를 준다 (2026-12-27).
 
 `sync` = `{running, started_at, finished_at, exit_code, source, runSource, attempt, retry, error, counts, ledger, pid}`. `source` 는 `button`(대시보드에서 누름) 또는
 `external`(작업 스케줄러 예약 실행·명령줄 — `F6_Eclass_agent/state/sync.lock` 의 pid 가 살아 있으면 실행 중으로 본다). `runSource` 는 이력의 원래 값(schedule·catchup·retry·button·manual).
@@ -143,8 +147,10 @@ univ_us_local/
 - 공강 학습 플랜(F8)은 `F8_Plan_agent` 의 코드·DB(`data/placement.db` — 등록된 블록) + 설정(`data/settings.json`). 수업(F3)·내 일정·할 일(C1)·학사(F1)·시험·공부 진도율(F5 `study_targets`)·과제 순위(F7)는 백엔드가 넘겨준다(읽기만). 과제·할 일 블록은 `/api/events` 에 `kind=study` 로 섞이고, **공부 블록은 전체 캘린더에 넣지 않고 F5 공부 캘린더에만** 섞인다(`exams.router(extra_blocks=placement.study_source(_busy_events))`). 저녁(19~24시)은 F5 시험 공부 계획 전용이다. 그 폴더가 없으면 `/api/status` 의 `placement.available=false`.
 - 장학(F11)은 `F11_Scholarship_agent` 의 코드·DB(`data/scholarship.db` — 공지·진행 상태·원천 · 초안 표는 2026-11-19 폐기로 앱이 처음 열 때 지운다) + 원천 목록(`directory/sources.json`). 판정 재료로 C2 프로필을 **민감정보까지** 넘기고(`student_profile.get_full_profile`), '캘린더에 넣기·할 일로 보내기'는 C1 내 일정·할 일(출처 `sch:<id>`)로 만든다. 수집은 자식 프로세스(`-m scholarship sync`) — 앱이 떠 있으면 06·18시 자동(`/api/status` 가 확인, 개발 모드 끔). 그 폴더가 없으면 `/api/status` 의 `scholarship.available=false`.
 - 대외활동(F12)은 `F12_Activity_agent` 의 코드·DB(`data/activity.db` — 공지·진행 상태·원천·LLM 판단 캐시 · 초안 표는 2026-11-19 폐기로 앱이 처음 열 때 지운다). 게시판 수집기·원천 목록은 F11 것을 import 한다(그래서 백엔드가 F11 폴더도 import 경로에 둔다). 관심사는 C2 프로필 `interests`, 담기·캘린더·할 일은 C1(출처 `act:<id>`, 담기를 풀면 그 일정을 지운다). 수집은 `-m activity sync` — 06·18시 장학 수집이 끝난 뒤, 개발 모드 끔(`F12_AUTOSYNC=off`). ~~초안 재료가 비면 F11 장학 초안 재료를 불러온다.~~ (초안 폐기) LLM 판단은 관심사를 보내므로 로컬 모델에만 붙인다(요구사항정의서 G6).
-- LLM: 공용 슬롯 `LLM_MAIN_*`(F1·F12·C4 — F11 은 초안 폐기로 2026-11-19 뺐다)은 비어 있다. **사용자 정보는 외부 AI API 로 보내지 않는다**(요구사항정의서 G6, 2026-11-19) — 외부로 보낼 수 있는 것은 F1 의 공개 공지 원문뿐. F9 대화는 로컬 모델(`F9_LLM_BASE_URL`, llama-server)로 따로 붙는다(2026-11-18, 연결 전).
+- LLM: 공용 슬롯 `LLM_MAIN_*`(F1·F12·C4 — F11 은 초안 폐기로 2026-11-19 뺐다)은 비어 있다. **사용자 정보는 외부 AI API 로 보내지 않는다**(요구사항정의서 G6, 2026-11-19) — 외부로 보낼 수 있는 것은 F1 의 공개 공지 원문뿐. F9 대화는 로컬 모델(`F9_LLM_BASE_URL`, llama-server)로 따로 붙는다(2026-11-18, ~~연결 전~~ 2026-11-29 연결). **2026-12-26 예외 하나**: 대화(F9)에 한해, 사용자가 동의하고 자기 API 키를 넣어 `외부 AI` 를 고른 메시지는 질문과 정해 둔 칸(일정 · 과제 · 시험 · 출결 · 졸업 학점)이 사용자가 연결한 곳으로 나간다(G6 개정 · F9 D6). 그 연결(`F9_Chat_agent/data/external.json` + OS 금고의 키)은 대화만 읽고 `LLM_MAIN_*` 과 섞이지 않는다 — F1·F12·C4 는 그대로다.
 - 브리핑(C4)은 `C4_Briefing_agent` 의 코드·DB(`data/briefing.db` — 날짜별 스냅샷·설정). 재료는 각 기능이 브리핑용으로 내놓은 함수(F3 `today` · F7 `brief` · F1 `upcoming`·알림 목록 · F5 `today_block` · F8 `today` · F11·F12 `brief`)와 `/api/events` 와 같은 합치기(오늘 ~ D-3)를 `app/briefing.py` 가 넘겨준다. 스케줄러는 따로 없고 `/api/status`(1분)·`GET /api/briefing/today` 가 '예정 시각이 지났는데 오늘 것이 없으면' 만든다(수집 중이면 최대 5분 기다림). 만들면 알림 센터(F1 notifications, kind=briefing)에 1건. 그 폴더가 없으면 `/api/status` 의 `briefing.available=false` 이고 카드가 뜨지 않는다.
+- 기능 DB 를 **처음 여는 일**(표 만들기 · 나중에 더한 칸 붙이기 · WAL 로 바꾸기)은 각 `store.py` 의 `_init_lock` 으로 한 번에 한 요청만 한다(2026-12-26). 앱을 켜면 첫 화면의 여러 요청이 같은 순간에 같은 DB 를 연다 — 함께 하면 새로 깐 앱은 `database is locked`(고치기 전 처음 켜기 12번 중 3번), 새 판으로 올린 앱은 `duplicate column name` 이 날 수 있고 그 요청은 500 이 된다. DB 를 쓰는 새 기능을 붙이면 `backend/tests/test_first_open.py` 의 `STORES` 에 더한다.
+- 새 버전 확인(`app/updates.py`)은 하루 한 번 공개 릴리스 주소 하나만 묻고, 요청에 사용자 정보도 지금 버전도 싣지 않는다. 안내가 여는 주소는 코드에 적힌 것뿐이다 — 답에 든 주소는 쓰지 않는다(전역 G10).
 - `data/`·`.venv/`·`node_modules/`·`frontend/out/`(빌드 결과 — 사이드카 빌드가 매번 만든다)은 커밋하지 않는다. 데이터는 앱 데이터 폴더(`%LOCALAPPDATA%\kr.univus.desktop\data` / `~/Library/Application Support/kr.univus.desktop/data`)에 기능 폴더와 같은 모양으로 있다.
 
 ## 다음 단계 (아래 Features 칸 순서)

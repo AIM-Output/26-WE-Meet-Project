@@ -74,7 +74,7 @@ def build_router(src: Sources, on_change=None) -> APIRouter:
     @r.patch("/api/settings/briefing")
     def patch_settings(body: dict = Body(...)) -> dict:
         if not isinstance(body, dict):
-            raise HTTPException(422, "설정은 JSON 객체여야 합니다")
+            raise HTTPException(422, "설정의 형식이 올바르지 않습니다")
         reset = bool(body.pop("reset", False))
         try:
             out = service.save_settings(body, reset=reset)

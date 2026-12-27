@@ -1,8 +1,9 @@
 """데스크톱 앱 사이드카 — Tauri 창이 띄우는 로컬 서버. PyInstaller 로 묶으면 univus-backend 실행 파일 하나가 된다.
 
     desktop.py [--data-root DIR] [--port N] [--log FILE] [--exit-with-stdin] [--no-browser-install] [--dev] [--frontend-url URL]
-        앱 데이터 폴더를 잡고(C0 osenv.appdata), 빈 포트에서 서버를 띄운 뒤 준비되면 표준출력에 한 줄을 쓴다:
-            UNIVUS_READY {"port": 51234, "launchUrl": "http://127.0.0.1:51234/desktop/launch?code=…", "dataRoot": "…"}
+        앱 데이터 폴더를 잡고(C0 osenv.appdata), 지난번에 쓴 포트(없거나 쓰이고 있으면 빈 포트 — _app_socket)에서 서버를 띄운 뒤
+        준비되면 표준출력에 한 줄을 쓴다:
+            UNIVUS_READY {"port": 48231, "launchUrl": "http://127.0.0.1:48231/desktop/launch?code=…", "dataRoot": "…"}
         Tauri 는 이 줄을 읽어 창을 launchUrl 로 연다 → 서버가 한 번 쓰는 코드를 세션 쿠키로 바꿔 준다(app/main.py).
         --exit-with-stdin: 표준입력이 닫히면(앱이 끝나거나 죽으면) 서버도 끝낸다 — 고아 프로세스 방지.
         Playwright Chromium 이 없거나 앱에 든 Playwright 와 판이 다르면(처음 실행 · 앱을 올린 뒤) 앱 데이터 폴더에
@@ -28,6 +29,7 @@ import faulthandler
 import hashlib
 import json
 import os
+import random
 import runpy
 import secrets
 import socket
@@ -67,20 +69,46 @@ def run_module(module: str, args: list[str]) -> int:
 def _bound_socket(port: int = 0) -> socket.socket:
     """미리 bind 한 소켓을 uvicorn 에 그대로 넘긴다 — 빈 포트를 고른 뒤 닫았다 다시 여는 사이 남이 가로채지 못하게."""
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.bind(("127.0.0.1", port))
+    if os.name == "posix":                               # 맥은 방금 닫은 연결이 남아 있는 30초쯤 같은 포트를 막는다. Windows 는 막지 않고, 거기서는 이 옵션의 뜻이 다르다
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        s.bind(("127.0.0.1", port))
+    except OSError:
+        s.close()
+        raise
     return s
 
 
-LOG_MAX_BYTES = 5 * 1024 * 1024
+PORT_NOTE = "ports.txt"                                  # 앱 데이터 폴더 — 앱 창이 써 온 포트 (한 줄에 하나, 위가 먼저)
+PORT_RANGE = range(48200, 48500)                         # 처음 고르는 곳 — OS 가 아무 때나 나눠 주는 범위(49152~) 밖이고, 이 자리를 쓰기로 등록된 프로그램도 없다
+PORT_KEEP = 4
 
 
-def _rotate(log: Path, limit: int = LOG_MAX_BYTES) -> None:
-    """시작할 때 limit 를 넘었으면 log → log.1 (하나만 남긴다) — 로그가 끝없이 커지지 않게."""
+def _app_socket(root: Path) -> socket.socket:
+    """앱 창이 열 주소의 소켓 — 지난번 포트를 다시 쓴다 (2026-12-27).
+    화면이 기억하는 것(보던 캘린더 보기 · 접어 둔 브리핑 · 자료 정렬)은 창의 localStorage 에 있고, 그 자리는 주소(포트까지)마다 따로다.
+    켤 때마다 포트가 바뀌던 때에는 늘 처음 상태로 열렸다. 지난번 포트를 다른 프로그램이 쓰고 있으면 전에 대신 썼던 것을, 그것도 안 되면 새로 골라 적어 둔다.
+    처음 것을 지우지 않는 것은 다음에 비어 있으면 그 설정으로 돌아가기 위해서다. 포트를 알아도 앱 창의 세션 쿠키가 없으면 아무것도 못 한다(app/main.py)."""
+    note = root / PORT_NOTE
     try:
-        if log.stat().st_size > limit:
-            os.replace(log, log.with_name(log.name + ".1"))
-    except OSError:
-        pass
+        used = [int(p) for p in note.read_text(encoding="utf-8").split() if p.isdecimal() and 1024 <= int(p) <= 65535]
+    except (OSError, UnicodeDecodeError):
+        used = []
+    for port in [*used, *random.sample(PORT_RANGE, 10)]:
+        try:
+            sock = _bound_socket(port)
+            break
+        except OSError:                                  # 쓰이고 있거나, 시스템이 막아 둔 포트
+            continue
+    else:
+        sock = _bound_socket()                           # 빈 포트 아무거나 — 앱은 떠야 한다
+    port = sock.getsockname()[1]
+    if port not in used:
+        try:
+            note.write_text("".join(f"{p}\n" for p in [*used, port][-PORT_KEEP:]), encoding="utf-8")
+        except OSError:
+            pass                                         # 못 적으면 다음에 새로 고를 뿐이다
+    return sock
 
 
 def _wait_for(url: str, timeout: float = 120.0) -> None:
@@ -238,7 +266,7 @@ def self_check() -> int:
     import tempfile
     import traceback
     os.environ.update(F1_TASKS="off", F6_TASKS="off", F2_AUTOSYNC="off", F11_AUTOSYNC="off", F12_AUTOSYNC="off",
-                      UNIVUS_NO_BROWSER_INSTALL="1")
+                      UNIVUS_UPDATE_CHECK="off", UNIVUS_NO_BROWSER_INSTALL="1")
     appdata.apply(Path(tempfile.mkdtemp(prefix="univus-check-")))
     roots = [d for d in sorted(BUNDLE.iterdir()) if d.is_dir() and (d.name[:1] in "CF") and d.name.endswith("_agent")]
     roots.append(BACKEND_DIR)
@@ -257,6 +285,8 @@ def self_check() -> int:
             failed.append((name, traceback.format_exc(limit=1).strip().splitlines()[-1]))
     if not _browsers_key():                              # 묶음에 이 파일이 빠지면 앱을 올린 뒤 Chromium 판이 바뀐 것을 가리지 못한다
         failed.append(("playwright", "드라이버의 browsers.json 을 읽지 못했습니다 (_browsers_key)"))
+    if not getattr(sys.modules.get("app.updates"), "CURRENT", None):   # 묶음에 이 파일이 빠지면 새 버전이 나와도 알리지 못한다
+        failed.append(("app.updates", "지금 버전을 읽지 못했습니다 (desktop/src-tauri/tauri.conf.json)"))
     for name, err in failed:
         print(f"self-check 실패: {name}: {err}", file=sys.stderr)
     print(f"self-check: 모듈 {len(names)}개 · 실패 {len(failed)}", file=sys.stderr, flush=True)
@@ -274,11 +304,12 @@ def serve(a: argparse.Namespace) -> int:
         os.environ.setdefault("F11_AUTOSYNC", "off")     # 장학 06·18시 자동 수집도 개발 모드에서는 끈다 ('지금 수집'은 된다)
         os.environ.setdefault("F12_AUTOSYNC", "off")     # 대외활동도 같다
         os.environ.setdefault("F2_AUTOSYNC", "off")      # 졸업요건의 교육과정 자동 받기도 끈다 ('교육과정 받기' 버튼은 된다)
+        os.environ.setdefault("UNIVUS_UPDATE_CHECK", "off")   # 새 버전도 묻지 않는다 — 소스로 도는 앱은 설치 파일로 바꾸는 것이 아니다
     # 묶인 앱은 Tauri 가 stderr 를 버리므로 기본으로 앱 데이터 폴더/logs/backend.log 에 쓴다
     log = Path(a.log) if a.log else (root / "logs" / "backend.log" if FROZEN else None)
     if log:
         log.parent.mkdir(parents=True, exist_ok=True)
-        _rotate(log)
+        osenv.rotate_log(log)
         sys.stderr = open(log, "a", encoding="utf-8", buffering=1)        # noqa: SIM115 — 프로세스 끝까지 쓴다
         faulthandler.enable(sys.stderr)                  # 파이썬 밖(네이티브)에서 죽어도 그때의 스택을 남긴다
     # 개발 모드는 Chromium 을 데이터 폴더가 아니라 venv(desktop/sidecar/.venv/pw-browsers)에 둔다 — .dev-data 를 지워도 다시 받지 않게
@@ -286,7 +317,7 @@ def serve(a: argparse.Namespace) -> int:
         os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(Path(sys.prefix) / "pw-browsers"))
     appdata.apply(root)
 
-    sock = _bound_socket(a.port)
+    sock = _bound_socket(a.port) if a.port else _app_socket(root)
     port = sock.getsockname()[1]
     code = secrets.token_urlsafe(18)
     os.environ.update(UNIVUS_PORT=str(port), UNIVUS_SESSION_TOKEN=secrets.token_urlsafe(32), UNIVUS_LAUNCH_CODE=code)
@@ -327,7 +358,7 @@ def main(argv: list[str] | None = None) -> int:
         return self_check()
     ap = argparse.ArgumentParser(prog="univus-backend", description="유니버스 데스크톱 앱 로컬 서버")
     ap.add_argument("--data-root", help="앱 데이터 폴더 (기본: OS 별 위치)")
-    ap.add_argument("--port", type=int, default=0, help="포트 (기본: 빈 포트)")
+    ap.add_argument("--port", type=int, default=0, help="포트 (기본: 지난번에 쓴 포트, 없으면 빈 포트)")
     ap.add_argument("--log", help="서버 로그 파일")
     ap.add_argument("--exit-with-stdin", action="store_true", help="표준입력이 닫히면 끝낸다 (Tauri 가 붙인다)")
     ap.add_argument("--no-browser-install", action="store_true", help="Chromium 자동 내려받기를 하지 않는다")

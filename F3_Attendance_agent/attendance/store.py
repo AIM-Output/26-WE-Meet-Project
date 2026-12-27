@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Iterator, Optional
@@ -106,6 +107,7 @@ CREATE TABLE IF NOT EXISTS meta (
 """
 
 _initialized: set[str] = set()
+_init_lock = threading.Lock()          # 처음 여는 일은 한 번에 한 요청만 — 첫 화면은 여러 요청이 같은 순간에 연다
 
 
 def now_iso() -> str:
@@ -130,12 +132,13 @@ def connect() -> Iterator[sqlite3.Connection]:
     con.row_factory = sqlite3.Row
     try:
         con.execute("PRAGMA busy_timeout = 15000")
-        if str(C.DB_PATH) not in _initialized or not C.DB_PATH.exists():
-            con.execute("PRAGMA journal_mode = WAL")
-            con.executescript(SCHEMA)
-            _migrate(con)
-            con.commit()
-            _initialized.add(str(C.DB_PATH))
+        with _init_lock:
+            if str(C.DB_PATH) not in _initialized or not C.DB_PATH.exists():
+                con.execute("PRAGMA journal_mode = WAL")
+                con.executescript(SCHEMA)
+                _migrate(con)
+                con.commit()
+                _initialized.add(str(C.DB_PATH))
         yield con
         con.commit()
     except Exception:
@@ -143,6 +146,19 @@ def connect() -> Iterator[sqlite3.Connection]:
         raise
     finally:
         con.close()
+
+
+@contextmanager
+def writing(con: sqlite3.Connection) -> Iterator[None]:
+    """읽어 보고 쓰는 일을 한 번에 하나만 — 쓰기 잠금을 먼저 잡고 끝나면 바로 푼다(이미 쓰는 중이면 그대로 이어 쓴다).
+    첫 화면은 여러 요청이 같은 순간에 같은 일을 시작한다. '없다'고 읽은 것을 넣기 전에 다른 요청이 먼저 넣으면
+    'UNIQUE constraint failed' 로 깨진다 (F6 store.writing 과 같다, 2026-12-27)."""
+    mine = not con.in_transaction
+    if mine:
+        con.execute("BEGIN IMMEDIATE")
+    yield
+    if mine:
+        con.commit()
 
 
 def get_meta(con: sqlite3.Connection, key: str) -> Optional[str]:

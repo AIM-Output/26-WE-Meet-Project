@@ -3,21 +3,21 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  BookOpenCheck,
-  ChevronRight,
-  CircleCheck,
-  CircleHelp,
-  CircleX,
-  Download,
-  ExternalLink,
-  GraduationCap,
-  LogIn,
-  Plus,
-  RotateCcw,
-  Save,
-  Trash2,
-  Undo2,
-} from "lucide-react";
+  ArrowCounterClockwiseIcon,
+  ArrowSquareOutIcon,
+  ArrowUUpLeftIcon,
+  CaretRightIcon,
+  CheckCircleIcon,
+  DownloadSimpleIcon,
+  FloppyDiskIcon,
+  PlusIcon,
+  QuestionIcon,
+  SignInIcon,
+  TrashIcon,
+  WarningIcon,
+  XCircleIcon,
+} from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader, Section } from "@/components/ui/Layout";
 import { Tabs } from "@/components/ui/Tabs";
 import { Banner, EmptyState, ErrorPanel, SkeletonCards, SyncBanner } from "@/components/ui/Feedback";
@@ -74,14 +74,14 @@ export default function GraduationPage() {
   if (g.loading)
     return (
       <Page>
-        <PageHeader icon={<GraduationCap />} title="졸업요건" />
+        <PageHeader icon={<CategoryIcon of="feature.graduation" />} title="졸업요건" />
         <SkeletonCards count={3} />
       </Page>
     );
   if (!d)
     return (
       <Page>
-        <PageHeader icon={<GraduationCap />} title="졸업요건" />
+        <PageHeader icon={<CategoryIcon of="feature.graduation" />} title="졸업요건" />
         <ErrorPanel message={`계산하지 못했습니다 — ${g.error ?? ""}`} onRetry={() => void g.reload()} />
       </Page>
     );
@@ -95,7 +95,7 @@ export default function GraduationPage() {
   return (
     <Page>
       <PageHeader
-        icon={<GraduationCap />}
+        icon={<CategoryIcon of="feature.graduation" />}
         title="졸업요건"
         subtitle={
           <span className="inline-flex flex-wrap items-center gap-2">
@@ -185,6 +185,21 @@ export default function GraduationPage() {
           </Banner>
         )}
         <CurriculumBanner d={d} reload={g.reload} />
+        {d.data.refresh && !imp.running && (
+          <Banner
+            tone={d.data.refresh.ready ? "warn" : "neutral"}
+            action={
+              d.data.refresh.ready && (
+                <button type="button" className="btn btn-sm" onClick={() => void imp.start()}>
+                  <DownloadSimpleIcon aria-hidden />
+                  다시 가져오기
+                </button>
+              )
+            }
+          >
+            {d.data.refresh.text}
+          </Banner>
+        )}
         {imp.running && <SyncBanner state="running">학사정보시스템에서 이수 내역을 가져오는 중입니다 — 1분쯤 걸립니다</SyncBanner>}
         <ImportProblemBanner imp={imp} />
         {d.unmapped.length > 0 && (
@@ -217,12 +232,12 @@ export default function GraduationPage() {
         <div className="space-y-4">
           {d.data.count === 0 && (
             <EmptyState
-              icon={<BookOpenCheck />}
+              icon={<CategoryIcon of="feature.graduation" />}
               title="학사정보시스템에서 이수 내역을 가져오세요"
               action={
                 <>
                   <button type="button" className="btn btn-primary btn-sm" disabled={imp.running} onClick={() => void imp.start()}>
-                    <Download aria-hidden />
+                    <DownloadSimpleIcon aria-hidden />
                     가져오기
                   </button>
                   <button type="button" className="btn btn-sm" onClick={() => navigateQuery({ tab: "courses", new: "course" }, "push")}>
@@ -269,7 +284,7 @@ function ImportProblemBanner({ imp }: { imp: ReturnType<typeof useGradImport> })
       action={
         imp.problem.needLogin && (
           <button type="button" className="btn btn-sm" disabled={imp.running} onClick={() => void imp.start(true)}>
-            <LogIn aria-hidden />
+            <SignInIcon aria-hidden />
             로그인 창 열기
           </button>
         )
@@ -315,7 +330,7 @@ function CurriculumBanner({ d, reload }: { d: GraduationStatus; reload: () => Pr
       tone="info"
       action={
         <button type="button" className="btn btn-sm" disabled={running} onClick={() => void start()}>
-          {running ? <span className="spin spin-dark" aria-hidden /> : <Download aria-hidden />}
+          {running ? <span className="spin spin-dark" aria-hidden /> : <DownloadSimpleIcon aria-hidden />}
           교육과정 받기
         </button>
       }
@@ -329,7 +344,7 @@ function NoRuleset({ d }: { d: GraduationStatus }) {
   const who = [d.profile.department, d.profile.major].filter(Boolean).join(" ");
   return (
     <EmptyState
-      icon={<CircleHelp />}
+      icon={<CategoryIcon of="setting.requirements" />}
       title={`${who} ${d.profile.admissionYear ?? ""} 기준이 아직 없습니다`}
       action={
         <>
@@ -385,11 +400,11 @@ function SummaryCard({ d, tone }: { d: GraduationStatus; tone: "ok" | "accent" |
                 {" "}
                 / 최저 {g.required.value}{" "}
                 {g.ok === true ? (
-                  <CircleCheck className="inline size-4 text-ok" aria-label="충족" />
+                  <CheckCircleIcon className="inline size-4 text-ok" aria-label="충족" />
                 ) : g.ok === false ? (
-                  <CircleX className="inline size-4 text-danger" aria-label="미달" />
+                  <XCircleIcon className="inline size-4 text-danger" aria-label="미달" />
                 ) : (
-                  <CircleHelp className="inline size-4 text-warn" aria-label="확인 필요" />
+                  <QuestionIcon className="inline size-4 text-warn" aria-label="확인 필요" />
                 )}
               </>
             ) : null}
@@ -406,25 +421,29 @@ function SummaryCard({ d, tone }: { d: GraduationStatus; tone: "ok" | "accent" |
       {reasons.length > 0 && (
         <details className="mt-4 border-t border-border pt-3">
           <summary className="cursor-pointer text-[13px] font-semibold text-muted">판정 근거 {reasons.length}가지</summary>
-          <ul className="mt-2 space-y-1 text-[13px]">
+          {/* 줄 앞의 그림이 종류를 말한다 — 확인할 것 · 부족한 것 · 모르는 것. 참고 줄에는 그림이 없다 */}
+          <ul className="mt-2 space-y-1 text-[13px] [&_svg]:mt-[3px] [&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:flex-none">
             {d.reasons.doubts.map((r) => (
-              <li key={`d${r}`} className="text-warn-text">
-                ⚠ {r}
+              <li key={`d${r}`} className="flex gap-1.5 text-warn-text">
+                <WarningIcon weight="fill" aria-hidden />
+                <span>{r}</span>
               </li>
             ))}
             {d.reasons.shorts.map((r) => (
-              <li key={`s${r}`} className="text-accent-text">
-                ● 부족 — {r}
+              <li key={`s${r}`} className="flex gap-1.5 text-accent-text">
+                <XCircleIcon aria-hidden />
+                <span>부족 — {r}</span>
               </li>
             ))}
             {d.reasons.unknowns.map((r) => (
-              <li key={`u${r}`} className="text-muted">
-                ? {r}
+              <li key={`u${r}`} className="flex gap-1.5 text-muted">
+                <QuestionIcon aria-hidden />
+                <span>{r}</span>
               </li>
             ))}
             {d.reasons.notes.map((r) => (
-              <li key={`n${r}`} className="text-faint">
-                · {r}
+              <li key={`n${r}`} className="pl-5 text-faint">
+                {r}
               </li>
             ))}
           </ul>
@@ -445,7 +464,7 @@ function AreaList({ areas }: { areas: GradArea[] }) {
             <li key={a.key}>
               <button
                 type="button"
-                className="grid w-full grid-cols-[88px_1fr_auto] items-center gap-3 py-3 text-left hover:bg-surface-2 md:grid-cols-[100px_1fr_120px_190px_20px] md:px-2"
+                className="grid w-full grid-cols-[88px_1fr_auto] items-center gap-3 py-3 text-left hover:bg-surface-2 md:-mx-2 md:w-[calc(100%+1rem)] md:grid-cols-[100px_1fr_120px_190px_20px] md:rounded-lg md:px-2"
                 onClick={() => navigateQuery({ area: a.key }, "push")}
               >
                 <span className="text-[14px] font-semibold">{a.label}</span>
@@ -476,7 +495,7 @@ function AreaList({ areas }: { areas: GradArea[] }) {
                   )}
                   {a.outflow > 0 && <span className="ml-1 text-[12px] text-faint">(초과 {num(a.outflow)} 이월)</span>}
                 </span>
-                <ChevronRight className="hidden size-4 text-faint md:block" aria-hidden />
+                <CaretRightIcon className="hidden size-4 text-faint md:block" aria-hidden />
               </button>
             </li>
           );
@@ -539,7 +558,7 @@ function AreaDetail({ a, areas }: { a: GradArea; areas: GradArea[] }) {
           <ul className="grid gap-1 sm:grid-cols-2">
             {a.requiredCourses.map((c) => (
               <li key={c.code ?? c.name} className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] ${c.done ? "text-muted" : "bg-accent-soft/60 font-semibold"}`}>
-                {c.done ? <CircleCheck className="size-4 flex-none text-ok" aria-label="이수" /> : <CircleX className="size-4 flex-none text-accent-text" aria-label="남음" />}
+                {c.done ? <CheckCircleIcon className="size-4 flex-none text-ok" aria-label="이수" /> : <XCircleIcon className="size-4 flex-none text-accent-text" aria-label="남음" />}
                 <span className="min-w-0 flex-1 truncate">{c.name}</span>
                 <span className="num text-[11px] text-faint">
                   {c.grade ? `${c.grade}-${c.term} · ` : ""}
@@ -566,9 +585,9 @@ function CheckList({ d }: { d: GraduationStatus }) {
         </span>
       }
     >
-      <ul className="divide-y divide-border">
+      <ul className="grid gap-x-10 md:grid-cols-2">
         {d.checks.map((c) => (
-          <li key={c.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+          <li key={c.key} className="flex flex-wrap content-start items-center gap-x-3 gap-y-1 border-t border-border py-2.5 first:border-t-0 md:nth-2:border-t-0">
             <span className="w-40 text-[14px] font-semibold">{c.label}</span>
             <span className="num text-[14px]">
               {num(c.earned)}/{num(c.required)}
@@ -601,9 +620,9 @@ function CheckList({ d }: { d: GraduationStatus }) {
 }
 
 const CERT_ICON: Record<CertState, React.ReactNode> = {
-  done: <CircleCheck className="size-4 text-ok" aria-hidden />,
-  todo: <CircleX className="size-4 text-danger" aria-hidden />,
-  unknown: <CircleHelp className="size-4 text-faint" aria-hidden />,
+  done: <CheckCircleIcon className="size-4 text-ok" aria-hidden />,
+  todo: <XCircleIcon className="size-4 text-danger" aria-hidden />,
+  unknown: <QuestionIcon className="size-4 text-faint" aria-hidden />,
 };
 
 function CertList({ certs, onSet }: { certs: GradCert[]; onSet: (key: string, body: { state?: CertState; memo?: string }) => Promise<void> }) {
@@ -673,7 +692,7 @@ function Basis({ d }: { d: GraduationStatus }) {
             졸업소요학점·인증:{" "}
             <a href={rs.source.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
               {rs.source.docName}
-              <ExternalLink className="size-3" aria-hidden />
+              <ArrowSquareOutIcon className="size-3" aria-hidden />
             </a>
             {rs.source.checkedAt && <span className="text-faint"> · {rs.source.checkedAt} 확인</span>}
           </li>
@@ -690,7 +709,7 @@ function Basis({ d }: { d: GraduationStatus }) {
         ))}
         {rs.curriculum?.sources.map((s) => (
           <li key={s.code}>
-            과목 목록: 교육과정검색 {s.code} · {s.year}학년도 {s.origin === "bundled" ? "(기본 스냅숏)" : "(내려받음)"}
+            과목 목록: 교육과정검색 {s.code} · {s.year}학년도 {s.origin === "bundled" ? "(앱에 들어 있던 목록)" : "(내려받은 목록)"}
           </li>
         ))}
         {rs.notes.map((n) => (
@@ -749,11 +768,11 @@ function CourseTable({ d, g, imp, track }: { d: GraduationStatus; g: G; imp: Ret
             {d.data.importedAt ? `가져온 시각 ${fmtShortStamp(d.data.importedAt)} (${fmtRelative(d.data.importedAt)}) · ${d.data.hakstdCount}과목` : "아직 가져오지 않음"}
           </span>
           <button type="button" className="btn btn-sm" disabled={imp.running} onClick={() => void imp.start()}>
-            {imp.running ? <span className="spin spin-dark" aria-hidden /> : <Download aria-hidden />}
+            {imp.running ? <span className="spin spin-dark" aria-hidden /> : <DownloadSimpleIcon aria-hidden />}
             이수 내역 가져오기
           </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => navigateQuery({ new: "course" }, "push")}>
-            <Plus aria-hidden />
+            <PlusIcon aria-hidden />
             과목 추가
           </button>
         </div>
@@ -833,7 +852,7 @@ function CourseTable({ d, g, imp, track }: { d: GraduationStatus; g: G; imp: Ret
                               if (await g.deleteCourse(c.id)) toast(`'${c.name}'을(를) 지웠습니다`);
                             }}
                           >
-                            <Trash2 aria-hidden />
+                            <TrashIcon aria-hidden />
                           </button>
                         ) : c.excluded && !c.excludedByUser ? (
                           // 자동으로 빠진 과목 — 재수강·같은 과목 두 번·성적 없음은 '넣기'로 살릴 수 있다 (같은 번호로 반복 이수가 인정되는 과목 등)
@@ -844,7 +863,7 @@ function CourseTable({ d, g, imp, track }: { d: GraduationStatus; g: G; imp: Ret
                               title="이 과목도 학점으로 인정되면 계산에 넣습니다 (같은 번호로 반복 이수하는 과목 · 성적이 늦게 뜬 과목)"
                               onClick={() => void g.patchCourse(c.id, { keep: true })}
                             >
-                              <Undo2 aria-hidden />
+                              <ArrowUUpLeftIcon aria-hidden />
                               넣기
                             </button>
                           )
@@ -855,7 +874,7 @@ function CourseTable({ d, g, imp, track }: { d: GraduationStatus; g: G; imp: Ret
                             title={c.excludedByUser ? "다시 계산에 넣기" : c.keepByUser ? "'넣기'를 풀고 자동 판단으로 되돌리기" : "계산에서 빼기 — 원본은 학사시스템이라 지우지 않습니다"}
                             onClick={() => void g.patchCourse(c.id, c.excludedByUser ? { excluded: false } : c.keepByUser ? { keep: false } : { excluded: true })}
                           >
-                            {c.excludedByUser || c.keepByUser ? <Undo2 aria-hidden /> : <CircleX aria-hidden />}
+                            {c.excludedByUser || c.keepByUser ? <ArrowUUpLeftIcon aria-hidden /> : <XCircleIcon aria-hidden />}
                             {c.excludedByUser ? "넣기" : c.keepByUser ? "되돌리기" : "빼기"}
                           </button>
                         )}
@@ -1148,7 +1167,7 @@ function WhatIf({ d, track }: { d: GraduationStatus; track: Track }) {
                       if (planId === p.id) navigateQuery({ plan: null }, "replace");
                     }}
                   >
-                    <Trash2 aria-hidden />
+                    <TrashIcon aria-hidden />
                   </button>
                 </li>
               ))}
@@ -1156,7 +1175,7 @@ function WhatIf({ d, track }: { d: GraduationStatus; track: Track }) {
           </Section>
         )}
       </div>
-      <Section title="현재 → 가정 후" action={<Chip square>백엔드 계산</Chip>}>
+      <Section title="현재 → 가정 후">
         {err && <Banner tone="danger">{err}</Banner>}
         {res ? (
           <table className="w-full text-[14px]">
@@ -1177,7 +1196,7 @@ function WhatIf({ d, track }: { d: GraduationStatus; track: Track }) {
               {row("남은 학점", num(res.current.total.remaining), num(res.assumed.total.remaining), res.current.total.remaining !== res.assumed.total.remaining)}
               {res.current.areas.map((ca, i) => {
                 const aa = res.assumed.areas[i];
-                const txt = (x: typeof ca) => (x.ok ? "충족 ✓" : [x.short > 0 ? `부족 ${num(x.short)}` : "", x.missing.length ? `${x.missing.length}과목 남음` : ""].filter(Boolean).join(" · ") || "—");
+                const txt = (x: typeof ca) => (x.ok ? "충족" : [x.short > 0 ? `부족 ${num(x.short)}` : "", x.missing.length ? `${x.missing.length}과목 남음` : ""].filter(Boolean).join(" · ") || "—");
                 return row(ca.label, txt(ca), txt(aa), txt(ca) !== txt(aa));
               })}
               {row("판정", res.current.verdict, res.assumed.verdict, res.current.verdict !== res.assumed.verdict)}
@@ -1196,12 +1215,12 @@ function WhatIf({ d, track }: { d: GraduationStatus; track: Track }) {
               navigateQuery({ plan: null }, "replace");
             }}
           >
-            <RotateCcw aria-hidden />
+            <ArrowCounterClockwiseIcon aria-hidden />
             초기화
           </button>
           <input className="field field-sm w-36" aria-label="계획 이름" placeholder="계획 이름" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
           <button type="button" className="btn btn-primary btn-sm" disabled={!Object.values(a.areas).some(Boolean) && !a.courses.length} onClick={() => void save()}>
-            <Save aria-hidden />내 계획으로 저장
+            <FloppyDiskIcon aria-hidden />내 계획으로 저장
           </button>
         </div>
       </Section>

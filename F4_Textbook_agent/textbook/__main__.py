@@ -43,7 +43,7 @@ def main(argv: list[str]) -> int:
             for c in service.overview(con)["courses"]:
                 if not c["files"]:
                     continue
-                print(f"{c['short'][:24]:<26} 자료 {c['files']:>3}개 · {c['pages']:>5}쪽 · "
+                print(f"{c['semesterName']:<8} {c['short'][:24]:<26} 자료 {c['files']:>3}개 · {c['pages']:>5}쪽 · "
                       f"강의 {c['byKind']['lecture']} 게시 {c['byKind']['board']} 과제 {c['byKind']['assignment']} "
                       f"직접 {c['byKind']['upload']}" + (f" · 확인 {c['attention']}건" if c["attention"] else ""))
             return 0

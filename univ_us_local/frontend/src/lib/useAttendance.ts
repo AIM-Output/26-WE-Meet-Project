@@ -292,7 +292,7 @@ export function useAttendance(semester?: string) {
   const setDefaultPresent = useCallback(
     async (enabled: boolean, revert = false) => {
       try {
-        const r = await api.putDefaultPresent({ enabled, revert });
+        const r = await api.putDefaultPresent({ enabled, revert, semester: semId });
         await load();
         void refreshApp();
         if (enabled)
@@ -309,7 +309,7 @@ export function useAttendance(semester?: string) {
         return false;
       }
     },
-    [load, refreshApp, toast],
+    [load, refreshApp, toast, semId],
   );
 
   const savePeriods = useCallback(

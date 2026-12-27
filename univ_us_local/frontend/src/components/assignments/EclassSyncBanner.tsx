@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { LogIn, RefreshCw, TriangleAlert } from "lucide-react";
+import { ArrowsClockwiseIcon, CheckCircleIcon, SignInIcon, WarningIcon } from "@/components/ui/icons";
 import { SyncBanner, type SyncTone } from "@/components/ui/Feedback";
 import { useAppData } from "@/components/app/AppData";
 import { fmtRelative, fmtTime, parseLocal } from "@/lib/dates";
@@ -22,11 +22,24 @@ export function useEclassSyncTone(): SyncTone {
   return "ok";
 }
 
+/** 화면 제목 옆 '수집: 3분 전' — E클래스 두 화면이 같이 쓴다. 누르면 수집 원천으로 */
+export function SyncedAt() {
+  const { status } = useAppData();
+  const ok = useEclassSyncTone() === "ok";
+  const at = status?.eclass?.lastOkAt ?? status?.updated_at;
+  return (
+    <Link href="/settings/sources" className="num inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-surface-3">
+      {at && (ok ? <CheckCircleIcon className="size-3.5 text-ok" aria-hidden /> : <ArrowsClockwiseIcon className="size-3.5 text-warn" aria-hidden />)}
+      {!status ? "상태 확인 중" : at ? `수집: ${fmtRelative(at)}` : "아직 수집하지 않았습니다"}
+    </Link>
+  );
+}
+
 export function LoginButton({ className = "btn btn-sm" }: { className?: string }) {
   const { startLogin, loginRunning } = useAppData();
   return (
     <button type="button" className={className} onClick={() => void startLogin()} disabled={loginRunning}>
-      {loginRunning ? <span className="spin spin-dark" aria-hidden /> : <LogIn aria-hidden />}
+      {loginRunning ? <span className="spin spin-dark" aria-hidden /> : <SignInIcon aria-hidden />}
       {loginRunning ? "로그인 창에서 진행 중…" : "로그인 창 열기"}
     </button>
   );
@@ -54,7 +67,7 @@ export function EclassSyncBanner() {
           <LoginButton />
         ) : tone === "failed" || tone === "retry" || tone === "partial" ? (
           <button type="button" className="btn btn-sm" onClick={() => void startSync()}>
-            <RefreshCw aria-hidden />
+            <ArrowsClockwiseIcon aria-hidden />
             지금 수집
           </button>
         ) : undefined
@@ -74,7 +87,7 @@ export function EclassFailureStrip() {
   return (
     <div role="alert" className="mx-auto mt-2 flex max-w-[1560px] flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-xl border px-4 py-2 text-center text-[13px] font-semibold text-danger-text"
       style={{ background: "var(--danger-soft)", borderColor: "color-mix(in oklab, var(--danger) 35%, transparent)" }}>
-      <TriangleAlert className="size-4 flex-none" aria-hidden />
+      <WarningIcon className="size-4 flex-none" aria-hidden />
       e클래스 수집이 {ec.failureStreak}회 연속 실패했습니다 · 마지막 성공 {last ? fmtRelative(last) : "없음"}
       {ec.needLogin && " — 로그인이 필요할 수 있습니다"}
       <Link href="/settings/sources" className="rounded bg-surface px-1.5 underline-offset-2 hover:underline">

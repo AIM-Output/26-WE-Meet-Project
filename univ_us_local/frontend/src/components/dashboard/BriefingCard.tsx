@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, Clock, Flame, Sun, TriangleAlert } from "lucide-react";
+import { CaretDownIcon, CaretRightIcon } from "@/components/ui/icons";
+import { CategoryIcon, type MarkPath } from "@/components/ui/CategoryIcon";
 import { Chip } from "@/components/ui/Chip";
 import { useStored } from "@/lib/storage";
 import { generatedLabel, type Briefing, type BriefingIcon, type BriefingItem, type BriefingSection } from "@/lib/briefing";
@@ -12,13 +13,13 @@ import { parseLocal, WEEKDAY_KO } from "@/lib/dates";
 // 오늘 브리핑 카드 — 커버 아래·3단 위 (Frontend-Route 15-3). 내용은 서버(C4)가 만든 스냅샷 그대로 그린다.
 // 접기 상태는 기억한다(기본 펼침). LLM 한 줄이 없으면 그 줄만 빠진다(오류 문구 없음). 예정 시각 전·꺼짐이면 카드가 없다.
 
-const ICON: Record<BriefingIcon, React.ReactNode> = {
-  alert: <TriangleAlert aria-hidden />,
-  class: <BookOpen aria-hidden />,
-  calendar: <CalendarDays aria-hidden />,
-  clock: <Clock aria-hidden />,
-  flame: <Flame aria-hidden />,
-  bell: <Bell aria-hidden />,
+const MARK: Record<BriefingIcon, MarkPath> = {
+  alert: "alert.system",
+  class: "day.class",
+  calendar: "day.schedule",
+  clock: "day.deadline",
+  flame: "day.urgent",
+  bell: "alert.other",
 };
 
 const TONE: Record<NonNullable<BriefingItem["tone"]>, string> = {
@@ -36,9 +37,9 @@ function SectionBlock({ s }: { s: BriefingSection }) {
     <section aria-labelledby={`briefing-${s.key}`} className="min-w-0">
       <h3
         id={`briefing-${s.key}`}
-        className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-muted [&>svg]:size-4 [&>svg]:text-primary"
+        className="mb-1.5 flex items-center gap-1.5 text-[14px] font-bold"
       >
-        {ICON[s.icon]}
+        <CategoryIcon of={MARK[s.icon] ?? "alert.other"} className="size-5" />
         {s.label}
         <span className="num text-faint">{s.count || ""}</span>
       </h3>
@@ -120,7 +121,7 @@ export default function BriefingCard() {
   if (error && !data)
     return (
       <section className="card flex flex-wrap items-center gap-3 px-4 py-3 md:px-5" aria-label="오늘 브리핑">
-        <Sun className="size-4 text-faint" aria-hidden />
+        <CategoryIcon of="feature.briefing" quiet className="size-6" />
         <span className="flex-1 text-[14px] text-muted">브리핑을 불러오지 못했습니다</span>
         <button type="button" className="btn btn-sm" onClick={() => void reload()}>
           다시 시도
@@ -155,15 +156,13 @@ export default function BriefingCard() {
         aria-expanded={!collapsed}
         onClick={() => setCollapsed(!collapsed)}
       >
-        <span className="grid size-8 flex-none place-items-center rounded-lg bg-accent-soft text-accent-text">
-          <Sun className="size-4" aria-hidden />
-        </span>
+        <CategoryIcon of="feature.briefing" className="size-8" />
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-bold">{dateTitle(b.date)}</span>
           {collapsed && <span className="block truncate text-[13px] text-muted">{b.headline ?? b.summary}</span>}
         </span>
         <GeneratedChip b={b} className="hidden sm:inline-flex" />
-        <ChevronDown className={`size-4 flex-none text-faint transition-transform ${collapsed ? "" : "rotate-180"}`} aria-hidden />
+        <CaretDownIcon className={`size-4 flex-none text-faint transition-transform ${collapsed ? "" : "rotate-180"}`} aria-hidden />
       </button>
       <AnimatePresence initial={false}>
         {!collapsed && (
@@ -182,7 +181,7 @@ export default function BriefingCard() {
               <div className="mt-3 flex justify-end">
                 <Link href="/briefing" className="inline-flex items-center gap-0.5 text-[13px] font-semibold text-muted hover:text-primary">
                   지난 브리핑
-                  <ChevronRight className="size-4" aria-hidden />
+                  <CaretRightIcon className="size-4" aria-hidden />
                 </Link>
               </div>
             </div>

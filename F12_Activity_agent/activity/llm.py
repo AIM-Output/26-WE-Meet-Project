@@ -22,7 +22,7 @@ def available() -> bool:
 
 def chat(system: str, user: str, temperature: float = 0.3, max_tokens: int = 1400) -> str:
     if not available():
-        raise LLMError("LLM 이 설정되지 않았습니다 (LLM_MAIN_BASE_URL · API_KEY · MODEL)")
+        raise LLMError("관련 정도를 판단할 모델이 연결되어 있지 않습니다")      # LLM_MAIN_BASE_URL · LLM_MAIN_API_KEY · LLM_MAIN_MODEL
     body = json.dumps({"model": C.LLM_MODEL, "temperature": temperature, "max_tokens": max_tokens,
                        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}).encode("utf-8")
     req = urllib.request.Request(f"{C.LLM_BASE_URL}/chat/completions", data=body, method="POST",

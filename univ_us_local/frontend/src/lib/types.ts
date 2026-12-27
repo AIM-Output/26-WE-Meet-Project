@@ -13,6 +13,7 @@ import type { ScholarshipStatus } from "./scholarships";
 import type { ActivityStatus } from "./activities";
 import type { BriefingStatus } from "./briefing";
 import type { ChatStatus } from "./chat";
+import type { TermMark, TermStatus } from "./term";
 
 export type { ClassProps } from "./attendance";
 export type { StudyProps } from "./placement";
@@ -33,10 +34,14 @@ export interface Course {
   url: string;
   color: string;
   activityCount: number;
+  /** 과목의 학기 (G8) — 지난 학기 과목도 지우지 않는다 */
+  semester?: string;
+  semesterLabel?: string;
+  current?: boolean; // 지금 e클래스 '나의 강의실'에 있는 과목
 }
 
 /** /api/events 의 과제·퀴즈·동영상 마감 (F6) — id 는 'dl:<e클래스 활동 번호>' */
-export interface DeadlineProps {
+export interface DeadlineProps extends TermMark {
   kind: "deadline";
   cmid: string;
   type: string; // 과제 · 퀴즈 · 동영상 · 일정
@@ -165,6 +170,7 @@ export interface SyncState {
 
 export interface Status {
   updated_at: string | null; // 마지막으로 e클래스 수집에 성공한 시각
+  term?: TermStatus; // G8 — 오늘의 학기 · 이번 학기 과목 수 · 과목이 없으면 그 까닭
   eclass?: EclassStatus; // F6 — 진행 중·지난 마감 · 연속 실패 · 로그인 필요 · 재시도 · updatedAt
   sync: SyncState;
   counts: { courses: number; deadlines: number; userEvents: number; todos: number; todosDone: number };
@@ -181,7 +187,8 @@ export interface Status {
   scholarship?: ScholarshipStatus; // F11 — 해당 · 확인 필요 · 마감 임박 · 수집 상태 · updatedAt
   activity?: ActivityStatus; // F12 — 내 관심사 · 관련 있음 · 담은 것 · 마감 임박 · 수집 상태 · updatedAt
   briefing?: BriefingStatus; // C4 — 오늘 브리핑 상태(ready·before·pending·off) · 한 줄 · 건수 · updatedAt
-  chat?: ChatStatus; // F9 — 대화(분석 서비스) 사용 가능 · LLM 설정 여부 · 오류
+  chat?: ChatStatus; // F9 — 대화할 수 있는지 · 모델 준비 상태 · 오류
+  update?: { version: string; url: string } | null; // G10 — 새 버전과 내려받는 곳. 없거나 닫았으면 null
 }
 
 /* ---------------------------------------------------------------- F1 학사 원천·수집 */

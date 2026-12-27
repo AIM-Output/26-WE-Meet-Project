@@ -1,9 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CalendarCheck, CalendarPlus, CheckCheck, ChevronDown, ExternalLink, Inbox, Landmark, RefreshCw, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
+import {
+  ArrowCounterClockwiseIcon,
+  ArrowsClockwiseIcon,
+  ArrowSquareOutIcon,
+  CalendarCheckIcon,
+  CalendarPlusIcon,
+  CaretDownIcon,
+  ChecksIcon,
+  WarningIcon,
+} from "@/components/ui/icons";
+import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader } from "@/components/ui/Layout";
 import { Tabs } from "@/components/ui/Tabs";
 import { Banner, EmptyState, ErrorPanel } from "@/components/ui/Feedback";
@@ -17,14 +27,16 @@ import { api } from "@/lib/api";
 import { useAcademic } from "@/lib/useAcademic";
 import { useProfile } from "@/lib/useProfile";
 import { navigateQuery, useQueryParam } from "@/lib/useQueryState";
-import { academicPeriod, isConfirmed, lastDay, semesterLabel, toInputs, type AcademicEvent } from "@/lib/academic";
-import { fmtRelative, parseLocal, startOfDay, toDateStr } from "@/lib/dates";
+import { academicPeriod, byMonth, isConfirmed, lastDay, semesterLabel, splitByToday, toInputs, type AcademicEvent } from "@/lib/academic";
+import { fmtDateTime, fmtRelative, parseLocal, startOfDay, toDateStr } from "@/lib/dates";
 
 // /academic — 학기 전체 일정표 (Frontend-Route 6-3). 목록이고, 일정을 그리는 곳은 `/` 캘린더뿐이다.
 // 데이터: GET /api/academic/events 한 번 → 탭·학기 전환은 화면에서 거른다(재요청 없음, 6-9).
 
 const TABS = ["all", "mine", "review", "hidden"] as const;
 type Tab = (typeof TABS)[number];
+
+const monthTitle = (month: string) => (month ? `${month.slice(0, 4)}년 ${Number(month.slice(5))}월` : "날짜 미확인");
 
 function When({ e }: { e: AcademicEvent }) {
   if (!e.start) return null;
@@ -84,33 +96,18 @@ export default function AcademicPage() {
     return [...src].filter((e) => tab === "hidden" || !isFresh(e)).sort((a, b) => (a.start ?? "9").localeCompare(b.start ?? "9") || a.title.localeCompare(b.title));
   }, [tab, confirmed, hidden]);
 
-  const months = useMemo(() => {
-    const m = new Map<string, AcademicEvent[]>();
-    for (const r of rows) {
-      const k = (r.start ?? "").slice(0, 7);
-      m.set(k, [...(m.get(k) ?? []), r]);
-    }
-    return [...m.entries()];
-  }, [rows]);
-
-  // 첫 진입: 오늘 이후 첫 항목이 화면 위 1/3 지점에 오도록 (6-3). 새로 수집된 묶음이 있으면 그것이 먼저 보이게 맨 위에 둔다
-  const firstUpcoming = useRef<HTMLLIElement | null>(null);
-  const scrolled = useRef(false);
-  useEffect(() => {
-    if (scrolled.current || tab === "review" || new URLSearchParams(window.location.search).get("event")) return;
-    if (fresh.length > 0) {
-      scrolled.current = true;
-      return;
-    }
-    const el = firstUpcoming.current;
-    if (!el) return;
-    scrolled.current = true;
-    const top = el.getBoundingClientRect().top + window.scrollY - window.innerHeight / 3;
-    if (top > 0) window.scrollTo({ top });
-  }, [rows, tab, fresh.length]);
-
+  // 맨 위는 오늘 (6-3) — 지난 것은 접어 두고 버튼으로 편다. 화면을 나갔다 오면 다시 접힌다.
+  // 지난 학기를 골라 열었으면 지난 것을 보러 온 것이라 접지 않는다
+  const [pastOpen, setPastOpen] = useState(false);
   const todayKey = toDateStr(new Date());
-  let upcomingMarked = false;
+  const { past, now, next } = useMemo(() => splitByToday(rows, todayKey), [rows, todayKey]);
+  const pastSemester = !!data && sem < data.currentSemester;
+  const groups = [
+    ...(pastSemester || pastOpen ? byMonth(past).map(([m, items]) => ({ key: `past-${m}`, title: monthTitle(m), note: pastSemester ? "" : "지난 일정", items })) : []),
+    ...(now.length > 0 ? [{ key: "today", title: `오늘 · ${fmtDateTime(parseLocal(todayKey), false)}`, note: "먼저 끝나는 순", items: now }] : []),
+    ...byMonth(next).map(([m, items]) => ({ key: m, title: monthTitle(m), note: "", items })),
+  ];
+  const nextSemester = [...semesters].sort().find((s) => s > sem);
 
   // 헤더 메타: 원천 중 가장 최근 성공 시각 · 이 학기 건수 (F1-S04)
   const sources = (status?.sources ?? []).filter((s) => s.enabled);
@@ -122,11 +119,11 @@ export default function AcademicPage() {
   return (
     <Page>
       <PageHeader
-        icon={<Landmark />}
+        icon={<CategoryIcon of="feature.academic" />}
         title="학사일정"
         meta={
           <span className="num">
-            {lastOk ? `수집: ${fmtRelative(lastOk)} · ${semesterLabel(sem)} ${counts.all}건` : "아직 수집하지 않았습니다"}
+            {!status ? "상태 확인 중" : lastOk ? `수집: ${fmtRelative(lastOk)} · ${semesterLabel(sem)} ${counts.all}건` : "아직 수집하지 않았습니다"}
             {" · "}
             <Link href="/settings/sources" className="underline-offset-2 hover:underline">
               수집 원천
@@ -146,7 +143,7 @@ export default function AcademicPage() {
               ))}
             </select>
             <button type="button" className="btn btn-sm" disabled={syncing || status?.available === false} onClick={() => void sync()}>
-              <RefreshCw className={syncing ? "animate-spin" : ""} aria-hidden />
+              <ArrowsClockwiseIcon className={syncing ? "animate-spin" : ""} aria-hidden />
               {syncing ? "수집 중…" : "동기화"}
             </button>
           </>
@@ -156,7 +153,7 @@ export default function AcademicPage() {
       <div className="mb-5 space-y-3">
         {status?.available !== false && <AcademicSourceStrip />}
         {status?.available === false && (
-          <Banner tone="danger">학사일정 기능을 불러오지 못했습니다 — {status.error ?? "F1_Bachelor_agent 폴더를 확인하세요"}</Banner>
+          <Banner tone="danger">학사일정 기능을 불러오지 못했습니다 — {status.error ?? "앱을 다시 켜 보세요"}</Banner>
         )}
         {failed.length > 0 && !syncing && (
           <Banner
@@ -202,16 +199,16 @@ export default function AcademicPage() {
       ) : loading ? (
         <ListSkeleton />
       ) : allOff ? (
-        <EmptyState icon={<Inbox />} title="가져오는 곳을 모두 껐습니다">
+        <EmptyState icon={<CategoryIcon of="setting.sources" />} title="가져오는 곳을 모두 껐습니다">
           위의 원천을 하나 이상 켜면 그곳의 학사 일정이 다시 보입니다
         </EmptyState>
       ) : never || list.length === 0 ? (
         <EmptyState
-          icon={<Inbox />}
+          icon={<CategoryIcon of="feature.academic" />}
           title="아직 수집한 학사일정이 없습니다"
           action={
             <button type="button" className="btn btn-primary btn-sm" disabled={syncing} onClick={() => void sync()}>
-              <RefreshCw className={syncing ? "animate-spin" : ""} aria-hidden />
+              <ArrowsClockwiseIcon className={syncing ? "animate-spin" : ""} aria-hidden />
               {syncing ? "수집 중…" : "지금 수집하기"}
             </button>
           }
@@ -219,40 +216,57 @@ export default function AcademicPage() {
       ) : tab === "review" ? (
         <ReviewList items={review} past={reviewPast} update={update} />
       ) : rows.length === 0 && fresh.length === 0 ? (
-        <EmptyState icon={<Inbox />} title={tab === "hidden" ? "숨긴 일정이 없습니다" : tab === "mine" ? "이 학기에 나에게 해당하는 일정이 없습니다" : "이 학기의 학사일정이 없습니다"} />
+        <EmptyState icon={<CategoryIcon of="feature.academic" />} title={tab === "hidden" ? "숨긴 일정이 없습니다" : tab === "mine" ? "이 학기에 나에게 해당하는 일정이 없습니다" : "이 학기의 학사일정이 없습니다"} />
       ) : (
         <div className="space-y-6">
           {fresh.length > 0 && <NewSection items={fresh} inMine={inMine} sem={sem} lastRunAt={status?.lastRunAt} />}
-          {months.map(([month, items]) => (
-            <section key={month} aria-labelledby={`m-${month}`}>
-              <h2 id={`m-${month}`} className="num sticky top-[var(--header-h)] z-10 -mx-1 mb-2 bg-bg/95 px-1 py-1.5 text-[14px] font-bold text-muted backdrop-blur">
-                {month ? `${month.slice(0, 4)}년 ${Number(month.slice(5))}월` : "날짜 미확인"}
+          {past.length > 0 && !pastSemester && (
+            <button type="button" className="btn btn-sm" aria-expanded={pastOpen} onClick={() => setPastOpen((v) => !v)}>
+              {`지난 일정 ${past.length}건 ${pastOpen ? "숨기기" : "보기"}`}
+              <CaretDownIcon className={`transition-transform ${pastOpen ? "rotate-180" : ""}`} aria-hidden />
+            </button>
+          )}
+          {groups.map((g) => (
+            <section key={g.key} aria-labelledby={`m-${g.key}`}>
+              <h2
+                id={`m-${g.key}`}
+                className={`num stick-head sticky top-[var(--header-h)] z-10 -mx-1 mb-2 px-1 py-1.5 text-[14px] font-bold ${g.key === "today" ? "text-primary" : "text-muted"}`}
+              >
+                {g.title} {g.note && <span className="ml-1 text-[12px] font-normal text-faint">{g.note}</span>}
               </h2>
               <ul className="overflow-hidden rounded-xl border border-border bg-surface">
-                {items.map((e) => {
-                  // 날짜를 못 읽은 일정(이미지 공지)은 확인 필요에서 숨기면 숨김 탭에 날짜 없이 온다
-                  const last = lastDay(e);
-                  const past = !!last && toDateStr(last) < todayKey;
-                  const isFirst = !past && !upcomingMarked;
-                  if (isFirst) upcomingMarked = true;
-                  return (
-                    <EventRow
-                      key={e.id}
-                      e={e}
-                      past={past}
-                      added={inMine.has(e.id)}
-                      hiddenTab={tab === "hidden"}
-                      liRef={isFirst ? firstUpcoming : undefined}
-                      onRestore={() => {
-                        void update(e.id, { status: "restore" });
-                        toast("다시 보이게 했습니다");
-                      }}
-                    />
-                  );
-                })}
+                {g.items.map((e) => (
+                  <EventRow
+                    key={e.id}
+                    e={e}
+                    past={g.key.startsWith("past-")}
+                    added={inMine.has(e.id)}
+                    hiddenTab={tab === "hidden"}
+                    onRestore={() => {
+                      void update(e.id, { status: "restore" });
+                      toast("다시 보이게 했습니다");
+                    }}
+                  />
+                ))}
               </ul>
             </section>
           ))}
+          {/* 고른 학기의 일정이 다 지났을 때 — 빈 화면으로 두지 않고 까닭과 다음 학기로 가는 길을 준다 (전역 결정 G8) */}
+          {groups.length === 0 && fresh.length === 0 && (
+            <EmptyState
+              icon={<CategoryIcon of="feature.academic" />}
+              title={tab === "hidden" ? "숨긴 일정은 모두 지났습니다" : tab === "mine" ? "이 학기에 나에게 해당하는 남은 일정이 없습니다" : "이 학기에 남은 일정이 없습니다"}
+              action={
+                nextSemester && (
+                  <button type="button" className="btn btn-sm" onClick={() => setSemester(nextSemester)}>
+                    {semesterLabel(nextSemester)} 보기
+                  </button>
+                )
+              }
+            >
+              {semesterLabel(sem)} 일정 {past.length}건이 모두 지났습니다
+            </EmptyState>
+          )}
         </div>
       )}
 
@@ -267,7 +281,6 @@ function EventRow({
   past,
   added,
   hiddenTab,
-  liRef,
   onRestore,
   semesterChip,
 }: {
@@ -275,14 +288,13 @@ function EventRow({
   past: boolean;
   added: boolean;
   hiddenTab?: boolean;
-  liRef?: React.Ref<HTMLLIElement>;
   onRestore?: () => void;
   /** 신규 묶음은 학기를 가리지 않으므로 다른 학기 것에 학기를 붙인다 */
   semesterChip?: string | null;
 }) {
   const canAdd = !hiddenTab && !added && !past;
   return (
-    <li ref={liRef} className="border-b border-border last:border-b-0">
+    <li className="border-b border-border last:border-b-0">
       <div className={`flex items-center gap-3 px-3 py-3 transition-colors hover:bg-surface-2 md:px-4 ${past ? "opacity-55" : ""}`}>
         <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => navigateQuery({ event: e.id }, "push")}>
           <AcademicIcon type={e.type} />
@@ -300,7 +312,7 @@ function EventRow({
             {e.removed && <Chip tone="danger" square>원문 삭제됨</Chip>}
             {e.pinned && <Chip tone="primary" square>담음</Chip>}
             {added && (
-              <Chip tone="ok" square icon={<CalendarCheck className="size-3" aria-hidden />}>
+              <Chip tone="ok" square icon={<CalendarCheckIcon className="size-3" aria-hidden />}>
                 내 일정
               </Chip>
             )}
@@ -315,7 +327,7 @@ function EventRow({
         </button>
         {hiddenTab && onRestore && (
           <button type="button" className="btn btn-sm flex-none" onClick={onRestore}>
-            <RotateCcw aria-hidden />
+            <ArrowCounterClockwiseIcon aria-hidden />
             복원
           </button>
         )}
@@ -327,7 +339,7 @@ function EventRow({
             aria-label={`${e.title} 내 일정에 넣기`}
             onClick={() => navigateQuery({ event: e.id, add: "1" }, "push")}
           >
-            <CalendarPlus aria-hidden />
+            <CalendarPlusIcon aria-hidden />
           </button>
         )}
       </div>
@@ -356,13 +368,13 @@ function NewSection({ items, inMine, sem, lastRunAt }: { items: AcademicEvent[];
   return (
     <section aria-labelledby="new-academic" className="mb-6 rounded-2xl border border-primary-soft-2 bg-primary-soft p-3 md:p-4">
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Sparkles className="size-4 flex-none text-primary" aria-hidden />
+        <CategoryIcon of="feature.academic" className="size-6" />
         <h2 id="new-academic" className="text-[15px] font-bold text-primary">
           새로 수집된 학사일정 <span className="num">{items.length}</span>건
         </h2>
         {lastRunAt && <span className="text-[12px] text-muted">{fmtRelative(lastRunAt)} 수집</span>}
         <button type="button" className="btn btn-primary btn-sm ml-auto" disabled={busy} onClick={() => void ack()}>
-          <CheckCheck aria-hidden />
+          <ChecksIcon aria-hidden />
           전체 확인
         </button>
       </div>
@@ -412,7 +424,7 @@ function ReviewList({ items, past, update }: { items: AcademicEvent[]; past: Aca
     <div>
       <button type="button" className="btn btn-ghost btn-sm" aria-expanded={pastOpen} onClick={() => setPastOpen((v) => !v)}>
         이미 지난 항목 {past.length}건 <span className="font-normal text-faint">(건수에서 뺌)</span>
-        <ChevronDown className={`transition-transform ${pastOpen ? "rotate-180" : ""}`} aria-hidden />
+        <CaretDownIcon className={`transition-transform ${pastOpen ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {pastOpen && (
         <div className="mt-2 space-y-3 opacity-80">
@@ -428,7 +440,7 @@ function ReviewList({ items, past, update }: { items: AcademicEvent[]; past: Aca
   if (items.length === 0)
     return (
       <div className="space-y-3">
-        <EmptyState icon={<CalendarCheck />} title="확인할 항목이 없습니다" />
+        <EmptyState icon={<CategoryIcon of="feature.academic" />} title="확인할 항목이 없습니다" />
         {pastGroup}
       </div>
     );
@@ -446,7 +458,7 @@ function ReviewList({ items, past, update }: { items: AcademicEvent[]; past: Aca
         <div>
           <button type="button" className="btn btn-ghost btn-sm" aria-expanded={weakOpen} onClick={() => setWeakOpen((v) => !v)}>
             근거가 약한 항목 {weak.length}건
-            <ChevronDown className={`transition-transform ${weakOpen ? "rotate-180" : ""}`} aria-hidden />
+            <CaretDownIcon className={`transition-transform ${weakOpen ? "rotate-180" : ""}`} aria-hidden />
           </button>
           {weakOpen && (
             <div className="mt-2 space-y-3">
@@ -493,31 +505,31 @@ function ReviewCard({ e, update }: { e: AcademicEvent; update: Update }) {
               {e.title}
             </h3>
             <Chip tone={e.weak ? "danger" : "warn"} square>
-              신뢰도 <span className="num">{e.confidence.toFixed(2)}</span>
+              신뢰도 <span className="num">{Math.round(e.confidence * 100)}%</span>
             </Chip>
             {e.appliesToMe === false && <StatusBadge tone="neutral">해당 없음</StatusBadge>}
           </div>
           {e.needsOcr && (
             <p className="mt-2 flex items-center gap-1.5 text-[13px] font-medium text-warn-text">
-              <TriangleAlert className="size-3.5" aria-hidden />
+              <WarningIcon className="size-3.5" aria-hidden />
               본문이 이미지라 날짜를 읽지 못했습니다 — 원문을 보고 입력하세요
             </p>
           )}
           {!e.needsOcr && e.flags.includes("ocr") && (
             <p className="mt-2 flex items-center gap-1.5 text-[13px] font-medium text-warn-text">
-              <TriangleAlert className="size-3.5" aria-hidden />
+              <WarningIcon className="size-3.5" aria-hidden />
               이미지에서 글자를 읽어(OCR) 찾은 날짜입니다 — 원문과 맞는지 확인하세요
             </p>
           )}
           {e.flags.includes("weekday_mismatch") && (
             <p className="mt-2 flex items-center gap-1.5 text-[13px] font-medium text-warn-text">
-              <TriangleAlert className="size-3.5" aria-hidden />
+              <WarningIcon className="size-3.5" aria-hidden />
               공지에 적힌 요일이 달력과 다릅니다 — 날짜나 요일 중 하나가 잘못 적힌 것 같습니다
             </p>
           )}
           {e.flags.includes("year_fixed") && (
             <p className="mt-2 flex items-center gap-1.5 text-[13px] font-medium text-warn-text">
-              <TriangleAlert className="size-3.5" aria-hidden />
+              <WarningIcon className="size-3.5" aria-hidden />
               공지에 적힌 연도가 요일과 맞지 않아 요일에 맞는 해로 읽었습니다 — 확인하세요
             </p>
           )}
@@ -558,7 +570,7 @@ function ReviewCard({ e, update }: { e: AcademicEvent; update: Update }) {
               {src.postedAt && <span className="num">· {src.postedAt}</span>}
               <a href={src.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
                 원문 보기
-                <ExternalLink className="size-3.5" aria-hidden />
+                <ArrowSquareOutIcon className="size-3.5" aria-hidden />
               </a>
             </p>
           )}
@@ -576,7 +588,7 @@ function ReviewCard({ e, update }: { e: AcademicEvent; update: Update }) {
           필요 없음
         </button>
         <button type="button" className="btn btn-primary btn-sm" disabled={bad || busy} onClick={() => void approve()} title={bad ? "날짜를 확인하세요" : undefined}>
-          <CalendarCheck aria-hidden />
+          <CalendarCheckIcon aria-hidden />
           캘린더에 등록
         </button>
       </div>

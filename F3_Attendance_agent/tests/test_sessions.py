@@ -39,7 +39,7 @@ def test_second_semester_closing_in_january():
 def test_fixed_holidays_and_semester_guess():
     assert AC.fixed_holidays(START, END) == {"2026-10-03": "개천절", "2026-10-09": "한글날"}
     assert AC.semester_of(date(2026, 10, 1)) == "2026-2"
-    assert AC.semester_of(date(2027, 1, 20)) == "2026-2"
+    assert AC.semester_of(date(2027, 1, 20)) == "2026-W"         # 겨울 계절학기 — 앞의 해는 학년도 (전역 결정 G8)
     assert AC.semester_of(date(2026, 4, 1)) == "2026-1"
 
 

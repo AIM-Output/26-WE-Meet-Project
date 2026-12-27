@@ -88,4 +88,4 @@ def test_llm_judges_only_unhit_open_items(profile):
         it = {i["id"]: i for i in service.evaluate(con, profile, TODAY)}
     assert n == 1 and len(asked) == 1 and "합창단" in asked[0] and "반도체" in asked[0]
     assert "인공지능학부" not in asked[0]                                          # 관심사와 공지만 보낸다
-    assert it["www:2"]["grade"] == "match" and it["www:2"]["by"] == "llm" and it["www:2"]["chips"] == ["LLM 판단"]
+    assert it["www:2"]["grade"] == "match" and it["www:2"]["by"] == "llm" and it["www:2"]["chips"] == ["AI 판단"]

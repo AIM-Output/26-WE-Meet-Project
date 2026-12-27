@@ -9,19 +9,21 @@
 from __future__ import annotations
 
 import hmac
+import mimetypes
 import sys
 import time
 import traceback
 from contextlib import asynccontextmanager
+from typing import Optional
 
-from fastapi import FastAPI, Query, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import academic, activity, attendance, briefing, calendar_events, chat, exams, graduation, materials, placement, priority, scholarship
 from . import config as C
-from . import eclass_data, login_creds, student_profile
+from . import eclass_data, login_creds, student_profile, terms, updates
 
 
 @asynccontextmanager
@@ -29,7 +31,8 @@ async def lifespan(_: FastAPI):
     # 다른 기능처럼 '못 해도 서버는 뜬다' — 여기서 죽으면 앱이 재시작만 반복하다 전체가 멈춘다
     for step in (calendar_events.init,           # C1: 표 만들기 · 옛 자리(univ_us_local/data)의 일정 DB 옮기기
                  student_profile.migrate_legacy,  # 예전 kv 프로필이 남아 있으면 C2 로 옮긴다 (한 번)
-                 attendance.on_launch):           # F3: '기본값을 출석으로'가 켜져 있으면 지금까지 끝난 수업 중 빈 것을 출석으로
+                 attendance.on_launch,            # F3: '기본값을 출석으로'가 켜져 있으면 지금까지 끝난 수업 중 빈 것을 출석으로
+                 chat.on_launch):                 # F9: 지난번에 강제로 끝나며 남은 대화 모델 서버 끄기 (맥)
         try:
             step()
         except Exception:                        # noqa: BLE001
@@ -83,21 +86,23 @@ async def check_origin(request: Request, call_next):
 # ---------------------------------------------------------------- API
 
 @app.get("/api/courses")
-def get_courses() -> list[dict]:
-    return eclass_data.load_courses()
+def get_courses(semester: Optional[str] = Query(None, pattern=terms.SEMESTER)) -> list[dict]:
+    """과목 목록 — 비우면 이번 학기, `all` 은 지난 학기까지, 학기 id(2026-2 · 2026-W)면 그 학기 (전역 결정 G8)."""
+    return terms.courses(semester)
 
 
 @app.get("/api/status")
 def get_status() -> dict:
     eclass_data.deliver()                # F6: 때가 된 마감 알림·마감 변경·수집 실패를 알림 센터로 (1분마다 불린다)
     eclass = eclass_data.status_block()
+    term = terms.block(eclass)           # 오늘의 학기 — 모든 화면의 기본 학기와 '왜 비었는지'
     calendar = calendar_events.summary()
     counts = calendar["counts"]
     return {
         "updated_at": eclass.get("lastOkAt") or eclass.get("reconciledAt"),   # 마지막으로 e클래스 수집에 성공한 시각
         "sync": eclass_data.sync_state(),
         "counts": {
-            "courses": len(eclass_data.load_courses()),
+            "courses": term.get("courses", 0),             # 이번 학기 과목 수
             "deadlines": (eclass.get("counts") or {}).get("total", 0),
             "userEvents": counts["total"],
             "todos": counts["todos"],
@@ -106,6 +111,7 @@ def get_status() -> dict:
         "categories": calendar["categories"],
         "eclassDataDir": eclass_data.data_dir(),
         "log": eclass_data.last_log_lines(),
+        "term": term,                        # C1: 지금 학기 · 이번 학기 과목 수 · 과목이 없으면 그 까닭 (전역 결정 G8)
         "calendar": calendar,                # C1: 내 일정 DB 자리 · 못 불러왔으면 error
         "eclass": eclass,                    # F6: 진행 중·지난 마감 수 · 연속 실패 · 로그인 필요 · 재시도 · 다음 주기 · updatedAt
         "academic": academic.status(),       # F1: 원천별 수집 상태 · 확인 필요 건수 · updatedAt
@@ -118,9 +124,17 @@ def get_status() -> dict:
         "scholarship": scholarship.status(),  # F11: 해당 · 확인 필요 · 마감 임박 · 수집 상태 (겸사겸사 새 장학 알림 배달 · 06·18시 자동 수집)
         "activity": activity.status(),        # F12: 내 관심사 · 관련 있음 · 담은 것 · 마감 임박 (겸사겸사 관심 기회 알림 · 장학 다음 06·18시 수집)
         "chat": chat.status(),               # F9: 대화 가능 여부 · LLM 설정 · 모델 이름 (설정이 없으면 화면이 입력창을 잠근다)
+        "update": updates.status(),          # 새 버전이 나왔으면 {version, url}, 아니면 null (겸사겸사 하루 한 번 묻는다 — 전역 결정 G10)
         # C4: 오늘 브리핑 상태 · 건수 · updatedAt (겸사겸사 예정 시각이 지났으면 만든다 — 위 기능들이 알림을 배달한 뒤라 맨 끝에 둔다)
         "briefing": briefing.status(),
     }
+
+
+@app.post("/api/update/dismiss")
+def dismiss_update(version: str = Body(embed=True, pattern=updates.VERSION)) -> dict:
+    """새 버전 안내를 닫는다 — 화면에 떠 있던 그 버전은 다시 알리지 않는다."""
+    updates.dismiss(version)
+    return {"update": updates.status()}
 
 
 @app.post("/api/sync")
@@ -262,15 +276,34 @@ def desktop_launch(code: str = "", next_path: str = Query("/", alias="next")):
 
 # ---------------------------------------------------------------- 정적 프론트
 
+@app.get("/fonts/pretendard.woff2", include_in_schema=False)
+def app_font() -> FileResponse:
+    """앱 글꼴. 빌드 결과에서는 파일 이름에 해시가 붙으므로, 빌드에 들어가지 않는 화면(F5 공부 캘린더)이 쓸 고정 주소를 둔다.
+    개발 모드에서 아직 빌드한 적이 없으면 node_modules 의 원본을 준다. 둘 다 없으면 그 화면은 시스템 글꼴로 보인다."""
+    for folder in (C.FRONTEND_OUT / "_next" / "static" / "media",
+                   C.FRONTEND_OUT.parent / "node_modules" / "pretendard" / "dist" / "web" / "variable" / "woff2"):
+        for font in folder.glob("PretendardVariable*.woff2"):
+            return FileResponse(font, media_type="font/woff2", headers={"Cache-Control": "public, max-age=604800"})
+    raise HTTPException(404, "앱 글꼴이 없습니다")
+
+
+def _screen_types() -> None:
+    """화면 파일의 종류를 PC 설정에 맡기지 않는다 — Windows 의 파이썬은 레지스트리에서 읽는데, 편집기 같은 프로그램이 그 값을 바꿔 둔 PC 가 있다.
+    .css 가 다른 종류로 나가면 창이 모양 없이 뜨고, .txt(화면 이동용 자료)가 그러면 화면을 옮길 때마다 통째로 다시 읽는다."""
+    for ext, kind in {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".txt": "text/plain", ".json": "application/json",
+                      ".svg": "image/svg+xml", ".ico": "image/x-icon", ".png": "image/png", ".woff2": "font/woff2"}.items():
+        mimetypes.add_type(kind, ext)
+
+
+_screen_types()
 if C.FRONTEND_OUT.exists():
     app.mount("/", StaticFiles(directory=str(C.FRONTEND_OUT), html=True), name="frontend")
 else:
     @app.get("/", response_class=HTMLResponse)
     def index_placeholder() -> str:
+        # 설치본에서 보이면 설치가 깨진 것이다. 개발 중이면 frontend 에서 npm run build 를 하거나 next dev(3000)로 연다
         return (
-            "<h1>Univ-Us Local</h1>"
-            "<p>프론트 빌드(<code>frontend/out</code>)가 없습니다. 개발 중이면 "
-            "<a href='http://localhost:3000'>http://localhost:3000</a> (next dev) 로 여세요.<br>"
-            "배포용은 <code>frontend</code> 에서 <code>npm run build</code> 를 실행하면 여기서 바로 서빙됩니다.</p>"
-            "<p>API 문서: <a href='/api/docs'>/api/docs</a></p>"
+            "<!doctype html><html lang='ko'><meta charset='utf-8'><title>유니버스</title>"
+            "<h1>유니버스 화면을 찾지 못했습니다</h1>"
+            "<p>앱 파일 일부가 없습니다. 유니버스를 다시 설치해 주세요. 모아 둔 자료는 그대로 남습니다.</p></html>"
         )

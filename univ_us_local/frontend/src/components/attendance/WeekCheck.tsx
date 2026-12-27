@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CheckCheck, ChevronLeft, ChevronRight } from "lucide-react";
+import { CaretLeftIcon, CaretRightIcon, ChecksIcon } from "@/components/ui/icons";
 import { EmptyState } from "@/components/ui/Feedback";
 import { Group } from "@/components/ui/Layout";
 import { AttendanceChips } from "./AttendanceChips";
@@ -62,7 +62,7 @@ export function WeekCheck({ courses, att }: { courses: AttCourse[]; att: Attenda
             </ul>
             <div className="mt-2 flex justify-end">
               <button type="button" className="btn btn-sm" onClick={() => void markAll(older)}>
-                <CheckCheck aria-hidden />
+                <ChecksIcon aria-hidden />
                 지난 미입력 모두 출석으로
               </button>
             </div>
@@ -72,7 +72,7 @@ export function WeekCheck({ courses, att }: { courses: AttCourse[]; att: Attenda
       <section className="card p-4 md:p-5">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOffset((o) => o - 1)}>
-            <ChevronLeft aria-hidden />
+            <CaretLeftIcon aria-hidden />
             지난 주
           </button>
           <span className="num text-[14px] font-semibold" aria-live="polite">
@@ -81,7 +81,7 @@ export function WeekCheck({ courses, att }: { courses: AttCourse[]; att: Attenda
           </span>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOffset((o) => o + 1)}>
             다음 주
-            <ChevronRight aria-hidden />
+            <CaretRightIcon aria-hidden />
           </button>
           {offset !== 0 && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOffset(0)}>
@@ -89,7 +89,7 @@ export function WeekCheck({ courses, att }: { courses: AttCourse[]; att: Attenda
             </button>
           )}
           <button type="button" className="btn btn-sm ml-auto" disabled={fillable.length === 0} onClick={() => void markAll(fillable)}>
-            <CheckCheck aria-hidden />
+            <ChecksIcon aria-hidden />
             모두 출석으로
           </button>
         </div>

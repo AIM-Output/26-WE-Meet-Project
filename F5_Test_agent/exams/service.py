@@ -15,11 +15,14 @@ import hashlib
 import json
 import re
 import sqlite3
+import sys
 from datetime import date, timedelta
 from typing import Any, Callable, Optional
 
 from . import config as C
 from . import academic, defaults, notices, plan as P, scope, store
+
+from calendar_core import terms  # noqa: E402 — config 가 C1 폴더를 sys.path 에 넣는다
 
 CoursesGetter = Callable[[], list[dict]]
 Notify = Callable[[dict], None]
@@ -63,7 +66,16 @@ def _split_course(name: str) -> dict:
 
 
 def _courses_from_file() -> list[dict]:
-    """명령줄에서 직접 읽을 때 — 대시보드에서는 백엔드가 같은 모양을 넘겨준다."""
+    """명령줄에서 직접 읽을 때 — 대시보드에서는 백엔드가 같은 모양을 넘겨준다.
+    F6 모듈이 지난 학기 과목과 과목의 학기까지 알려 준다. 못 부르면 courses.json(지금 e클래스 목록)만 읽는다."""
+    if (C.F6_AGENT_DIR / "eclass" / "service.py").exists():
+        if str(C.F6_AGENT_DIR) not in sys.path:
+            sys.path.append(str(C.F6_AGENT_DIR))
+        try:
+            from eclass import service as f6        # type: ignore[import-not-found]
+            return f6.all_courses()
+        except Exception:                           # noqa: BLE001
+            pass
     try:
         raw = json.loads(C.ECLASS_COURSES.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -77,6 +89,7 @@ def _courses_from_file() -> list[dict]:
 
 
 def course_map(get_courses: Optional[CoursesGetter] = None) -> dict[str, dict]:
+    """{과목 id: 과목} — 지난 학기 과목까지(지난 시험의 이름·색). semester = 과목의 학기, 모르면 None · dropped = 수강 취소."""
     try:
         rows = list(get_courses() or []) if get_courses else _courses_from_file()
     except Exception:                                   # noqa: BLE001 — 과목 목록을 못 받아도 시험은 보여 준다
@@ -89,7 +102,9 @@ def course_map(get_courses: Optional[CoursesGetter] = None) -> dict[str, dict]:
                     "short": c.get("short") or parts.get("short") or c.get("name", ""),
                     "code": c.get("code") or parts.get("code") or "",
                     "section": c.get("section") or parts.get("section") or "",
-                    "color": c.get("color") or C.COURSE_PALETTE[i % len(C.COURSE_PALETTE)]}
+                    "color": c.get("color") or C.COURSE_PALETTE[i % len(C.COURSE_PALETTE)],
+                    "semester": c.get("semester") if terms.valid(c.get("semester")) else None,
+                    "dropped": bool(c.get("dropped"))}
     return out
 
 
@@ -103,29 +118,53 @@ def _course_of(row: Any, courses: dict[str, dict]) -> dict:
 
 
 def semester_of(d: date) -> str:
-    """날짜가 속한 정규 학기 id — 3~8월 1학기, 9~2월 2학기 (F3 와 같은 규칙)."""
-    if 3 <= d.month <= 8:
-        return f"{d.year}-1"
-    return f"{d.year if d.month >= 9 else d.year - 1}-2"
+    """그 날짜의 시험이 속한 학기 — **과목의 학기를 모를 때만** 쓴다(exam_semester).
+    학기와 학기 사이(수업이 없는 날)에 보는 시험은 끝난 학기의 추가 시험이다 → 앞 학기."""
+    t = terms.at(d)
+    return t["prev"]["id"] if t["phase"] == "before" and t["prev"] else t["id"]
 
 
 def semester_label(sid: str) -> str:
-    y, _, t = sid.partition("-")
-    return f"{y}-{t}학기" if t in ("1", "2") else sid
+    return terms.label(sid)
 
 
-def semester_span(sid: str) -> tuple[str, str]:
-    """학기의 대략 범위 — 시험 목록을 거르는 데만 쓴다(개강·종강은 F1 이 갖고 있다)."""
-    if not re.match(r"^\d{4}-[12]$", sid or ""):
-        raise Invalid(f"학기 형식이 잘못됐습니다: {sid!r} (예: 2026-2)")
-    y, t = int(sid[:4]), sid[-1]
-    if t == "1":
-        return f"{y}-03-01", f"{y}-08-31"
-    return f"{y}-09-01", f"{y + 1}-02-29" if _leap(y + 1) else f"{y + 1}-02-28"
+def exam_semester(row: Any, courses: dict[str, dict]) -> str:
+    """시험의 학기 = **그 과목의 학기** (F5-R08a). 날짜로 정하면 종강 뒤에 보는 2학기 시험이 겨울 계절학기 시험이 된다."""
+    sid = (courses.get(row["course_id"]) or {}).get("semester")
+    return sid or semester_of(date.fromisoformat(row["date"]))
 
 
-def _leap(y: int) -> bool:
-    return y % 4 == 0 and (y % 100 != 0 or y % 400 == 0)
+def current_courses(courses: dict[str, dict], today: date) -> dict[str, dict]:
+    """이번 학기에 듣는 과목 — 임의 일정·과목별 시험 설정은 이 과목들만 본다 (지난 학기·수강 취소한 과목은 뺀다).
+    학기를 모르는 과목은 이번 학기로 본다(명령줄이 지금 e클래스 목록만 읽은 경우)."""
+    sid = terms.of(today)
+    return {cid: c for cid, c in courses.items() if (c["semester"] or sid) == sid and not c["dropped"]}
+
+
+def _semester_arg(semester: Optional[str], current: str) -> Optional[str]:
+    """화면이 고른 학기 — 비우면 지금 학기, 'all' 은 전부(None). 모르는 모양이면 422."""
+    if semester == "all":
+        return None
+    if semester and not terms.valid(semester):
+        raise Invalid(f"학기 형식이 잘못됐습니다: {semester!r} (예: 2026-2 · 2026-W)")
+    return semester or current
+
+
+def _semester_view(rows: list[Any], courses: dict[str, dict], sid: Optional[str], current: str,
+                   today: date) -> tuple[list[Any], list[dict]]:
+    """(그 학기 화면에 보일 시험, 학기 선택 목록).
+
+    지금 학기 화면에는 **아직 안 본 시험이면 다른 학기 것도** 같이 보인다(종강 뒤에 잡힌 2학기 추가 시험 —
+    학기가 넘어갔다고 앞으로 볼 시험이 사라지면 안 된다). 지난 시험은 그 학기를 골랐을 때만 보인다."""
+    t = today.isoformat()
+    of = {r["id"]: exam_semester(r, courses) for r in rows}
+
+    def seen(r: Any, s: Optional[str]) -> bool:
+        return s is None or of[r["id"]] == s or (s == current and r["date"] >= t)
+
+    ids = set(of.values())
+    counts = {s: sum(1 for r in rows if seen(r, s)) for s in ids | {current}}
+    return [r for r in rows if seen(r, sid)], terms.options(ids, current, counts)
 
 
 # ---------------------------------------------------------------- 공지에서 시험 찾기 (F5-R01~R03)
@@ -181,8 +220,15 @@ def sync_notices(con: sqlite3.Connection, today: Optional[date] = None,
     돌려주는 것: {available, stamp, posts, new, updated, postponed: [...], hints: [...], reviewCount,
                  moved: [...] — 과목 설정에 맞춰 시험 ↔ 발표로 옮긴 줄 (F5-R07a)}
     """
-    today = today or date.today()
     courses = course_map(get_courses)
+    with store.writing(con):                    # 첫 화면의 여러 요청이 같은 시험을 함께 넣지 않게
+        out = _read_notices(con, today or date.today(), courses)
+    _notify_postponed(out["postponed"], notify)
+    _notify_confirmed(out["confirmed"], notify)
+    return out
+
+
+def _read_notices(con: sqlite3.Connection, today: date, courses: dict[str, dict]) -> dict:
     stamp = store.now()
     # 과목 설정에서 꺼 둔 시험(중간·기말)을 공지가 말하면 그 날짜는 **발표**다 (2026-11-28 사용자 요청).
     # 먼저 이미 들어와 있던 줄을 설정에 맞추고(_move_no_exam), 공지는 그 설정으로 다시 읽는다.
@@ -193,7 +239,7 @@ def sync_notices(con: sqlite3.Connection, today: Optional[date] = None,
         if moved:
             store.touch(con)
         return {"available": False, "stamp": None, "posts": 0, "new": 0, "updated": 0, "moved": moved,
-                "postponed": [], "hints": [], "error": f"e클래스 게시판 목록이 없습니다: {C.ECLASS_MANIFEST}"}
+                "postponed": [], "confirmed": [], "hints": [], "error": f"e클래스 게시판 목록이 없습니다: {C.ECLASS_MANIFEST}"}
 
     manual = {(r["course_id"], r["date"]): r["id"] for r in store.exam_rows(con) if r["source"] == "manual"}
     new = updated = 0
@@ -201,8 +247,11 @@ def sync_notices(con: sqlite3.Connection, today: Optional[date] = None,
     confirmed: list[dict] = []                                  # 임의 일정 → 공지의 진짜 일정
     hints: list[dict] = []
 
+    live = terms.of(today)
     for cid, slot in found["byCourse"].items():
-        hints += [{**h, "courseId": cid, "course": courses.get(cid, {}).get("short", cid)} for h in slot["hints"]]
+        # '시험 얘기는 있는데 날짜를 못 찾은 공지' 안내는 이번 학기 과목만 — 끝난 학기의 시험을 찾아 넣으라고 하지 않는다
+        if (courses.get(cid, {}).get("semester") or live) == live:
+            hints += [{**h, "courseId": cid, "course": courses.get(cid, {}).get("short", cid)} for h in slot["hints"]]
         for e in slot["exams"]:
             eid = exam_id(cid, e["type"], e["date"])
             cur = store.exam(con, eid, include_removed=True)
@@ -287,8 +336,6 @@ def sync_notices(con: sqlite3.Connection, today: Optional[date] = None,
     if new or updated or postponed or moved:
         store.touch(con)
     store.set_meta(con, notice_stamp=found["stamp"], notice_synced_at=stamp, notice_basis=_notice_basis(off))
-    _notify_postponed(postponed, notify)
-    _notify_confirmed(confirmed, notify)
     review = sum(1 for r in store.exam_rows(con) if r["status"] == "review")
     return {"available": True, "stamp": found["stamp"], "posts": found["posts"], "new": new, "updated": updated,
             "postponed": postponed, "confirmed": confirmed, "hints": hints, "reviewCount": review, "syncedAt": stamp,
@@ -442,9 +489,12 @@ def exam_view(row: Any, courses: dict[str, dict], today: date,
     dday = (d - today).days
     weeks = store.jload(row["scope_weeks"], [])
     ids = store.jload(row["scope_ids"], [])
+    sid, current = exam_semester(row, courses), terms.of(today)
     out = {
         "id": row["id"], "courseId": row["course_id"], "courseName": c["name"], "course": c["short"],
         "courseCode": c["code"], "section": c["section"], "color": c["color"],
+        # 다른 학기 과목인데 아직 안 본 시험 — 지금 학기 화면에도 학기 이름을 달고 보인다 (F5-R08a)
+        "semester": sid, "semesterName": terms.short(sid), "carry": sid != current and dday >= 0,
         "type": row["type"], "typeLabel": C.type_label(row["type"]),
         "title": row["title"] or C.type_label(row["type"]),
         "date": row["date"], "weekday": WEEKDAYS[d.weekday()],
@@ -634,15 +684,17 @@ def day_view(d: Any) -> dict:
 def overview(con: sqlite3.Connection, get_courses: Optional[CoursesGetter] = None,
              semester: Optional[str] = None, today: Optional[date] = None,
              with_scope: bool = True) -> dict:
-    """`/exams` 목록 — 다가오는 시험 카드 · 확인 필요 · 지난 시험 · 오늘 분량."""
+    """`/exams` 목록 — 다가오는 시험 카드 · 확인 필요 · 지난 시험 · 오늘 분량.
+
+    semester: 학기 id · None(지금 학기 — 아직 안 본 다른 학기 시험도 같이) · 'all'(전부). 학기 규칙은 F5-R08a."""
     today = today or date.today()
+    current = terms.of(today)
+    view = _semester_arg(semester, current)
     ensure_sync(con, today, get_courses=get_courses)
     made = defaults.ensure(con, today, get_courses)             # 과목마다 중간·기말 — 일정이 없으면 임의로 잡는다
     close_past(con, today)
     courses = course_map(get_courses)
-    sid = semester or semester_of(today)
-    lo, hi = semester_span(sid)
-    rows = [r for r in store.exam_rows(con) if lo <= r["date"] <= hi]
+    rows, options = _semester_view(store.exam_rows(con), courses, view, current, today)
     plans = {r["exam_id"]: r for r in store.plan_rows(con, state="active")}
 
     items = []
@@ -653,9 +705,10 @@ def overview(con: sqlite3.Connection, get_courses: Optional[CoursesGetter] = Non
     upcoming = [e for e in items if not e["past"]]
     past = [e for e in items if e["past"]]
     return {
-        "semester": {"id": sid, "label": semester_label(sid), "start": lo, "end": hi},
-        "semesters": sorted({semester_of(date.fromisoformat(r["date"])) for r in store.exam_rows(con)} | {sid},
-                            reverse=True),
+        "semester": next((o for o in options if o["id"] == view), None) or {
+            "id": view or "all", "label": terms.label(view) if view else "전체 학기", "name": terms.short(view) if view else "전체",
+            "current": False, "start": None, "end": None, "count": len(items)},
+        "semesters": options,                                   # 시험이 있는 학기 + 지금 학기 (최근 학기부터)
         "exams": upcoming,
         "past": past,
         "review": [e for e in items if e["needsReview"]],
@@ -667,8 +720,8 @@ def overview(con: sqlite3.Connection, get_courses: Optional[CoursesGetter] = Non
         "source": source_block(con),
         "types": [{"key": k, "label": v["label"], "reviewDays": v["reviewDays"]} for k, v in C.TYPES.items()],
         "difficulties": difficulty_view(con),
-        "courseSettings": course_settings_view(con, courses, today),
-        "defaults": {"periods": defaults.period_view(academic.periods(semester_of(today))),
+        "courseSettings": course_settings_view(con, current_courses(courses, today), today),
+        "defaults": {"periods": defaults.period_view(academic.periods(current)),
                      "hints": made.get("hints", []),
                      "auto": sum(1 for e in upcoming if e["isAuto"]),
                      "created": made.get("created", []), "moved": made.get("moved", [])},
@@ -763,7 +816,7 @@ def set_evening(con: sqlite3.Connection, body: Any) -> dict:
         cur[k] = (C.EVENING_START if k == "start" else C.EVENING_END) if v is None else str(v).strip()
     s, e = _hm_ok(cur["start"], "저녁 시작"), _hm_ok(cur["end"], "저녁 끝", allow_24=True)
     if s < _hhmm_to_min(C.EVENING_EARLIEST):
-        raise Invalid(f"저녁 시작은 {C.EVENING_EARLIEST} 이후여야 합니다 — 낮은 공강 배치(F8) 몫입니다")
+        raise Invalid(f"저녁 시작은 {C.EVENING_EARLIEST} 이후여야 합니다 — 낮은 공강 배치 몫입니다")
     if e - s < 30:
         raise Invalid("저녁 끝은 저녁 시작보다 30분 이상 늦어야 합니다")
     cur = {"start": _min_to_hhmm(s), "end": "24:00" if e == 24 * 60 else _min_to_hhmm(e)}
@@ -774,7 +827,7 @@ def set_evening(con: sqlite3.Connection, body: Any) -> dict:
 
 
 def course_settings_view(con: sqlite3.Connection, courses: dict[str, dict], today: date) -> list[dict]:
-    """과목별 시험 유무 + 그 과목의 중간·기말이 지금 어떤 상태인지 (화면 '과목별 시험')."""
+    """과목별 시험 유무 + 그 과목의 중간·기말이 지금 어떤 상태인지 (화면 '과목별 시험' — 이번 학기 과목만 넘긴다)."""
     settings = store.course_settings(con)
     rows = store.exam_rows(con)
     out = []
@@ -838,7 +891,10 @@ def midterm_boundary(con: sqlite3.Connection, row: Any) -> Optional[dict]:
         return {"date": mid["date"], "label": f"중간고사({_md_short(mid['date'])})", "basis": "exam", "examId": mid["id"]}
     if not store.course_setting(con, cid)["midterm"]:
         return None
-    week = defaults.prefer_week(academic.periods(semester_of(date.fromisoformat(row["date"])))["midterm"])
+    sid = semester_of(date.fromisoformat(row["date"]))
+    if terms.is_seasonal(sid):
+        return None                                      # 계절학기에는 학사일정의 중간고사 주간이 없다
+    week = defaults.prefer_week(academic.periods(sid)["midterm"])
     if week and week[0].isoformat() < row["date"]:
         return {"date": week[0].isoformat(), "label": f"중간고사 주간({academic.label(week)})",
                 "basis": "calendar", "examId": None}
@@ -888,9 +944,9 @@ def source_block(con: sqlite3.Connection) -> dict:
         "eclass": {"available": C.ECLASS_MANIFEST.exists(), "manifest": str(C.ECLASS_MANIFEST),
                    "stamp": store.get_meta(con, "notice_stamp"),
                    "syncedAt": store.get_meta(con, "notice_synced_at"),
-                   "note": "시험 일정은 e클래스 공지에서 찾습니다 (수집은 F6). 못 찾은 시험은 직접 추가하세요"},
+                   "note": "시험 일정은 e클래스 공지에서 찾습니다. 못 찾은 시험은 직접 추가하세요"},
         "materials": {"available": scope.available(), "error": scope.error(),
-                      "note": "분량은 강의자료(F4)의 쪽수 합계를 기본값으로 씁니다"},
+                      "note": "분량은 강의자료의 쪽수 합계를 기본값으로 씁니다"},
     }
 
 
@@ -1798,7 +1854,8 @@ def status_summary(con: sqlite3.Connection, get_courses: Optional[CoursesGetter]
     if notify:
         behind_alerts(con, today, notify, get_courses)
     t = today.isoformat()
-    rows = store.exam_rows(con)
+    courses, current = course_map(get_courses), terms.of(today)
+    rows, options = _semester_view(store.exam_rows(con), courses, current, current, today)     # 지금 학기 화면과 같은 줄
     upcoming = [r for r in rows if r["date"] >= t]
     plans = store.plan_rows(con, state="active")
     behind = 0
@@ -1806,9 +1863,10 @@ def status_summary(con: sqlite3.Connection, get_courses: Optional[CoursesGetter]
         row = store.exam(con, p["exam_id"])
         if row is not None and plan_view(p, store.days(con, p["id"]), row, today)["behind"]:
             behind += 1
-    block = today_block(con, today, course_map(get_courses))
+    block = today_block(con, today, courses)
     return {
         "available": True, "updatedAt": store.updated_at(con),
+        "semester": current, "semesters": options,
         "exams": len(rows), "upcoming": len(upcoming),
         "review": sum(1 for r in rows if r["status"] == "review"),
         "activePlans": len(plans), "behind": behind,

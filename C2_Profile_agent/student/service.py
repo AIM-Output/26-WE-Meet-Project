@@ -8,13 +8,19 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import date, datetime
 from typing import Any, Optional
 
+from . import config as C  # noqa: F401 — C1 폴더를 sys.path 에 넣는다 (아래 calendar_core)
 from . import master
 from .schema import (AFFILIATION, ENROLLMENT, FIELDS, FORBIDDEN, IMPORTABLE, REGIONS, REQUIRED, SENSITIVE, Invalid)
 from .store import dumps, get_meta, loads, now_iso, rows, set_meta
 
+from calendar_core import terms  # noqa: E402
+
 AFFIL_KEY = "affiliation"
+# 학기마다 달라지는 항목 — 새 학기가 시작되면 옛 값일 수 있다 (C2-R13)
+TERM_FIELDS = ("grade", "enrollmentStatus", "gpa", "earnedCredits", "semestersCompleted")
 
 
 # ── 읽기 ────────────────────────────────────────────────────
@@ -48,7 +54,28 @@ def get(con: sqlite3.Connection) -> dict:
         "onboardingSkipped": get_meta(con, "onboarding_skipped") == "1",
         "updatedAt": get_meta(con, "updated_at"),
         "importedAt": get_meta(con, "imported_at"),
+        "recheck": recheck(con),
     }
+
+
+def recheck(con: sqlite3.Connection, today: Optional[date] = None) -> Optional[dict]:
+    """새 학기가 시작됐는데 학년·학적·평점이 그 전에 넣은 값이면 확인을 권한다 (C2-R13 · 전역 결정 G8). 아니면 None.
+
+    학년·학적은 F1 대상 판정·F11 장학 판정·e클래스 화면의 '왜 과목이 없는지'(휴학)가 그대로 쓴다 — 옛 값이면 조용히 틀린다.
+    기준 = 마지막으로 **시작한 정규 학기**의 개강일 뒤에 그 항목 중 하나라도 고치거나, 학사정보시스템에서 다시 가져오거나,
+    '그대로입니다'(patch 의 confirmed)를 눌렀는가.
+    {semester, label, since, text}   since = 마지막으로 확인한 날"""
+    today = today or date.today()
+    seen = [r["updated_at"] for k, r in rows(con).items() if k in TERM_FIELDS]
+    if not seen:
+        return None
+    t = terms.at(today)
+    sid = t["id"] if t["kind"] == "regular" and t["phase"] == "in" else terms.regular_of(terms.shift(t["id"], -1))
+    last = datetime.fromisoformat(max([*seen, get_meta(con, "imported_at") or "", get_meta(con, "checked_at") or ""])).date()
+    if last >= date.fromisoformat(terms.period(sid)["start"]):
+        return None
+    return {"semester": sid, "label": terms.label(sid), "since": last.isoformat(),
+            "text": f"{terms.label(sid)}가 시작됐습니다. 학년·학적·평점은 {terms.kdate(last)}에 확인한 값이라 달라졌을 수 있습니다."}
 
 
 def matching_view(con: sqlite3.Connection) -> Optional[dict]:
@@ -106,13 +133,13 @@ def _affiliation(v: Any) -> Optional[dict]:
 def patch(con: sqlite3.Connection, data: dict, by: str = "user") -> dict:
     """PATCH /api/profile. 값이 null 이면 그 항목을 지운다. 알 수 없는 항목·식별정보는 거절한다."""
     if not isinstance(data, dict):
-        raise Invalid("JSON 객체를 보내 주세요")
+        raise Invalid("보낸 내용의 형식이 올바르지 않습니다")
     bad = [k for k in data if k in FORBIDDEN]
     if bad:
-        raise Invalid("이름·학번 같은 식별정보는 저장하지 않습니다 (C2-D5)")
+        raise Invalid("이름·학번 같은 식별정보는 저장하지 않습니다")
     work: list[tuple[str, Any]] = []
     for k, v in data.items():
-        if k == "onboardingSkipped":
+        if k in ("onboardingSkipped", "confirmed"):
             continue
         if k == AFFIL_KEY:
             work.append((AFFIL_KEY, _affiliation(v)))
@@ -133,6 +160,8 @@ def patch(con: sqlite3.Connection, data: dict, by: str = "user") -> dict:
             result["skipped"].append(name)
     if "onboardingSkipped" in data:
         set_meta(con, "onboarding_skipped", "1" if data["onboardingSkipped"] else None)
+    if data.get("confirmed"):
+        set_meta(con, "checked_at", now_iso())              # 새 학기에도 값이 그대로다 (C2-R13) — 출처(자동/내가 입력)는 건드리지 않는다
     if result["changed"]:
         set_meta(con, "updated_at", now_iso())
     return result
@@ -141,7 +170,7 @@ def patch(con: sqlite3.Connection, data: dict, by: str = "user") -> dict:
 def delete_all(con: sqlite3.Connection) -> None:
     """'내 정보 전부 지우기' (C2-S07)."""
     con.execute("DELETE FROM fields")
-    con.execute("DELETE FROM meta WHERE key IN ('imported_at', 'onboarding_skipped')")
+    con.execute("DELETE FROM meta WHERE key IN ('imported_at', 'onboarding_skipped', 'checked_at')")
     set_meta(con, "updated_at", now_iso())
 
 
