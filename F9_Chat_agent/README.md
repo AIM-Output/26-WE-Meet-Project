@@ -37,17 +37,17 @@ F9_Chat_agent/
 
 ## 내장 모델
 
-대화 모델은 AI팀이 학습한 모델을 GGUF 로 바꾼 파일이고, [llama.cpp](https://github.com/ggml-org/llama.cpp) 의 `llama-server` 가 이 PC 의 CPU 로 돌린다.
+대화 모델은 AI팀이 학습한 모델을 GGUF 로 바꾼 파일이고, [llama.cpp](https://github.com/ggml-org/llama.cpp) 의 `llama-server` 가 이 PC 안에서 돌린다(Windows 는 CPU, 맥은 GPU).
 
 | | |
 |---|---|
 | 언제 받나 | 대화 화면에서 **[모델 내려받기]** 를 눌렀을 때만 (자동으로 받지 않는다). 끊기면 다시 눌러 이어서 받는다 |
-| 무엇을 받나 | `llama-server` 묶음 약 25MB(llama.cpp 공식 릴리스) → 모델 파일 약 2.7GB(Hugging Face). 주소·크기·sha256 은 [`chat/local_llm.json`](chat/local_llm.json) |
+| 무엇을 받나 | `llama-server` 묶음(Windows 약 25MB · 맥 약 17MB, llama.cpp 공식 릴리스) → 모델 파일 약 2.7GB(Hugging Face). 주소·크기·sha256 은 [`chat/local_llm.json`](chat/local_llm.json) |
 | 확인 | 받은 파일의 크기와 sha256 이 `local_llm.json` 과 같아야 쓴다. 다르면 지우고 실패로 알린다 |
-| 어디에 두나 | `data/llm/` — 설치본은 `%LOCALAPPDATA%\kr.univus.desktop\data\F9_Chat_agent\data\llm\` (`model/` · `server/<버전>/` · `server.log`) |
+| 어디에 두나 | `data/llm/` — 설치본은 `%LOCALAPPDATA%\kr.univus.desktop\data\F9_Chat_agent\data\llm\`, 맥은 `~/Library/Application Support/kr.univus.desktop/data/F9_Chat_agent/data/llm/` (`model/` · `server/<버전>/` · `server.log`) |
 | 언제 뜨나 | 대화를 처음 보낼 때. 127.0.0.1 의 빈 포트, 띄울 때마다 새로 만든 키(키가 없는 요청은 401) |
-| 언제 꺼지나 | 앱이 끝날 때. 10분 동안 쓰지 않으면 모델을 메모리에서 내리고, 다음 질문 때 다시 올린다 |
-| 지원 | Windows 64비트. macOS 는 `local_llm.json` 의 `server.builds` 에 공식 빌드의 주소·크기·sha256 을 넣으면 된다(아직 넣지 않았다) |
+| 언제 꺼지나 | 앱이 끝날 때. 10분 동안 쓰지 않으면 모델을 메모리에서 내리고, 다음 질문 때 다시 올린다. 앱이 강제로 끝나면 Windows 는 같이 끝나고(Job Object), 맥은 앱을 다시 켤 때 정리한다 |
+| 되는 PC | Windows 64비트 · Apple 칩이 든 맥(macOS 13.3 이상 — 앱과 같다). `local_llm.json` 의 `server.builds` 에 있는 것만 된다. 앱을 내놓는 OS 가 빠지면 `tests/test_local_llm.py` 가 실패한다 |
 | 메모리 · 속도 | 메모리 약 4GB. 처음 보는 입력은 수십 초(데스크톱 i5-14400F 에서 23~34초), 같은 분 안에 이어지는 호출은 4~15초 — 입력의 대부분이 도구 정의(약 2,000 토큰)이고 맨 앞의 날짜·시각 줄이 분마다 바뀌어서다 |
 
 **어느 파일인가**: `f9-r1-Q5_K_M.gguf`(2.69GiB). AI 저장소에서 양자화 세 가지를 llama-server 에 올려 앱과 같은 요청으로 다시 채점했다(2026-11-27, 턴 정확도).
@@ -68,6 +68,10 @@ F9_Chat_agent/
   OpenAI 모양(`tool_calls`)으로 보내면 llama-server 가 줄바꿈을 넣어 학습 때와 다른 프롬프트가 된다.
 - llama-server 는 이 모델의 도구 호출을 `tool_calls` 가 아니라 글로 돌려준다 → `llm.read_message` 가 `<tool_call>` 을 읽는다.
 - 모델에 돌려주는 일정 목록(`tools.event_brief`)은 학습 데이터와 같은 모양이다 — 시각은 분 단위, `end` 가 없으면 키를 뺀다.
+
+**진짜 파일로 확인하기**: `python tests/check_local_llm.py` 가 지금 이 OS 용 `llama-server` 를 받아 풀고, 시험용 아주 작은 모델(1.2MB)로 띄워 답 하나를 받은 뒤 끈다(1분 안쪽).
+`--full` 을 붙이면 진짜 대화 모델(약 2.7GB · 메모리 약 4GB)까지 받아 "내일 오후 3시에 팀 회의 잡아줘"로 일정 등록 카드가 나오는지 본다.
+맥은 팀에 기계가 없어 `.github/workflows/macos.yml` 이 GitHub 의 맥에서 돌린다 — `--full` 은 Actions 화면에서 직접 실행할 때 고른다.
 
 **모델을 바꿀 때**: AI 저장소에서 새 GGUF 를 만들고 재채점한 뒤(가이드 10장 · `scripts/make_gguf.sh` · `scripts/eval_gguf.sh`) Hugging Face 에 올리고,
 `local_llm.json` 의 `model`(`file` · `url` · `bytes` · `sha256`)을 그 파일 값으로 바꾼다. `system 문구`·`tools.json` 이 학습 데이터와 같은지는

@@ -28,7 +28,7 @@ UnivUs (Tauri, Rust)                         univus-backend (PyInstaller onedir,
   (`<폴더>/F6_Eclass_agent/data` …, C0 `osenv.appdata`). **이 폴더가 원본이다** — 저장소의 `data/`·`state/` 는 쓰지 않는다. 서버 로그 `logs/backend.log`, Chromium `pw-browsers/`.
 - **Chromium**: 없거나 **앱에 든 Playwright 와 판이 다르면**(첫 실행 · 앱을 올린 뒤) 백그라운드로 받는다(`logs/browsers.log`). 받는 동안 로그인·가져오기는 "내려받는 중"이라고 답한다.
   폴더가 있는지만 보지 않는다 — Playwright 는 판마다 정해진 Chromium 만 띄워서(`chromium-1255` 처럼 폴더 이름 끝이 판 번호) 예전 판 폴더가 남아 있어도 쓸 수 없다. 받기에 성공하면 그때의 판 목록 해시를 `pw-browsers/.univus-browsers` 에 적고, 실행할 때마다 지금 것과 견준다(`desktop.py` `_ensure_browsers`, 2026-11-30). 옛 판 폴더는 Playwright 가 지운다.
-- **대화 모델**(F9): 대화 화면에서 `모델 내려받기`를 눌렀을 때만 받는다 — 모델 약 2.7GB + `llama-server` 약 25MB 를 `F9_Chat_agent/data/llm/` 에, 크기·sha256 을 확인하고.
+- **대화 모델**(F9): 대화 화면에서 `모델 내려받기`를 눌렀을 때만 받는다 — 모델 약 2.7GB + `llama-server`(Windows 약 25MB · 맥 약 17MB)를 `F9_Chat_agent/data/llm/` 에, 크기·sha256 을 확인하고.
   대화를 처음 보낼 때 사이드카가 `llama-server` 를 127.0.0.1 의 빈 포트에 띄우고(띄울 때마다 새 키), 앱이 끝나면 같이 끈다. 자세한 것은 [F9_Chat_agent/README.md](../F9_Chat_agent/README.md).
 - **주소**: 켤 때마다 같은 포트를 쓴다(앱 데이터 폴더의 `ports.txt` — 다른 프로그램이 쓰고 있으면 빈 포트로 뜨고, 다음에 비면 되돌아온다).
   화면이 기억하는 보기 · 정렬 · 접힘은 창의 localStorage 에 있고 그 자리는 주소마다 따로라서, 포트가 바뀌면 처음 상태로 열린다(2026-12-27).
@@ -42,6 +42,7 @@ UnivUs (Tauri, Rust)                         univus-backend (PyInstaller onedir,
   `서버 끝` 줄 없이 `다시 시작` 이 나오면 밖에서 끝낸 것(강제 종료·충돌)이다 (2026-11-11 — 사이드카만 조용히 사라져 창이 '연결 거부'로 남았던 일).
 - **기록 파일**(`logs/` · 기능 폴더의 `*.log`)은 2MB 를 넘으면 `.1` 로 접는다(C0 `osenv.rotate_log`) — 몇 달 켜 두어도 끝없이 커지지 않는다.
 - **바깥 링크**(e클래스·학교 공지)는 기본 브라우저로, 강의자료 원문 등 로컬 주소는 앱 창으로.
+- **내려받기**: Windows 는 앱 창이 스스로 저장하고 진행도 보여 준다. 맥의 앱 창은 맡아 주는 곳이 없으면 조용히 취소하므로 `main.rs` 의 `on_download` 가 '다운로드' 폴더에 저장하고 화면에 알린다.
 - **학교 로그인**: 수집 원천 → e클래스 → `로그인 창 열기`(휴대폰 2차 인증 한 번) · `자동 로그인 정보 저장`(아이디·비밀번호를 DPAPI/키체인에 — 완전 무인).
 - **예약 실행**: 대시보드 `켜기` 가 Windows 작업 스케줄러 / 맥 launchd 에 **앱 실행 파일**을 등록한다(`--run-module eclass tick` · `bachelor tick`).
   작업 이름 `UnivUs-F6-Eclass-Sync` · `UnivUs-F1-Academic-Sync`, launchd 라벨 `kr.univus.f6-eclass-sync` · `kr.univus.f1-academic-sync` — 바꾸면 기존 등록을 못 찾는다.

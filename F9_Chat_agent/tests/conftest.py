@@ -35,6 +35,7 @@ NOW = datetime(2026, 11, 2, 10, 0)          # 월요일 10:00
 @pytest.fixture(autouse=True)
 def clean_db():
     from chat import config as C
+    C.DB_PATH.parent.mkdir(parents=True, exist_ok=True)      # 한 파일만 따로 돌려도 되게 (DATA_DIR 를 바꿔 끼우는 테스트가 있다)
     if C.DB_PATH.exists():
         C.DB_PATH.unlink()
     yield

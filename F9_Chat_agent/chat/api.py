@@ -36,7 +36,7 @@ from . import config as C
 from . import external, external_llm, external_turn, llm, local_llm, service, store
 from .tools import Deps
 
-__all__ = ["Deps", "build_router", "configure", "model_status", "status_summary"]
+__all__ = ["Deps", "build_router", "configure", "model_status", "on_launch", "status_summary"]
 
 _deps = Deps()
 
@@ -51,6 +51,11 @@ def configure(deps: Union[Deps, dict, None]) -> Deps:
     else:
         _deps = Deps(**deps)
     return _deps
+
+
+def on_launch() -> None:
+    """앱을 켤 때 한 번 (백엔드 main.lifespan) — 지난번에 앱이 강제로 끝나며 남은 llama-server 를 끈다(맥)."""
+    local_llm.kill_stale()
 
 
 def model_status() -> dict:

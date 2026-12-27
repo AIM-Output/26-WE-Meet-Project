@@ -108,6 +108,12 @@ def router(sources: Sequence[Source] = ()):
     return f9.build_router(_deps(sources))
 
 
+def on_launch() -> None:
+    """앱을 켤 때 한 번 (main.lifespan) — 지난번에 강제로 끝나며 남은 대화 모델 서버를 끈다. F9 가 없거나 실패해도 서버는 뜬다."""
+    if f9:
+        f9.on_launch()
+
+
 def status() -> dict:
     if not f9:
         return {"available": False, "llmConfigured": False, "error": _error}

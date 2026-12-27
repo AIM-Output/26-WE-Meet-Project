@@ -2,12 +2,15 @@
 
 진짜 llama-server 나 모델 파일은 쓰지 않는다. 내려받기는 이 테스트가 띄운 127.0.0.1 파일 서버에서 받고,
 llama-server 자리는 /health · /v1/chat/completions 만 흉내 내는 작은 파이썬 서버(FAKE_SERVER)가 맡는다.
+진짜 파일을 받아 지금 이 OS 에서 돌려 보는 것은 check_local_llm.py (pytest 가 모으지 않는다 · 맥 자동 검사가 돌린다).
 """
 import hashlib
 import io
 import json
 import os
+import re
 import sys
+import tarfile
 import threading
 import time
 import zipfile
@@ -209,6 +212,21 @@ def _zip(files: dict) -> bytes:
     return buf.getvalue()
 
 
+def _targz(files: dict, links: dict = {}) -> bytes:                # noqa: B006 — 읽기만 한다
+    """맥 묶음처럼 — 폴더 하나 안에 실행 파일과 라이브러리, 버전 없는 이름은 링크."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        for name, (data, mode) in files.items():
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = len(data), mode
+            t.addfile(info, io.BytesIO(data))
+        for name, to in links.items():
+            info = tarfile.TarInfo(name)
+            info.type, info.linkname = tarfile.SYMTYPE, to
+            t.addfile(info)
+    return buf.getvalue()
+
+
 def _wait(cond, timeout=20.0):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -327,6 +345,59 @@ def test_download_refuses_archive_that_escapes(local, tmp_path):
     assert not list(tmp_path.rglob("evil.txt")) and not list(local.dir.rglob("*.tmp"))
 
 
+def _use_mac_bundle(box, monkeypatch, bundle):
+    monkeypatch.setattr(box.L, "platform_key", lambda: "darwin-arm64")
+    box.srv.files["/server.tar.gz"] = bundle
+    m = json.loads(json.dumps(box.manifest))
+    m["server"]["builds"] = {"darwin-arm64": {"url": box.url + "/server.tar.gz", "bytes": len(bundle),
+                                              "sha256": hashlib.sha256(bundle).hexdigest(), "exe": "llama-t1/llama-server"}}
+    box.write(m)
+
+
+def test_mac_bundle_tar_gz_in_a_subfolder(local, monkeypatch):
+    """맥 묶음은 tar.gz 이고 실행 파일이 폴더 하나 안에 있다 — 라이브러리의 짧은 이름(링크)까지 풀려야 뜬다."""
+    lib = b"dylib" * 100
+    _use_mac_bundle(local, monkeypatch, _targz(
+        {"llama-t1/llama-server": (b"not a real server", 0o755), "llama-t1/libllama.0.0.1.dylib": (lib, 0o755)},
+        {"llama-t1/libllama.0.dylib": "libllama.0.0.1.dylib", "llama-t1/libllama.dylib": "libllama.0.dylib"}))
+    L = local.L
+    assert L.status()["state"] == "absent" and L.blocker() is None
+    st = _download(local)
+    assert st["state"] == "ready", st
+    root = local.dir / "server" / "t1"
+    assert L.server_exe() == root / "llama-t1" / "llama-server" and L.server_exe().is_file() and (root / ".ok").is_file()
+    assert (root / "llama-t1" / "libllama.0.dylib").read_bytes() == lib == (root / "llama-t1" / "libllama.dylib").read_bytes()
+    if sys.platform != "win32":
+        assert os.access(L.server_exe(), os.X_OK)
+    assert L.usable() and local.C.llm_configured()
+
+
+def test_mac_bundle_with_a_link_that_escapes_is_refused(local, monkeypatch, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("x", encoding="utf-8")
+    _use_mac_bundle(local, monkeypatch, _targz({"llama-t1/llama-server": (b"y", 0o755)}, {"llama-t1/out": "../../../../secret.txt"}))
+    st = _download(local)
+    assert st["error"] == local.L.TEXT["archive"] and not local.L.usable()
+    assert secret.read_text(encoding="utf-8") == "x" and not list(local.dir.rglob("*.tmp"))
+
+
+def test_released_platforms_have_a_build_pinned_to_the_same_version():
+    """앱을 내놓는 OS(.github/workflows/release.yml — Windows 64비트 · Apple 칩 맥)마다 받을 실행 파일이 있다.
+    하나라도 빠지면 그 OS 에서는 대화가 '쓸 수 없습니다'로 잠긴다(2026-12-27 까지 맥이 그랬다)."""
+    from chat import local_llm as L
+    m = json.loads(L.MANIFEST_FILE.read_text(encoding="utf-8"))
+    ver, builds = m["server"]["version"], m["server"]["builds"]
+    assert {"win32-x64", "darwin-arm64"} <= set(builds)
+    for key, b in builds.items():
+        assert b["url"].startswith(f"https://github.com/ggml-org/llama.cpp/releases/download/{ver}/llama-{ver}-bin-"), key
+        assert b["url"].endswith(".zip" if key.startswith("win32") else ".tar.gz"), key
+        assert re.fullmatch(r"[0-9a-f]{64}", b["sha256"]) and b["bytes"] > 5_000_000, key
+        assert b["exe"].rsplit("/", 1)[-1] == ("llama-server.exe" if key.startswith("win32") else "llama-server"), key
+    assert len({b["sha256"] for b in builds.values()}) == len(builds)             # 다른 OS 의 값을 베껴 둔 것이 없다
+    assert re.fullmatch(r"https://huggingface\.co/[\w.-]+/[\w.-]+/resolve/[0-9a-f]{40}/" + re.escape(m["model"]["file"]), m["model"]["url"])
+    assert re.fullmatch(r"[0-9a-f]{64}", m["model"]["sha256"]) and m["model"]["bytes"] > 1_000_000_000
+
+
 def test_unsupported_when_no_build_or_no_url(local):
     L = local.L
     m = json.loads(json.dumps(local.manifest))
@@ -418,6 +489,34 @@ def test_ensure_running_starts_once_and_complete_goes_through_it(served):
     assert proc.poll() is not None and L.status()["state"] == "ready"
     base2, key2 = L.ensure_running()                                          # 끈 뒤에는 새로 띄운다 (새 키)
     assert key2 != key and L._srv["proc"] is not proc
+
+
+def test_kill_stale_only_ends_our_server(local, monkeypatch):
+    """맥 — 앱이 강제로 끝난 뒤 남은 llama-server 를 켤 때 끈다. 번호가 다른 프로그램에 넘어갔으면 건드리지 않는다."""
+    import osenv
+    from chat import api
+    L = local.L
+    pidfile = local.dir / "server.pid"
+    killed, path = [], {"now": ""}
+    monkeypatch.setattr(L.sys, "platform", "darwin")
+    monkeypatch.setattr(L.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+    monkeypatch.setattr(osenv, "process_path", lambda pid: path["now"])
+
+    def launch(now, text="4321"):
+        local.dir.mkdir(parents=True, exist_ok=True)
+        pidfile.write_text(text, encoding="utf-8")
+        path["now"] = now
+        api.on_launch()
+        assert not pidfile.exists()
+
+    launch("/Users/me/Library/Application Support/kr.univus.desktop/data/F9_Chat_agent/data/llm/server/b1/llama-b1/llama-server")
+    assert killed == [(4321, 15)]
+    launch("/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder")
+    launch("")                                                                # 이미 끝난 프로세스
+    launch(None)                                                              # ps 를 못 부름 — 모르는 것은 끄지 않는다
+    launch("/x/llama-server", text="깨진 파일")
+    assert killed == [(4321, 15)]
+    api.on_launch()                                                           # 남은 것이 없으면 아무 일도 없다
 
 
 def test_chat_turn_through_local_server(served, world):

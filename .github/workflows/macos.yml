@@ -8,6 +8,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      full_model:
+        description: "진짜 대화 모델(약 2.7GB)까지 받아 '일정 잡아줘'에 답하는지 본다"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,7 +20,7 @@ permissions:
 jobs:
   test:
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -45,6 +50,22 @@ jobs:
             (cd "$d" && "$PY" -m pytest tests -q)
           done
 
+      # 우리 코드로 공식 llama-server 를 받아 풀고 띄워 답을 받아 본다. 모델은 시험용 아주 작은 것(1.2MB).
+      # 앱은 맥의 GPU(Metal)를 쓴다 — 러너의 GPU 는 가상이라 GPU 로 안 되면 경고만 남기고 CPU 로 다시 본다.
+      - name: 대화 모델 — 받기 · 풀기 · 띄우기 · 답 하나 · 남은 것 정리
+        working-directory: F9_Chat_agent
+        run: |
+          PY=../desktop/sidecar/.venv/bin/python
+          "$PY" -X utf8 tests/check_local_llm.py || {
+            echo "::warning::GPU 로는 실패했습니다 — 러너의 가상 GPU 탓인지 보려고 CPU 로 다시 돌립니다"
+            "$PY" -X utf8 tests/check_local_llm.py --server-args "--device none"
+          }
+
+      - name: 대화 모델 — 진짜 모델로 일정 등록 (직접 실행할 때 고르면)
+        if: ${{ inputs.full_model }}
+        working-directory: F9_Chat_agent
+        run: ../desktop/sidecar/.venv/bin/python -X utf8 tests/check_local_llm.py --full --server-args "--device none"
+
       - name: 사이드카 빌드 (화면 npm run build → PyInstaller)
         run: desktop/sidecar/.venv/bin/python desktop/sidecar/build.py
 
@@ -60,5 +81,8 @@ jobs:
           grep '^UNIVUS_READY ' ready.log || { cat server.log "$DATA/logs/backend.log" 2>/dev/null; exit 1; }
           PORT=$(sed -n 's/^UNIVUS_READY .*"port": \([0-9]*\).*/\1/p' ready.log)
           test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/status")" = 403
+          curl -s -c "$RUNNER_TEMP/jar" -o /dev/null "$(sed -n 's/^UNIVUS_READY .*"launchUrl": "\([^"]*\)".*/\1/p' ready.log)"
+          curl -s -b "$RUNNER_TEMP/jar" "http://127.0.0.1:$PORT/api/chat/model" | tee model.json
+          grep -q '"state":"absent"' model.json                # 'unsupported' 면 맥에서 대화가 잠긴 것이다
           exec 3>&-
           wait

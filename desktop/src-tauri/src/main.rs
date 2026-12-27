@@ -9,8 +9,10 @@
 //      종료 코드는 새 사이드카가 backend.log 에 적는다. 10분 안에 세 번 넘게 끝나면 그만두고 시작 화면에 알린다.
 //      (2026-11-11: 사이드카만 조용히 사라져 창이 127.0.0.1 연결 거부로 남았고, 로그에 언제·왜가 없었다)
 //   학교 사이트 등 바깥 주소는 앱 창이 아니라 기본 브라우저로 연다. 대시보드(127.0.0.1)에는 Tauri API 를 열지 않는다.
+//   강의자료 내려받기는 Windows 에서는 앱 창(WebView2)이 스스로 하고, 맥에서는 여기서 맡는다(on_download).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -20,9 +22,9 @@ use std::time::{Duration, Instant};
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::window::Color;
-use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, Url, Webview, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_opener::OpenerExt;
 
@@ -43,6 +45,10 @@ struct Sidecar {
     splash: Mutex<Option<Url>>,          // 시작 화면 주소 (첫 준비 줄 때 창이 보고 있던 주소)
     resume: Mutex<Option<String>>,       // 다시 띄운 뒤 돌아갈 대시보드 경로 (/exams?tab=… 등)
 }
+
+/// 내려받는 중인 파일 — 요청 주소 → 저장할 이름 (맥은 끝났을 때 어디에 저장했는지 알려 주지 않아 시작할 때 적어 둔다)
+#[derive(Default)]
+struct Downloads(Mutex<HashMap<String, String>>);
 
 /// 사이드카를 띄울 명령 — 설치본은 resources/sidecar/ 의 실행 파일.
 /// 디버그 빌드(`npm run dev` = tauri dev)는 저장소 소스를 desktop/sidecar/.venv(사이드카 빌드와 같은 venv)의 python 으로 바로 띄운다.
@@ -295,6 +301,30 @@ fn open_outside(app: &AppHandle, url: &Url) {
     }
 }
 
+/// 맥에서 내려받기 — 맥의 앱 창(WKWebView)은 맡아 주는 곳이 없으면 내려받기를 조용히 취소한다
+/// (강의자료 '내려받기'를 눌러도 아무 일도 일어나지 않았다, 2026-12-27 확인).
+/// '다운로드' 폴더에 저장하고(같은 이름이 있으면 번호가 붙는다), 끝나면 화면에 알린다 — 맥에는 브라우저 같은 내려받기 표시가 없다.
+/// 화면 쪽은 frontend/src/components/app/DownloadNotice.tsx.
+fn on_download(webview: Webview, event: DownloadEvent<'_>) -> bool {
+    let downloads = webview.state::<Downloads>();
+    match event {
+        DownloadEvent::Requested { url, destination } => {
+            if !is_local(&url) {
+                return false; // 앱 창에서 내려받는 것은 이 앱의 자료뿐이다 — 바깥 파일은 기본 브라우저가 연다
+            }
+            let name = destination.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            downloads.0.lock().unwrap().insert(url.to_string(), name);
+        }
+        DownloadEvent::Finished { url, success, .. } => {
+            let name = downloads.0.lock().unwrap().remove(url.as_str()).unwrap_or_default();
+            let detail = serde_json::json!({ "name": name, "ok": success });
+            let _ = webview.eval(format!("window.dispatchEvent(new CustomEvent('univus:download', {{ detail: {detail} }}))"));
+        }
+        _ => {}
+    }
+    true
+}
+
 /// macOS 가 다운로드 폴더 등에서 연 앱을 임시 경로(/private/var/folders/…/AppTranslocation/…)로 옮겨 실행했는지
 fn translocated() -> bool {
     std::env::current_exe().map(|p| p.to_string_lossy().contains("/AppTranslocation/")).unwrap_or(false)
@@ -351,12 +381,13 @@ fn main() {
         // 새 창 요청은 아래 on_new_window 가 받는다 — 바깥 주소는 기본 브라우저, 로컬 주소는 앱 창.
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .manage(Sidecar::default())
+        .manage(Downloads::default())
         .setup(|app| {
             let handle = app.handle().clone();
             let nav = handle.clone();
             let popup = handle.clone();
             let hidden = std::env::args().any(|a| a == HIDDEN_ARG);
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("유니버스")
                 .inner_size(1280.0, 860.0)
                 .min_inner_size(960.0, 640.0)
@@ -383,8 +414,11 @@ fn main() {
                         open_outside(&popup, &url);
                         NewWindowResponse::Deny
                     }
-                })
-                .build()?;
+                });
+            if cfg!(target_os = "macos") {
+                window = window.on_download(on_download); // Windows 는 앱 창이 스스로 저장하고 진행도 보여 준다 — 끼어들지 않는다
+            }
+            window.build()?;
             build_tray(&handle)?;
             if let Err(msg) = start_sidecar(&handle, None) {
                 show_status(&handle, &msg);

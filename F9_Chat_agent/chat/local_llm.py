@@ -6,16 +6,22 @@
 
 하는 일
     1. 내려받기 — 처음 한 번, 사용자가 대화 화면에서 [모델 내려받기]를 눌렀을 때만 (start_download).
-         llama-server 묶음(약 25MB · llama.cpp 공식 릴리스) → 모델 파일(약 2.7GB · Hugging Face)
+         llama-server 묶음(Windows 약 25MB · 맥 약 17MB · llama.cpp 공식 릴리스) → 모델 파일(약 2.7GB · Hugging Face)
          받을 주소·크기·sha256 은 local_llm.json 에 적혀 있다. 크기나 sha256 이 다르면 쓰지 않는다. 끊기면 이어서 받는다.
     2. 서버 띄우기 — 대화를 처음 보낼 때 (ensure_running). 127.0.0.1 의 빈 포트 · 띄울 때마다 새로 만든 키.
          한동안 쓰지 않으면 llama-server 가 모델을 메모리에서 내리고(--sleep-idle-seconds), 다음 질문 때 다시 올린다.
+         계산하는 곳은 llama-server 가 고른다 — Windows 묶음은 CPU, 맥 묶음은 GPU(Metal)를 먼저 쓴다.
     3. 끄기 — 앱(사이드카)이 끝날 때 (stop · atexit). Windows 는 Job Object 로 묶어 사이드카가 강제로 끝나도 같이 끝난다.
+         맥에는 그런 묶음이 없어 앱을 켤 때(kill_stale) 지난번에 남은 것을 끈다.
+
+되는 PC — local_llm.json 의 server.builds 에 있는 것만 (win32-x64 · darwin-arm64). 새 OS 를 넣거나 버전을 올리면
+    tests/check_local_llm.py 로 실제로 받아 띄워 본다 (맥은 .github/workflows/macos.yml 이 돌린다).
 
 **llama-server 옵션 가운데 답에 영향을 주는 것은 `--reasoning off` 하나다** — 프롬프트 끝에 빈 생각 블록이 붙어 학습 때와 같아진다.
     AI 저장소의 재채점(scripts/eval_gguf.sh)도 같은 옵션으로 쟀다. 이 옵션을 빼면 정확도가 달라진다.
 
-파일 — 전부 DATA_DIR/llm 아래 (설치본: %LOCALAPPDATA%\\kr.univus.desktop\\data\\F9_Chat_agent\\data\\llm)
+파일 — 전부 DATA_DIR/llm 아래 (설치본: %LOCALAPPDATA%\\kr.univus.desktop\\data\\F9_Chat_agent\\data\\llm ·
+       맥은 ~/Library/Application Support/kr.univus.desktop/data/F9_Chat_agent/data/llm)
     model/<파일>.gguf (+ <파일>.gguf.ok)   server/<버전>/…(+ .ok)   server.log   server.pid
 
 개발·시험용 덮어쓰기 (.env 또는 환경변수 — config.setting)
@@ -61,14 +67,14 @@ USER_AGENT = "UnivUs-desktop"
 TEXT = {
     "absent": "대화 모델이 아직 없습니다 — 대화 화면에서 모델을 내려받으세요",
     "downloading": "대화 모델을 내려받는 중입니다 — 끝나면 바로 쓸 수 있습니다",
-    "no_build": "이 PC 에서는 내장 모델을 아직 쓸 수 없습니다 (지원: Windows 64비트)",
+    "no_build": "이 PC 에서는 내장 모델을 쓸 수 없습니다 (되는 곳: Windows 64비트 · Apple 칩이 든 맥)",
     "no_url": "내려받을 모델 주소가 아직 정해지지 않았습니다",
     "disk": "디스크 공간이 부족합니다",
     "cut": "내려받기가 중간에 끊겼습니다 — 다시 누르면 이어서 받습니다",
     "size": "내려받은 파일의 크기가 다릅니다 — 다시 시도하세요",
     "hash": "내려받은 파일이 원본과 다릅니다 — 다시 시도하세요",
     "net": "내려받지 못했습니다 — 인터넷 연결을 확인하고 다시 시도하세요",
-    "archive": "llama-server 묶음을 풀지 못했습니다",
+    "archive": "내려받은 실행 파일의 압축을 풀지 못했습니다 — 다시 시도하세요",
     "start": "대화 모델을 시작하지 못했습니다",
 }
 
@@ -522,24 +528,28 @@ def _close_job(job: Any) -> None:
             pass
 
 
-def _kill_stale() -> None:
-    """맥·리눅스 — 지난 실행이 강제로 끝나며 남긴 llama-server 가 있으면 끈다 (Windows 는 Job 이 막는다)."""
+def kill_stale() -> None:
+    """맥·리눅스 — 지난 실행이 강제로 끝나며 남긴 llama-server 가 있으면 끈다 (Windows 는 Job 이 막는다).
+    앱을 켤 때(백엔드 main.lifespan → api.on_launch)와 새로 띄우기 직전에 부른다 — 켤 때 끄지 않으면 다음 대화까지 메모리를 쥔 채 남는다."""
     pidfile = base_dir() / "server.pid"
     if sys.platform != "win32" and pidfile.is_file():
         try:
+            from osenv import process_path                 # C0 — 맥의 ps 가 긴 경로를 자르지 않게 부르는 법은 거기 한 곳에
             pid = int(pidfile.read_text(encoding="utf-8").strip())
-            name = subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True, timeout=5).stdout
-            if "llama-server" in name:
+            if (process_path(pid) or "").rsplit("/", 1)[-1] == "llama-server":
                 os.kill(pid, 15)
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except (ImportError, OSError, ValueError):
             pass
-    pidfile.unlink(missing_ok=True)
+    try:
+        pidfile.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _spawn() -> None:
     exe, model = server_exe(), model_path()
     assert exe is not None and model is not None
-    _kill_stale()
+    kill_stale()
     base_dir().mkdir(parents=True, exist_ok=True)
     log_path = base_dir() / "server.log"
     try:
