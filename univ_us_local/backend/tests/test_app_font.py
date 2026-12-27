@@ -1,4 +1,6 @@
-"""앱 글꼴의 고정 주소(/fonts/pretendard.woff2) — 앱 빌드에 들어가지 않는 화면(F5 공부 캘린더)이 같은 글꼴을 쓴다 (2026-12-27)."""
+"""앱 글꼴의 고정 주소(/fonts/pretendard.woff2) — 앱 빌드에 들어가지 않는 화면(F5 공부 캘린더)이 같은 글꼴을 쓴다 (2026-12-27).
+화면 파일의 종류(Content-Type)도 여기서 본다."""
+import mimetypes
 import sys
 from pathlib import Path
 
@@ -31,3 +33,12 @@ def test_built_font_first_then_package(tmp_path, monkeypatch):
     built = _put(tmp_path, BUILT)
     font = main.app_font()
     assert Path(font.path) == built and font.media_type == "font/woff2"
+
+
+def test_screen_files_keep_their_type_whatever_the_pc_says():
+    """다른 프로그램이 레지스트리의 파일 종류를 바꿔 둔 PC — 그대로 쓰면 창이 모양 없이 뜬다."""
+    for ext in (".css", ".js", ".txt", ".svg"):
+        mimetypes.add_type("application/x-broken", ext)
+    main._screen_types()
+    assert {e: mimetypes.guess_type("x" + e)[0] for e in (".css", ".js", ".txt", ".svg", ".woff2")} == {
+        ".css": "text/css", ".js": "text/javascript", ".txt": "text/plain", ".svg": "image/svg+xml", ".woff2": "font/woff2"}

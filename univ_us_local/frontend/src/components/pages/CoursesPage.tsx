@@ -340,7 +340,7 @@ function MaterialRow({ m, onDelete, busy }: { m: MaterialItem; onDelete: () => v
         type="button"
         className="min-w-0 flex-1 text-left"
         onClick={() => navigateQuery({ file: m.id }, "push")}
-        title={m.viewable ? "앱 안에서 열기" : "이 형식은 내려받아서 봅니다"}
+        title={m.viewable ? "앱 안에서 열기" : m.missing ? "파일 없음" : "이 형식은 내려받아서 봅니다"}
       >
         <span className="block truncate text-[14px] font-semibold hover:text-primary">{m.title}</span>
         <span className="block truncate text-[12px] text-faint">
@@ -357,15 +357,18 @@ function MaterialRow({ m, onDelete, busy }: { m: MaterialItem; onDelete: () => v
       </Chip>
       {m.state !== "ok" && <StatusBadge tone={STATE_TONE[m.state]}>{m.stateLabel}</StatusBadge>}
       <span className="flex flex-none items-center gap-1">
-        <a
-          className="btn btn-ghost btn-icon btn-sm"
-          href={m.downloadUrl}
-          download={m.title}
-          aria-label={`${m.title} 내려받기`}
-          title="내려받기"
-        >
-          <DownloadSimpleIcon aria-hidden />
-        </a>
+        {/* 파일이 없는 자료는 내려받을 것이 없다 — 맥에서는 서버의 오류 글이 그 이름으로 저장된다 */}
+        {!m.missing && (
+          <a
+            className="btn btn-ghost btn-icon btn-sm"
+            href={m.downloadUrl}
+            download={m.title}
+            aria-label={`${m.title} 내려받기`}
+            title="내려받기"
+          >
+            <DownloadSimpleIcon aria-hidden />
+          </a>
+        )}
         {m.eclassUrl && (
           <a
             className="btn btn-ghost btn-icon btn-sm"
@@ -443,10 +446,12 @@ function SourceViewer() {
                 e클래스에서 보기
               </a>
             )}
-            <a className="btn btn-primary" href={m.downloadUrl} download={m.title}>
-              <DownloadSimpleIcon aria-hidden />
-              내려받기
-            </a>
+            {!m.missing && (
+              <a className="btn btn-primary" href={m.downloadUrl} download={m.title}>
+                <DownloadSimpleIcon aria-hidden />
+                내려받기
+              </a>
+            )}
           </>
         )
       }
@@ -466,7 +471,13 @@ function SourceViewer() {
         <div className="grid place-items-center rounded-lg border border-border bg-surface-2 p-10 text-center text-[14px] text-muted">
           <div>
             <CategoryIcon of={fileMark(m.ext)} className="mx-auto mb-2 size-10" />
-            <b className="text-text">{m.ext}</b> 는 앱 안에서 바로 열 수 없습니다 — 내려받아서 보세요.
+            {m.missing ? (
+              m.note
+            ) : (
+              <>
+                <b className="text-text">{m.ext}</b> 파일은 앱 안에서 바로 열 수 없습니다 — 내려받아서 보세요.
+              </>
+            )}
             <p className="mt-1 text-[13px]">
               {pagesText(m)} · {sizeText(m)}
             </p>

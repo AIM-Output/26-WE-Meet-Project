@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hmac
+import mimetypes
 import sys
 import time
 import traceback
@@ -277,6 +278,15 @@ def app_font() -> FileResponse:
     raise HTTPException(404, "앱 글꼴이 없습니다")
 
 
+def _screen_types() -> None:
+    """화면 파일의 종류를 PC 설정에 맡기지 않는다 — Windows 의 파이썬은 레지스트리에서 읽는데, 편집기 같은 프로그램이 그 값을 바꿔 둔 PC 가 있다.
+    .css 가 다른 종류로 나가면 창이 모양 없이 뜨고, .txt(화면 이동용 자료)가 그러면 화면을 옮길 때마다 통째로 다시 읽는다."""
+    for ext, kind in {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".txt": "text/plain", ".json": "application/json",
+                      ".svg": "image/svg+xml", ".ico": "image/x-icon", ".png": "image/png", ".woff2": "font/woff2"}.items():
+        mimetypes.add_type(kind, ext)
+
+
+_screen_types()
 if C.FRONTEND_OUT.exists():
     app.mount("/", StaticFiles(directory=str(C.FRONTEND_OUT), html=True), name="frontend")
 else:

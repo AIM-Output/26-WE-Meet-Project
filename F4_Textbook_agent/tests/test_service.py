@@ -1,5 +1,6 @@
 """화면이 받는 모양 — 과목 요약 · 자료 한 줄 · 직접 추가 · 삭제 · 파일 열기 (F4-S01·S02·S05 · R02·R08)."""
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -251,9 +252,29 @@ def test_detail_lists_same_activity(db):
 
 
 def test_media_types():
-    assert service.media_type(".pdf") == "application/pdf"
-    assert service.media_type(".hwp") == "application/x-hwp"
-    assert service.media_type(".unknown") == "application/octet-stream"
+    assert service.media_type(Path("없는 파일"), ".pdf") == "application/pdf"          # 글자 파일만 열어 본다
+    assert service.media_type(Path("없는 파일"), ".hwp") == "application/x-hwp"
+    assert service.media_type(Path("없는 파일"), ".unknown") == "application/octet-stream"
+
+
+@pytest.mark.parametrize("ext", sorted(service._TEXTY))
+def test_text_files_open_as_text_in_their_own_charset(tmp_path, ext):
+    """글자 파일은 언제나 text/plain — text/csv 로 주면 Windows 앱 창이 그리지 않고 내려받는다. 메모장으로 만든 한글(CP949)도 깨지지 않게."""
+    f = tmp_path / f"자료{ext}"
+    f.write_text("이름,점수\n홍길동,95\n", encoding="utf-8")
+    assert service.media_type(f, ext) == "text/plain; charset=utf-8"
+    f.write_text("이름,점수\n홍길동,95\n", encoding="cp949")
+    assert service.media_type(f, ext) == "text/plain; charset=euc-kr"
+    f.write_text("이름,점수\n", encoding="utf-16")
+    assert service.media_type(f, ext) == "text/plain; charset=utf-16"
+
+
+def test_charset_is_right_when_the_sample_ends_inside_a_letter(tmp_path):
+    f = tmp_path / "긴 글.txt"
+    for codec, charset in (("utf-8", "utf-8"), ("cp949", "euc-kr")):
+        for pad in range(3):                                   # 앞 64KB 의 끝이 한글 한 글자의 가운데에 걸리는 경우
+            f.write_bytes(b"a" * pad + ("가" * 40000).encode(codec))
+            assert service.media_type(f, ".txt") == f"text/plain; charset={charset}"
 
 
 def test_safe_name_nfc():

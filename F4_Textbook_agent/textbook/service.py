@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import codecs
 import mimetypes
 import re
 import sqlite3
@@ -50,23 +51,37 @@ ATTENTION_STATES = ("locked", "missing")
 # 앱 안에서 바로 열리는 확장자. 나머지는 '내려받기'만 보여 준다 (브라우저가 못 그리면 빈 화면이 된다).
 VIEWABLE_EXT = {".pdf", ".txt", ".md", ".csv", ".py", ".c", ".cpp", ".h", ".java"}
 _MIME = {
-    ".pdf": "application/pdf", ".md": "text/markdown; charset=utf-8", ".txt": "text/plain; charset=utf-8",
-    ".csv": "text/csv; charset=utf-8", ".hwp": "application/x-hwp", ".hwpx": "application/hwp+zip",
+    ".pdf": "application/pdf", ".hwp": "application/x-hwp", ".hwpx": "application/hwp+zip",
     ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     ".ppt": "application/vnd.ms-powerpoint", ".doc": "application/msword", ".xls": "application/vnd.ms-excel",
-    ".ipynb": "application/json", ".zip": "application/zip",
+    ".zip": "application/zip",
 }
 _TEXTY = {".txt", ".md", ".csv", ".py", ".c", ".cpp", ".h", ".java", ".ipynb"}
 _SPLIT = re.compile(r"^(?P<short>.+?)(?:\[(?P<section>[^\]]*)\])?\s*(?:\((?P<code>[^)]*)\))?\s*$")
 
 
-def media_type(ext: str) -> str:
-    if ext in _MIME:
-        return _MIME[ext]
-    guess, _ = mimetypes.guess_type("x" + ext)
-    return guess or ("text/plain; charset=utf-8" if ext in _TEXTY else "application/octet-stream")
+def _charset(path: Path) -> str:
+    """글자 파일의 저장 방식 — 메모장이나 예전 편집기로 만든 한글 파일은 EUC-KR(CP949)이라 UTF-8 로 열면 한글이 모두 깨진다."""
+    with open(path, "rb") as f:
+        head = f.read(65536)
+    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "utf-16"
+    for charset, codec in (("utf-8", "utf-8"), ("euc-kr", "cp949")):
+        try:
+            codecs.getincrementaldecoder(codec)().decode(head)      # 끝이 글자 중간에서 잘려도 괜찮다
+            return charset
+        except UnicodeDecodeError:
+            pass
+    return "utf-8"
+
+
+def media_type(path: Path, ext: str) -> str:
+    """원문을 열 때 알려 줄 종류. 글자 파일은 언제나 text/plain 이다 — text/csv 로 주면 Windows 의 앱 창은 그리지 않고 내려받아서 빈 칸만 남는다."""
+    if ext in _TEXTY:
+        return f"text/plain; charset={_charset(path)}"
+    return _MIME.get(ext) or mimetypes.guess_type("x" + ext)[0] or "application/octet-stream"
 
 
 def _split_course(name: str) -> dict:
@@ -347,7 +362,7 @@ def file_target(con: sqlite3.Connection, material_id: str) -> tuple[Path, str, s
     path = catalog.material_path(row)
     if not path.is_file():
         raise NotFound(f"파일을 찾지 못했습니다: {row['title']}")
-    return path, row["title"], media_type(row["ext"])
+    return path, row["title"], media_type(path, row["ext"])
 
 
 # ---------------------------------------------------------------- 직접 추가·삭제

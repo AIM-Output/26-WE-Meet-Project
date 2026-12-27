@@ -139,7 +139,7 @@ F5(`exams.scope`)가 이 표를 직접 읽어서 이름을 바꾸지 않았다. 
 | `POST /api/materials?course=&name=` | 직접 추가 — **요청 본문이 파일 그대로** |
 | `GET /api/materials/{id}` | 자료 하나 (같은 활동의 다른 파일·중복 여부·보관 경로·원본 경로) |
 | `DELETE /api/materials/{id}` | 직접 추가분과 `e클래스에서 내려감` 보관본만 삭제 (e클래스에 아직 있는 자료는 409) |
-| `GET /api/materials/{id}/file?download=1` | 원문 열기(inline) / 내려받기(attachment). Range 지원 |
+| `GET /api/materials/{id}/file?download=1` | 원문 열기(inline) / 내려받기(attachment). Range 지원. 글자 파일(txt·csv·md·코드)은 언제나 `text/plain` 에 파일의 저장 방식(UTF-8 · EUC-KR · UTF-16)을 붙여 준다 — 메모장으로 만든 한글이 깨지지 않고, csv 도 앱 창에서 열린다(2026-12-27) |
 
 자료 한 줄의 시간 정보: `uploadedAt`(e클래스에 올라온 시각, 모르면 null) · `uploadedFrom`(`file`|`post`) ·
 `timeAt`·`timeBasis`(`uploaded`|`added`|`collected` — 화면에 보이는 시각과 그 근거). 과목에는 `lastUploadedAt`.
