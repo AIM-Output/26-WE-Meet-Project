@@ -8,8 +8,8 @@
 
 ```
 univ_us_local/
-├── backend/            FastAPI (127.0.0.1:<빈 포트>, 개발 모드 8020) — /api + 프론트 정적 서빙
-│   ├── desktop.py      사이드카 진입점 — 앱 데이터 폴더·빈 포트·세션 쿠키·Chromium 첫 실행 내려받기 · --run-module
+├── backend/            FastAPI (127.0.0.1:<지난번 포트 · 없으면 빈 포트>, 개발 모드 8020) — /api + 프론트 정적 서빙
+│   ├── desktop.py      사이드카 진입점 — 앱 데이터 폴더·지난번 포트 다시 쓰기·세션 쿠키·Chromium 첫 실행 내려받기 · --run-module
 │   ├── app/main.py     라우트 (courses / status / sync) + C1·F6·C3·C2·F1·F2·F3·F4·F5·F7·F8·F11·F12·C4 라우터 include + 캘린더 소스 배선 · 앱 세션 확인
 │   ├── app/login_creds.py ../C3_Login_agent 의 API(login.api)를 붙인다 — 자동 로그인 정보 저장·지우기 (C3)
 │   ├── app/calendar_events.py ../C1_Calendar_agent 의 API(calendar_core.api)를 붙인다 — /api/events · 내 일정·할 일 (C1)

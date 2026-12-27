@@ -80,6 +80,17 @@ def test_session_flow(sidecar):
     assert p.wait(timeout=20) == 0
 
 
+def test_second_start_uses_the_same_address(tmp_path):
+    """앱을 다시 켜도 화면 주소가 같다 — 창에 저장된 보기·정렬·접힘이 그대로 남는다 (2026-12-27)."""
+    ports = []
+    for _ in range(2):
+        p, ready = _spawn(tmp_path)
+        ports.append(ready["port"])
+        p.stdin.close()
+        assert p.wait(timeout=20) == 0
+    assert ports[0] == ports[1]
+
+
 @pytest.mark.parametrize("nxt, want", [
     ("/exams?tab=plan", "/exams?tab=plan"),        # 앱이 다시 띄운 뒤 보던 화면으로
     ("//evil.example/x", "/"),                     # 다른 사이트로 보내는 주소는 받지 않는다

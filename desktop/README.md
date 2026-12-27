@@ -6,7 +6,7 @@
 
 ```
 UnivUs (Tauri, Rust)                         univus-backend (PyInstaller onedir, Python)
- ├ 시작 화면(splash) ─ 실행 ─────────────────▶ desktop.py: 앱 데이터 폴더 · 빈 포트 · FastAPI
+ ├ 시작 화면(splash) ─ 실행 ─────────────────▶ desktop.py: 앱 데이터 폴더 · 지난번 포트(없으면 빈 포트) · FastAPI
  │                     ◀── UNIVUS_READY {launchUrl} (표준출력)
  ├ 창 → http://127.0.0.1:<포트>/desktop/launch?code=… → 세션 쿠키(HttpOnly) → 대시보드
  ├ 트레이: 열기 · 로그인할 때 실행 · 종료          수집기·로그인 창·예약 실행 = 같은 실행 파일 --run-module eclass …
@@ -30,7 +30,9 @@ UnivUs (Tauri, Rust)                         univus-backend (PyInstaller onedir,
   폴더가 있는지만 보지 않는다 — Playwright 는 판마다 정해진 Chromium 만 띄워서(`chromium-1255` 처럼 폴더 이름 끝이 판 번호) 예전 판 폴더가 남아 있어도 쓸 수 없다. 받기에 성공하면 그때의 판 목록 해시를 `pw-browsers/.univus-browsers` 에 적고, 실행할 때마다 지금 것과 견준다(`desktop.py` `_ensure_browsers`, 2026-11-30). 옛 판 폴더는 Playwright 가 지운다.
 - **대화 모델**(F9): 대화 화면에서 `모델 내려받기`를 눌렀을 때만 받는다 — 모델 약 2.7GB + `llama-server` 약 25MB 를 `F9_Chat_agent/data/llm/` 에, 크기·sha256 을 확인하고.
   대화를 처음 보낼 때 사이드카가 `llama-server` 를 127.0.0.1 의 빈 포트에 띄우고(띄울 때마다 새 키), 앱이 끝나면 같이 끈다. 자세한 것은 [F9_Chat_agent/README.md](../F9_Chat_agent/README.md).
-- **보안**: 서버는 127.0.0.1 의 빈 포트에만 열리고, 앱 창이 가진 세션 쿠키가 없으면 모든 요청에 403 —
+- **주소**: 켤 때마다 같은 포트를 쓴다(앱 데이터 폴더의 `ports.txt` — 다른 프로그램이 쓰고 있으면 빈 포트로 뜨고, 다음에 비면 되돌아온다).
+  화면이 기억하는 보기 · 정렬 · 접힘은 창의 localStorage 에 있고 그 자리는 주소마다 따로라서, 포트가 바뀌면 처음 상태로 열린다(2026-12-27).
+- **보안**: 서버는 127.0.0.1 에만 열리고, 앱 창이 가진 세션 쿠키가 없으면 모든 요청에 403 —
   같은 PC 의 다른 프로그램·브라우저 탭이 성적·일정·로그인 세션을 다루는 API 를 부를 수 없다. 대시보드에는 Tauri API 를 열지 않는다.
 - **창 닫기 = 트레이로 숨기기** (예약 수집·마감 알림은 계속). 완전히 끝내려면 트레이 → 종료. 두 번 실행하면 떠 있는 창을 앞으로.
 - **사이드카가 뜻밖에 끝나면** 창이 시작 화면("다시 시작하는 중")으로 돌아가 사이드카를 다시 띄우고, 준비되면 보던 화면으로 돌아간다
@@ -90,7 +92,7 @@ tauri dev ─ beforeDevCommand ─▶ next dev 127.0.0.1:3000 (univ_us_local/fro
 | 식별자 | `kr.univus.desktop` | `kr.univus.desktop.dev` (`tauri.dev.conf.json`) — 설치본이 떠 있어도 따로 뜬다, WebView2 프로필도 따로 |
 | 데이터 | `%LOCALAPPDATA%\kr.univus.desktop\data` | `desktop/.dev-data` (git 제외) |
 | 화면 | 묶은 `frontend/out` | next dev (`:3000`) |
-| 백엔드 | 사이드카 실행 파일, 빈 포트 | 저장소 소스(`desktop/sidecar/.venv`), 포트 `8020` 고정 (`next.config.ts` 의 `BACKEND_URL` 기본값과 같아야 한다) |
+| 백엔드 | 사이드카 실행 파일, 지난번 포트(없으면 빈 포트) | 저장소 소스(`desktop/sidecar/.venv`), 포트 `8020` 고정 (`next.config.ts` 의 `BACKEND_URL` 기본값과 같아야 한다) |
 | 로그인 창·수집기 | 같은 실행 파일 `--run-module` | 같은 venv python `-m` |
 | Chromium | 앱 데이터 폴더 `pw-browsers/` | `desktop/sidecar/.venv/pw-browsers` (첫 실행 때 받는다) |
 | 서버 로그 | `logs/backend.log` | tauri dev 터미널 |
