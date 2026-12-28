@@ -14,7 +14,9 @@
 
     desktop.py --run-module <모듈> [인자…]
         `python -m <모듈>` 과 같다(현재 폴더를 import 경로 맨 앞에). 기능별 .venv 가 없어서
-        수집기·로그인 창·예약 실행이 이 실행 파일을 다시 부른다 (osenv.module_cmd · register-task.ps1 -Command · launchd).
+        수집기·로그인 창·예약 실행이 이 실행 파일을 다시 부른다 (osenv.module_cmd · launchd).
+        Windows 의 예약 실행만은 작업 스케줄러가 앱 실행 파일(UnivUs.exe)을 같은 인자로 부르고, 그것이 이 실행 파일을
+        창 없이 띄운다 (register-task.ps1 -Launcher → desktop/src-tauri/src/main.rs 의 run_module_if_asked).
 
 개발 모드(`desktop/` 에서 npm run dev = tauri dev)는 Tauri 디버그 빌드가 이 파일을 desktop/sidecar/.venv 의 python 으로
     desktop.py --dev --data-root desktop/.dev-data --port 8020 --frontend-url http://127.0.0.1:3000

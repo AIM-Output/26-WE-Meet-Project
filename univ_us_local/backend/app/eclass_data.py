@@ -133,6 +133,11 @@ def start_sync() -> dict[str, Any]:
     return f6.start_sync()
 
 
+def upgrade_task() -> Optional[dict]:
+    """앞 버전이 등록해 둔 예약 실행을 창 없는 방식으로 다시 등록한다 (eclass/jobs.py) — 바꿀 것이 없으면 None. 앱이 시작하며 부른다."""
+    return f6.jobs.upgrade_task() if f6 else None
+
+
 def last_log_lines(n: int = 14) -> list[str]:
     return f6.last_log_lines(n) if f6 else []
 

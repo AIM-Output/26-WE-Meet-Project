@@ -62,6 +62,11 @@ def touch() -> None:
         pass
 
 
+def upgrade_task() -> Optional[dict]:
+    """앞 버전이 등록해 둔 예약 수집을 창 없는 방식으로 다시 등록한다 (bachelor/runner.py) — 바꿀 것이 없으면 None. 앱이 시작하며 부른다."""
+    return f1.runner.upgrade_task() if f1 else None
+
+
 def status() -> dict:
     if not f1:
         return {"available": False, "error": _error}

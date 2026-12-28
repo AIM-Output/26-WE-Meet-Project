@@ -27,7 +27,7 @@ TREES = [(REPO / a, f"univus/{a}") for a in AGENTS] + [
 SKIP_DIRS = {"data", "state", ".venv", "tests", "__pycache__", "node_modules", ".pytest_cache", "pw-browsers"}
 SKIP_FILES = {".env", ".gitignore"}
 SKIP_SUFFIX = {".cmd", ".command", ".ps1", ".pyc", ".lnk", ".log", ".db"}
-KEEP_FILES = {"register-task.ps1",                         # F1·F6 예약 켜기가 앱 안에서도 이 스크립트를 부른다 (-Command 로 앱 실행 파일)
+KEEP_FILES = {"register-task.ps1",                         # F1·F6 예약 켜기가 앱 안에서도 이 스크립트를 부른다 (-Launcher 로 앱 실행 파일 UnivUs.exe)
               "ocr_win.ps1"}                               # F1·F11·F12 수집기의 Windows 내장 OCR (osenv/ocr.py 가 -File 로)
 
 datas, sources = [], []

@@ -25,7 +25,7 @@ PROJECT_ROOT = ROOT.parent
 C0_AGENT_DIR = Path(os.environ.get("C0_AGENT_DIR") or PROJECT_ROOT / "C0_Platform_agent")
 if str(C0_AGENT_DIR) not in sys.path:
     sys.path.append(str(C0_AGENT_DIR))
-from osenv import FROZEN, browsers_dir, module_cmd, pid_alive, rotate_log, run_group, task_command  # noqa: E402,F401 — pid_alive 는 runs
+from osenv import FROZEN, browsers_dir, module_cmd, pid_alive, rotate_log, run_group, task_command, task_launcher  # noqa: E402,F401 — pid_alive 는 runs
 
 # C1 학기 규칙 (calendar_core.terms) — 오늘이 어느 학기인지는 학사일정으로 모든 기능이 같은 답을 쓴다 (전역 결정 G8)
 C1_AGENT_DIR = Path(os.environ.get("C1_AGENT_DIR") or PROJECT_ROOT / "C1_Calendar_agent")

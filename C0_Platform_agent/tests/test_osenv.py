@@ -18,6 +18,24 @@ def test_venv_python_posix(monkeypatch):
     assert osenv.venv_python(Path("x/.venv")) == Path("x/.venv/bin/python")
 
 
+def test_task_launcher_is_the_app_above_the_bundle(monkeypatch, tmp_path):
+    """Windows 설치본의 예약 실행은 콘솔이 없는 앱 실행 파일을 부른다 (터미널 창이 뜨지 않게) — 사이드카 폴더의 바로 위에 있다."""
+    bundle = tmp_path / "Uni Vus" / "sidecar"               # 빈칸이 든 경로 (사용자 이름)
+    bundle.mkdir(parents=True)
+    monkeypatch.setattr(osenv, "IS_WINDOWS", True)
+    monkeypatch.setattr(osenv, "FROZEN", True)
+    monkeypatch.setattr(osenv.sys, "executable", str(bundle / "univus-backend.exe"))
+    assert osenv.task_launcher() is None                    # 묶음만 따로 띄운 때 — 앱 실행 파일이 옆에 없다
+    app = bundle.parent / osenv.APP_EXE
+    app.write_bytes(b"")
+    assert osenv.task_launcher() == app
+    monkeypatch.setattr(osenv, "FROZEN", False)
+    assert osenv.task_launcher() is None                    # 개발 모드 — python 옆에 같은 이름이 있어도 앱이 아니다
+    monkeypatch.setattr(osenv, "FROZEN", True)
+    monkeypatch.setattr(osenv, "IS_WINDOWS", False)
+    assert osenv.task_launcher() is None                    # 맥은 launchd 가 사이드카를 바로 부른다 (터미널 창이 없다)
+
+
 def test_pid_alive_self():
     assert osenv.pid_alive(os.getpid())                     # 이 테스트를 돌리는 python
 

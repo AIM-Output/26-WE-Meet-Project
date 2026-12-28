@@ -29,7 +29,7 @@ F1_Bachelor_agent/
 ├── directory/homepages.json  단과대학·학부(과) 홈페이지 목록 스냅숏 (저장소에 넣어 둔다)
 ├── directory/aliases.json    프로필의 학과 이름이 목록 이름과 다른 곳(이름이 바뀐 학과 등) — 근거를 적어 손으로 관리
 ├── tests/                    pytest (날짜 파서·추출·병합·알림·LLM 검증·원천 4곳 · test_all_departments 전 학과 · test_rules_2026_11 추출 규칙)
-├── register-task.ps1         예약 수집 등록 (앱이 -Command 로 앱 실행 파일을 넘긴다)
+├── register-task.ps1         예약 수집 등록 (앱이 -Launcher 로 앱 실행 파일을 넘긴다 · 창 없이 돈다)
 ├── requirements.txt  .env.example
 └── data/  state/             (gitignore, 개발 기본값) 수집 결과 DB · 잠금·로그 — 앱은 앱 데이터 폴더에
 ```
@@ -54,7 +54,8 @@ python desktop/cli.py bachelor notify                # 때가 된 알림 배달 
 자동 수집 — **매일 08:00 한 번** (e클래스와 같은 규칙, 2026-10-01): 작업 스케줄러가 08:00 + 로그인할 때 + 놓친 시각은 켜지는 대로
 앱 실행 파일(`--run-module bachelor tick`)을 부르고, tick 은 오늘 08시 이후 성공한 수집(버튼 포함)이 있으면 건너뛴다.
 원천이 전부 실패하면(대개 인터넷) 5·15·45분 뒤 다시 시도한다(최대 3회, 그 사이 '지금 수집'이 성공하면 그만둠).
-앱 설정 › 수집 원천의 '예약 수집' 스위치로 켜고 끈다(`register-task.ps1` · 맥 launchd). 로그인 중에만 실행, 창 숨김.
+앱 설정 › 수집 원천의 '예약 수집' 스위치로 켜고 끈다(`register-task.ps1` · 맥 launchd). 로그인 중에만 실행하고 창이 뜨지 않는다 —
+작업 스케줄러가 부르는 앱 실행 파일(`UnivUs.exe`)이 수집기를 창 없이 띄운다(2026-12-28, 까닭과 0.3.2 까지의 방식은 [F6 AUTOMATION.md](../F6_Eclass_agent/AUTOMATION.md) '예약 등록').
 개발 모드(`npm run dev`)에서는 설치본 등록을 덮어쓰지 않게 예약 수집이 꺼져 있다.
 
 테스트: 이 폴더에서 `python -m pytest tests -q` (개발 venv `desktop/sidecar/.venv`)
