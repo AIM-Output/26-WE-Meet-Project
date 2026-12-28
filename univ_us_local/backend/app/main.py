@@ -11,6 +11,7 @@ from __future__ import annotations
 import hmac
 import mimetypes
 import sys
+import threading
 import time
 import traceback
 from contextlib import asynccontextmanager
@@ -26,13 +27,34 @@ from . import config as C
 from . import eclass_data, login_creds, student_profile, terms, updates
 
 
+def _upgrade_tasks() -> threading.Thread:
+    """앞 버전이 등록해 둔 예약 실행(e클래스 · 학사일정)을 창 없는 방식으로 다시 등록한다 — 앱을 올린 뒤 처음 켤 때 한 번.
+    앞 버전의 예약 실행은 Windows 11 에서 터미널 창이 수집 내내 화면에 떠 있었다 (2026-12-28 — C0 osenv.task_launcher).
+    등록 상태를 읽는 데만 몇 초가 걸려(PowerShell) 서버가 뜨는 것을 붙잡지 않게 따로 돈다. 켜 둔 것만 바꾸고, 결과는 backend.log 에."""
+    def work() -> None:
+        for name, upgrade in (("e클래스", eclass_data.upgrade_task), ("학사일정", academic.upgrade_task)):
+            try:
+                res = upgrade()
+            except Exception:                    # noqa: BLE001 — 못 바꿔도 예약 실행은 예전 방식 그대로 돈다
+                traceback.print_exc()
+                continue
+            if res:
+                print(f"{name} 예약 실행을 창 없는 방식으로 다시 등록: {'됨' if res.get('ok') else '안 됨'} — {res.get('output') or ''}",
+                      file=sys.stderr, flush=True)
+
+    thread = threading.Thread(target=work, name="upgrade-tasks", daemon=True)
+    thread.start()
+    return thread
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # 다른 기능처럼 '못 해도 서버는 뜬다' — 여기서 죽으면 앱이 재시작만 반복하다 전체가 멈춘다
     for step in (calendar_events.init,           # C1: 표 만들기 · 옛 자리(univ_us_local/data)의 일정 DB 옮기기
                  student_profile.migrate_legacy,  # 예전 kv 프로필이 남아 있으면 C2 로 옮긴다 (한 번)
                  attendance.on_launch,            # F3: '기본값을 출석으로'가 켜져 있으면 지금까지 끝난 수업 중 빈 것을 출석으로
-                 chat.on_launch):                 # F9: 지난번에 강제로 끝나며 남은 대화 모델 서버 끄기 (맥)
+                 chat.on_launch,                  # F9: 지난번에 강제로 끝나며 남은 대화 모델 서버 끄기 (맥)
+                 _upgrade_tasks):                 # F1·F6: 앞 버전이 등록한 예약 실행을 창 없는 방식으로 (Windows · 따로 돈다)
         try:
             step()
         except Exception:                        # noqa: BLE001

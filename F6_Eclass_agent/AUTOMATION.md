@@ -32,12 +32,17 @@
 ### 예약 등록
 
 앱 **수집 원천 → e클래스 → 예약 실행 `켜기`** 가 앱 번들 안의 `register-task.ps1` 에 앱 실행 파일을 넘겨 등록한다
-(`-Command "& '<앱 실행 파일>' --run-module eclass tick --log '…'"`). 주기를 바꾸면(2·4·6·12시간) 다시 등록하고, `끄기` 가 해제한다.
+(`-Launcher "<…\UnivUs.exe>" -Log "<…\sync.log>"` → 작업의 동작은 `"<…\UnivUs.exe>" --run-module eclass tick --log "…"`). 주기를 바꾸면(2·4·6·12시간) 다시 등록하고, `끄기` 가 해제한다.
 개발 모드(`npm run dev`)에서는 설치본 등록을 덮어쓰지 않게 예약 실행이 꺼져 있다.
 
 - 작업 이름 `UnivUs-F6-Eclass-Sync`. 예전 `eClass-Agent-Sync`(eclass_agent 시절)가 있으면 등록할 때 지운다.
 - **정각 트리거** 00·04·08·12·16·20시 + **로그인할 때**(2분 뒤) + 놓쳤으면 **켜지는 대로**(StartWhenAvailable)
 - 로그인되어 있을 때만 실행 → **Windows 비밀번호는 저장하지 않음**, 창도 안 뜸. 로그: `state\sync.log`
+- **창이 뜨지 않는 까닭** (2026-12-28): 작업 스케줄러가 부르는 것은 창이 없는 프로그램인 앱 실행 파일(`UnivUs.exe`)이다. `--run-module` 로 불리면 앱을 띄우지 않고
+  수집기(`sidecar\univus-backend.exe`)를 창 없이 띄운 뒤, 끝나기를 기다렸다가 같은 종료 코드로 끝난다(`desktop/src-tauri/src/main.rs` 의 `run_module_if_asked`).
+  앱이 켜져 있든 꺼져 있든 돌고, 이 실행 파일이 끝나면(설치 프로그램이 끝낼 때) 수집기도 함께 끝난다.
+  0.3.2 까지는 `powershell.exe -WindowStyle Hidden -Command "& '<수집기>' …"` 로 불렀다 — Windows 11 의 기본 터미널(Windows 터미널)에서는 숨기라는 말이 먹히지 않아
+  수집하는 동안(재시도까지 가면 한 시간 넘게) 터미널 창이 떠 있었다. 그때 켜 둔 예약은 새 버전의 앱을 처음 켤 때 같은 주기로 저절로 다시 등록된다(`jobs.upgrade_task`).
 - 즉시 한 번: `Start-ScheduledTask -TaskName UnivUs-F6-Eclass-Sync` / 상태: `Get-ScheduledTaskInfo -TaskName UnivUs-F6-Eclass-Sync`
 
 > 앱을 다른 곳에 다시 설치하면 작업이 옛 경로를 가리켜 실패한다(`0x8007010B`). 수집 원천 화면에 '경로 확인'이 뜨면 `다시 등록`.
@@ -68,7 +73,8 @@
 대시보드 버튼·예약 실행·명령줄(`cli.py eclass sync`)이 전부 `state\sync.lock`(pid) 으로 서로를 확인한다. 뒤의 것이 `exit 3` 으로 물러나고 로그에 "이미 실행 중" 한 줄만 남는다.
 예약 실행이 도는 동안 대시보드는 "예약 동기화 진행 중…" 으로 보여 주고, 끝나면 결과(`state\runs.jsonl`)를 읽는다.
 
-> 작업 스케줄러의 `LastTaskResult` 는 `powershell -Command` 래퍼 때문에 0 아니면 **1** 로만 보인다. 실제 결과는 수집 원천의 **최근 실행**(= `state\runs.jsonl`)을 본다.
+> 작업 스케줄러의 `LastTaskResult` 는 마지막 수집의 종료 코드 그대로다(0 성공 · 1 오류 · 2 로그인 필요 · 3 건너뜀 · 4 네트워크 오류 · **127** 은 앱 실행 파일이 수집기를 띄우지 못한 것).
+> 0.3.2 까지 등록한 작업은 `powershell -Command` 래퍼 때문에 0 아니면 **1** 로만 보인다. 어느 쪽이든 자세한 결과는 수집 원천의 **최근 실행**(= `state\runs.jsonl`)을 본다.
 
 ### 실패를 숨기지 않는다 (F6-R15 · 11-7)
 

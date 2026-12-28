@@ -30,7 +30,8 @@
     ; CheckIfAppIsRunning 은 Tauri 의 설치 틀에 든 매크로다 — 틀은 이 훅 다음에야 부른다
     !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
     !insertmacro UNIVUS_CLEAR_SIDECAR
-    ; 그래도 남아 있으면 앱 없이 예약 수집이 도는 것 — 같은 방법으로 묻고 끝낸다
+    ; 그래도 남아 있으면 앞 버전(0.3.2 까지)이 등록한 예약 수집이 앱 없이 도는 것 — 같은 방법으로 묻고 끝낸다.
+    ; 지금 방식의 예약 수집은 앱 실행 파일이 띄우므로 위에서 앱과 함께 끝난다(main.rs run_module_if_asked — 앱 실행 파일이 끝나면 수집기도 끝난다)
     ${If} ${FileExists} "$INSTDIR\sidecar\univus-backend.exe"
       !insertmacro CheckIfAppIsRunning "$INSTDIR\sidecar\univus-backend.exe" "${PRODUCTNAME}"
       !insertmacro UNIVUS_CLEAR_SIDECAR
@@ -39,8 +40,8 @@
 !macroend
 
 ; ── 앱을 지우면 예약 실행도 지운다 ──
-; 앱을 지우면 앱이 등록해 둔 예약 실행(작업 스케줄러)도 함께 지운다. 남겨 두면 없어진 실행 파일을 몇 시간마다 계속 부르고
-; 그때마다 검은 창이 잠깐 뜬다.
+; 앱을 지우면 앱이 등록해 둔 예약 실행(작업 스케줄러)도 함께 지운다. 남겨 두면 없어진 실행 파일을 몇 시간마다 계속 부른다
+; (0.3.2 까지 등록한 것은 PowerShell 을 거쳐서, 그때마다 검은 창도 잠깐 뜬다).
 ;
 ; 새 버전을 깔면서 '제거 후 설치'를 고른 때(기본값)에는 지우지 않는다 — 켜 둔 예약이 말없이 꺼지기 때문이다.
 ; 사용자가 직접 지우면 제거 프로그램이 임시 폴더로 옮겨 가서 돌고($EXEDIR 이 설치 폴더가 아니다),

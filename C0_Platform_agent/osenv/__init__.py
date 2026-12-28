@@ -14,7 +14,8 @@
 의 python 으로 desktop.py)든, 자식 프로세스(수집기·로그인 창·예약 실행)는 **지금 도는 python 을 다른 모드로** 띄운다.
     FROZEN                    묶인 실행 파일로 도는 중인가
     module_cmd(mod, *args)    <python> -X utf8 -m mod … / 묶였으면 <실행 파일> --run-module mod … (univ_us_local/backend/desktop.py)
-    task_command(mod, *args)  작업 스케줄러용 PowerShell 명령 (register-task.ps1 -Command)
+    task_launcher()           Windows 예약 실행이 부를 창 없는 실행 파일 — 설치된 앱의 UnivUs.exe (register-task.ps1 -Launcher). 없으면 None
+    task_command(mod, *args)  그것이 없을 때(개발 모드)의 작업 스케줄러용 PowerShell 명령 (register-task.ps1 -Command)
     browsers_dir()            Playwright Chromium 자리 — PLAYWRIGHT_BROWSERS_PATH(앱 데이터 폴더) 또는 지금 python 의 venv/pw-browsers
     appdata                   앱 데이터 폴더 (osenv/appdata.py)
 
@@ -59,8 +60,26 @@ def module_cmd(module: str, *args: str) -> list[str]:
     return [sys.executable, "-X", "utf8", "-m", module, *args]
 
 
+APP_EXE = "UnivUs.exe"                                    # 앱 실행 파일 이름 (desktop/src-tauri/tauri.conf.json 의 mainBinaryName)
+
+
+def task_launcher() -> Optional[Path]:
+    """Windows 예약 실행(작업 스케줄러)이 부를 **창 없는** 실행 파일 — 설치된 앱의 UnivUs.exe. 없으면 None.
+    작업 스케줄러가 콘솔 프로그램(이 묶인 실행 파일 · powershell)을 부르면 Windows 가 콘솔 창을 만든다. Windows 11 에서는 그것이
+    Windows 터미널 창이고 `-WindowStyle Hidden` 으로도 숨겨지지 않아 수집 내내 화면에 떠 있었다 (2026-12-28 실측).
+    앱 실행 파일은 콘솔이 없는 프로그램이고, `--run-module …` 로 부르면 앱을 띄우지 않고 이 실행 파일(사이드카)을 같은 인자로
+    창 없이 띄운 뒤 그 종료 코드로 끝난다 (desktop/src-tauri/src/main.rs run_module_if_asked).
+    설치 폴더에서 앱 실행 파일은 사이드카 폴더의 바로 위에 있다 (tauri.conf.json resources). 개발 모드나 묶음만 따로 띄운 때에는
+    그 자리에 없다 → None, 부르는 쪽은 task_command 로 간다."""
+    if not (IS_WINDOWS and FROZEN):
+        return None
+    exe = Path(sys.executable).parent.parent / APP_EXE
+    return exe if exe.is_file() else None
+
+
 def task_command(module: str, *args: str) -> str:
     """Windows 작업 스케줄러(register-task.ps1 -Command)가 부를 PowerShell 명령 — module_cmd 를 `& '<실행 파일>' …` 로.
+    설치된 앱은 이것을 쓰지 않는다(task_launcher) — 숨긴 powershell 을 거치는 길이라 Windows 11 에서는 터미널 창이 보인다.
     묶인 앱이면 `& '<앱 실행 파일>' --run-module <mod> …`. 작업은 환경변수 없이 돌고 WorkingDirectory 가 기능 폴더다."""
     exe, *rest = module_cmd(module, *args)
     q = lambda s: "'" + str(s).replace("'", "''") + "'"   # noqa: E731 — PowerShell 작은따옴표 문자열
@@ -215,5 +234,5 @@ def kill_children() -> None:
 
 atexit.register(kill_children)
 
-__all__ = ["IS_WINDOWS", "IS_MAC", "NO_WINDOW", "FROZEN", "venv_python", "module_cmd", "task_command", "browsers_dir",
+__all__ = ["IS_WINDOWS", "IS_MAC", "NO_WINDOW", "FROZEN", "venv_python", "module_cmd", "task_launcher", "task_command", "browsers_dir",
            "INSTALLING_MARK", "chromium_state", "process_path", "pid_alive", "rotate_log", "run_group", "kill_children"]

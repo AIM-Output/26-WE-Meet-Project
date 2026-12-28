@@ -26,7 +26,7 @@ F6_Eclass_agent/
 │   ├── api.py               FastAPI 라우터 (univ_us_local 이 include)
 │   └── __main__.py          명령줄
 ├── tests/                   pytest (날짜·캘린더·퀴즈 해석 · 네 언어 과제 화면 · 완료 판정 · 동영상 진도 짝짓기 · 과목 목록 · 원장 반영 · 알림 시점 · 주기·잠금·재시도 사슬 · 첨부 재시도 · 새 글·자료 피드 · 앱 모드 실행 인자 · 학기 넘김 `test_semesters.py`)
-├── register-task.ps1        작업 스케줄러 등록·해제 (주기 2·4·6·12시간 — 앱이 -Command 로 앱 실행 파일을 넘긴다)
+├── register-task.ps1        작업 스케줄러 등록·해제 (주기 2·4·6·12시간 — 앱이 -Launcher 로 앱 실행 파일을 넘긴다 · 창 없이 돈다)
 ├── AUTOMATION.md            예약 수집 자세히
 └── data/  state/            (gitignore, 개발 기본값) 수업자료 · 원장 · 실행 로그 — 절대 공유 금지. 앱은 앱 데이터 폴더에
 ```

@@ -53,6 +53,11 @@ UnivUs (Tauri, Rust)                         univus-backend (PyInstaller onedir,
 - **학교 로그인**: 수집 원천 → e클래스 → `로그인 창 열기`(휴대폰 2차 인증 한 번) · `자동 로그인 정보 저장`(아이디·비밀번호를 DPAPI/키체인에 — 완전 무인).
 - **예약 실행**: 대시보드 `켜기` 가 Windows 작업 스케줄러 / 맥 launchd 에 **앱 실행 파일**을 등록한다(`--run-module eclass tick` · `bachelor tick`).
   작업 이름 `UnivUs-F6-Eclass-Sync` · `UnivUs-F1-Academic-Sync`, launchd 라벨 `kr.univus.f6-eclass-sync` · `kr.univus.f1-academic-sync` — 바꾸면 기존 등록을 못 찾는다.
+  Windows 에서 등록하는 것은 `UnivUs.exe`(창이 없는 프로그램)다 (2026-12-28). `--run-module` 로 불리면 `main()` 맨 앞에서 앱을 띄우지 않고 `sidecar\univus-backend.exe` 를 창 없이 띄우고,
+  끝나기를 기다렸다가 같은 종료 코드로 끝난다(수집기를 못 띄우면 127) — `src-tauri/src/main.rs` 의 `run_module_if_asked`. 앱이 켜져 있어도 돈다(앱을 하나만 띄우는 장치보다 앞에서 갈린다).
+  수집기는 이 프로세스에 묶여 있어(Job Object) 설치 프로그램이 `UnivUs.exe` 를 끝내면 함께 끝난다(설치 틀은 Windows 다시 시작 관리자로 끝낸다 — 창이 없는 이 프로세스도 바로 끝난다). 0.3.2 까지는 `powershell.exe -WindowStyle Hidden` 을 거쳤는데 Windows 11 의 기본 터미널에서는 창이 그대로 떴다 —
+  그때 켜 둔 예약은 새 버전의 서버가 시작할 때 같은 주기로 다시 등록한다(`app/main.py` 의 `_upgrade_tasks`). 실행 파일 이름 · 자리 · 인자가 어긋나지 않는지는 `test_scheduled_runs.py` 가 본다.
+  Rust 만 빌드해 시험할 때는 `cargo build --release` 가 만드는 `target/release/univus-desktop.exe`(이름만 다르다)에 `UNIVUS_SIDECAR=<수집기 실행 파일>` 을 주고 부른다.
 
 ## 빌드 (설치 파일)
 

@@ -218,8 +218,12 @@ _PASS_ENV = ("C0_AGENT_DIR", "C3_AGENT_DIR", "C3_STATE_DIR", "F6_DATA_DIR", "F6_
 
 
 def _task_args() -> list[str]:
-    """작업이 부를 명령 (register-task.ps1 -Command) — 묶인 앱이면 앱 실행 파일 --run-module eclass tick.
-    작업은 환경변수 없이 돈다 — 앱 실행 파일이 --run-module 일 때 앱 데이터 폴더를 스스로 잡는다 (desktop.py)."""
+    """작업이 부를 것 (register-task.ps1 인자). 작업은 환경변수 없이 돈다 — 실행 파일이 --run-module 일 때 앱 데이터 폴더를 스스로 잡는다 (desktop.py).
+    설치된 앱: `-Launcher <UnivUs.exe> -Log <기록 파일>` — 콘솔이 없는 앱 실행 파일이 `--run-module eclass tick` 을 창 없이 띄운다 (C0 osenv.task_launcher).
+    그 밖(개발 모드 · 묶음만 따로 띄운 때): `-Command <PowerShell 명령>` — 숨긴 powershell 로 부른다. Windows 11 에서는 그래도 터미널 창이 보인다."""
+    launcher = C.task_launcher()
+    if launcher:
+        return ["-Launcher", str(launcher), "-Log", str(C.LOG_FILE)]
     return ["-Command", C.task_command("eclass", "tick", "--log", str(C.LOG_FILE))]
 
 
@@ -245,8 +249,10 @@ def _launchd_register(interval: int) -> dict:
 
 
 def task_info(force: bool = False) -> dict:
-    """예약 작업 상태 {available, registered, name, state, nextRun, lastRun, lastResult, pathOk, legacy}. PowerShell 이라
-    1~2초 걸려서 1분 동안 기억한다."""
+    """예약 작업 상태 {available, registered, name, state, nextRun, lastRun, lastResult, pathOk, windowless, legacy}. PowerShell 이라
+    1~2초 걸려서 1분 동안 기억한다.
+    pathOk = 작업이 지금 이 앱을 부르는가. windowless = 창 없는 방식(앱 실행 파일)으로 등록됐는가 — 앞 버전이 등록한 것은 False
+    (upgrade_task 가 바꾼다), 창 없는 방식을 쓸 수 없는 실행(개발 모드)은 None."""
     if not tasks_enabled():
         return {"available": False, "registered": False}
     if not force and _task_cache["value"] is not None and time.time() - _task_cache["at"] < 60:
@@ -273,12 +279,15 @@ def task_info(force: bool = False) -> dict:
         return {"available": False, "registered": False, "error": f"예약 실행 상태를 읽지 못했습니다: {e}"[:200]}
     found = found if isinstance(found, list) else [found]
     root = sys.executable.lower()                                     # 작업이 지금 이 실행 파일(앱 / 개발 venv python)을 부르는가
+    launcher = str(C.task_launcher() or "").lower()                   # 설치된 앱의 창 없는 실행 파일 — 새로 등록하는 작업은 이것을 부른다
     info: dict[str, Any] = {"available": True, "registered": False, "name": C.TASK_NAME, "legacy": []}
     for t in found:
-        path_ok = root in str(t.get("args") or "").lower()
+        args = str(t.get("args") or "").lower()
+        direct = bool(launcher) and launcher in args
+        path_ok = direct or root in args
         if t.get("name") == C.TASK_NAME:
             info.update(registered=True, state=t.get("state"), nextRun=t.get("next"), lastRun=t.get("last"),
-                        lastResult=t.get("result"), pathOk=path_ok)
+                        lastResult=t.get("result"), pathOk=path_ok, windowless=direct if launcher else None)
         else:
             info["legacy"].append({"name": t.get("name"), "state": t.get("state"), "pathOk": path_ok})
     _task_cache.update(at=time.time(), value=info)
@@ -304,6 +313,19 @@ def register_task(interval: int) -> dict:
         ok, text = False, str(e)
     _task_cache.update(at=0.0, value=None)
     return {"ok": ok, "output": text[-800:], "error": None if ok else "예약 실행을 등록하지 못했습니다"}
+
+
+def upgrade_task() -> Optional[dict]:
+    """앞 버전이 등록해 둔 예약 실행을 창 없는 방식으로 다시 등록한다 — 앱을 올린 뒤 처음 켤 때 한 번 (백엔드가 시작하며 부른다).
+    앞 버전은 숨긴 powershell 로 수집기를 불렀는데, Windows 11 에서는 그 터미널 창이 수집 내내 화면에 떠 있었다 (2026-12-28).
+    켜 둔 사람의 것만 같은 주기로 바꾼다 — 꺼 둔 것을 켜지 않고, 다른 폴더를 가리키는 것(화면이 '다시 등록'을 권한다)도 건드리지 않는다.
+    바꿀 것이 없으면 None, 바꿨으면 register_task 의 결과."""
+    if sys.platform != "win32" or not tasks_enabled() or not C.task_launcher():
+        return None
+    info = task_info(force=True)
+    if not (info.get("registered") and info.get("pathOk") and info.get("windowless") is False):
+        return None
+    return register_task(R.settings()["intervalHours"])
 
 
 def unregister_task() -> dict:

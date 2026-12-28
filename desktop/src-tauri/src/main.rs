@@ -8,6 +8,8 @@
 //   5. 사이드카가 뜻밖에 끝나면 시작 화면으로 돌아가 다시 띄우고, 준비되면 보던 화면으로 돌아간다.
 //      종료 코드는 새 사이드카가 backend.log 에 적는다. 10분 안에 세 번 넘게 끝나면 그만두고 시작 화면에 알린다.
 //      (2026-11-11: 사이드카만 조용히 사라져 창이 127.0.0.1 연결 거부로 남았고, 로그에 언제·왜가 없었다)
+//   6. 예약 수집(Windows) — 작업 스케줄러가 이 실행 파일을 `--run-module <모듈> …` 로 부르면 앱(창·트레이)을 띄우지 않고
+//      사이드카를 같은 인자로 콘솔 창 없이 실행한 뒤 그 종료 코드로 끝난다 (run_module_if_asked).
 //   학교 사이트 등 바깥 주소는 앱 창이 아니라 기본 브라우저로 연다. 대시보드(127.0.0.1)에는 Tauri API 를 열지 않는다.
 //   강의자료 내려받기는 Windows 에서는 앱 창(WebView2)이 스스로 하고, 맥에서는 여기서 맡는다(on_download).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -32,6 +34,10 @@ const READY_PREFIX: &str = "UNIVUS_READY ";
 // 디자인 v3 "Paper & Pine" 바탕색 (univ_us_local/frontend/DESIGN.md) — 종이 #F8F4F0 (다크 모드 없음)
 const PAPER: Color = Color(0xf8, 0xf4, 0xf0, 0xff);
 const HIDDEN_ARG: &str = "--hidden"; // 로그인할 때 자동 실행이면 창 없이 트레이로만
+#[cfg(windows)]
+const RUN_MODULE_ARG: &str = "--run-module"; // 예약 수집이 이 실행 파일을 부를 때의 첫 인자 — 사이드카의 같은 인자(desktop.py)로 그대로 넘긴다
+#[cfg(windows)]
+const EXIT_NO_SIDECAR: i32 = 127; // 예약 수집인데 사이드카를 띄우지 못함 — 수집기의 종료 코드(0~4)와 겹치지 않는 값
 // 창을 닫았을 때 아이콘이 남는 곳 — 안내 문구에 쓴다 (화면 쪽은 frontend/src/lib/os.ts)
 const TRAY_PLACE: &str = if cfg!(target_os = "macos") { "화면 위 메뉴 막대" } else { "작업 표시줄 오른쪽 아래" };
 
@@ -373,7 +379,106 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// 예약 수집 (Windows) — 작업 스케줄러가 `UnivUs.exe --run-module eclass tick --log …` 로 부르면 앱을 띄우지 않고
+/// 사이드카를 같은 인자로 **콘솔 창 없이** 실행해, 끝나면 그 종료 코드로 끝난다. 그렇게 불린 것이 아니면 그냥 돌아온다.
+///
+/// 작업 스케줄러가 콘솔 프로그램(사이드카 · powershell)을 직접 부르면 Windows 가 콘솔 창을 만든다. Windows 11 에서는 그 창이
+/// Windows 터미널이고 `powershell -WindowStyle Hidden` 으로도 숨겨지지 않아, 수집하는 몇 분 동안(연결이 안 돼 재시도를 기다리면
+/// 한 시간 넘게) 화면에 떠 있었다 (2026-12-28 실측). 이 실행 파일은 콘솔이 없는 프로그램이라 창이 생기지 않고,
+/// 자식은 CREATE_NO_WINDOW 로 띄운다 — 앱이 사이드카를 띄울 때(start_sidecar)와 같다.
+///
+/// main 의 맨 앞에서 부른다 — '한 번만 실행'(single_instance)보다 앞이어야 앱이 켜져 있어도 예약 수집이 돈다.
+/// 현재 폴더는 바꾸지 않는다: 작업 스케줄러가 정해 준 기능 폴더에서 사이드카가 모듈을 찾는다 (desktop.py run_module).
+#[cfg(windows)]
+fn run_module_if_asked() {
+    use std::os::windows::process::CommandExt;
+
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() != Some(std::ffi::OsStr::new(RUN_MODULE_ARG)) {
+        return;
+    }
+    // 사이드카 자리 — 설치본은 이 실행 파일 옆의 sidecar 폴더. UNIVUS_SIDECAR 는 앱을 띄울 때(sidecar_command)와 같은 시험용 길
+    let sidecar = std::env::var_os("UNIVUS_SIDECAR").map(PathBuf::from).or_else(|| {
+        let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+        Some(dir.join("sidecar").join("univus-backend.exe"))
+    });
+    let child = sidecar.and_then(|exe| {
+        Command::new(exe)
+            .arg(RUN_MODULE_ARG)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null()) // 수집기는 --log 파일에 쓴다
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .spawn()
+            .ok()
+    });
+    let code = match child {
+        Some(mut child) => {
+            tie_to_this_process(&child);
+            child.wait().ok().and_then(|s| s.code()).unwrap_or(1)
+        }
+        None => EXIT_NO_SIDECAR,
+    };
+    std::process::exit(code);
+}
+
+/// 자식을 이 프로세스에 묶는다 (Windows 작업 개체) — 이 프로세스가 끝나면 자식과 그 자식(Chromium)까지 Windows 가 끝낸다.
+/// 작업 스케줄러의 '끝내기'·시간 제한과 설치 프로그램은 이 프로세스를 끝낸다. 그때 수집기가 남으면 설치 폴더의 파일을 쥐고 있어
+/// 새 버전을 까는 길을 막는다 (installer/hooks.nsh). 묶지 못해도 수집은 그대로 돈다.
+#[cfg(windows)]
+fn tie_to_this_process(child: &Child) {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+
+    // JOBOBJECT_EXTENDED_LIMIT_INFORMATION — 칸의 순서와 크기는 Windows 가 정한 것이다 (64비트에서 144바이트)
+    #[repr(C)]
+    #[derive(Default)]
+    struct BasicLimits {
+        per_process_user_time_limit: i64,
+        per_job_user_time_limit: i64,
+        limit_flags: u32,
+        minimum_working_set_size: usize,
+        maximum_working_set_size: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct ExtendedLimits {
+        basic: BasicLimits,
+        io_info: [u64; 6],
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory_used: usize,
+        peak_job_memory_used: usize,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateJobObjectW(attributes: *const c_void, name: *const u16) -> *mut c_void;
+        fn SetInformationJobObject(job: *mut c_void, class: i32, info: *const c_void, size: u32) -> i32;
+        fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+    }
+    const EXTENDED_LIMIT_INFORMATION: i32 = 9; // JobObjectExtendedLimitInformation
+    const KILL_ON_JOB_CLOSE: u32 = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+
+    let mut limits = ExtendedLimits::default();
+    limits.basic.limit_flags = KILL_ON_JOB_CLOSE;
+    // 작업 개체의 핸들은 닫지 않는다 — 이 프로세스가 끝날 때 Windows 가 닫고, 그때 아직 남은 프로세스가 끝난다
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        let size = std::mem::size_of::<ExtendedLimits>() as u32;
+        if !job.is_null() && SetInformationJobObject(job, EXTENDED_LIMIT_INFORMATION, &limits as *const ExtendedLimits as *const c_void, size) != 0 {
+            AssignProcessToJobObject(job, child.as_raw_handle() as *mut c_void);
+        }
+    }
+}
+
 fn main() {
+    #[cfg(windows)]
+    run_module_if_asked(); // 예약 수집으로 불렸으면 여기서 끝난다 — 앱은 시작하지 않는다
     let app = tauri::Builder::default()
         // 두 번째로 실행하면 새로 띄우지 않고 떠 있는 창을 앞으로 (사이드카가 둘이 되지 않게) — 맨 먼저 등록해야 한다
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))

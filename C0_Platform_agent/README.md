@@ -7,7 +7,8 @@ Windows·macOS 에서 달라지는 것만 모은 표준 라이브러리 패키�
 |---|---|---|
 | `venv_python(dir)` | `.venv\Scripts\python.exe` | `.venv/bin/python` (사이드카 빌드 venv) |
 | `module_cmd(mod, *args)` | 지금 도는 python `-X utf8 -m mod` · 묶인 앱이면 `<앱 실행 파일> --run-module mod` | 같음 |
-| `task_command(mod, *args)` | 작업 스케줄러용 `& '<실행 파일>' …` (register-task.ps1 `-Command`) | — |
+| `task_launcher()` (2026-12-28) | 설치된 앱의 `UnivUs.exe` — 작업 스케줄러가 부를 것(register-task.ps1 `-Launcher`). 창이 없는 프로그램이라 예약 수집 때 터미널 창이 뜨지 않는다. 개발 모드나 묶음만 따로 띄운 때에는 그 자리에 없어 `None` | `None` (launchd 가 `module_cmd` 를 바로 부른다 — 창이 없다) |
+| `task_command(mod, *args)` | 작업 스케줄러용 `& '<실행 파일>' …` (register-task.ps1 `-Command`) — `task_launcher()` 가 `None` 일 때만 쓴다. 숨긴 PowerShell 을 거치는 길이라 Windows 11 에서는 터미널 창이 보인다 | — |
 | `browsers_dir()` | `PLAYWRIGHT_BROWSERS_PATH`(앱 데이터 폴더) 또는 지금 python 의 `venv/pw-browsers` | 같음 |
 | `pid_alive(pid)` — 우리 프로그램(python · univus-backend)이 살아 있나. 번호만 같은 남의 프로세스는 아니라고 답한다 | 윈도우 함수로 바로 묻는다(안 되면 `tasklist`). 예전에는 늘 `tasklist` 를 띄워 한 번에 0.4초 걸렸다 (2026-12-27) | `os.kill(pid, 0)` + `process_path` |
 | `process_path(pid)` (2026-12-27) | — | `ps -ww`(`-ww` 가 없으면 이름이 79글자에서 잘린다) |
