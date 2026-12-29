@@ -47,7 +47,9 @@ class Server:
     """점검하는 동안만 도는 앱 서버 — 표준입력을 닫으면 스스로 끝난다. 서버 기록은 이번 것만 보려고 log_file 에 따로 받는다."""
 
     def __init__(self, app: str | None, data: str, log_file: Path) -> None:
-        cmd = [app] if app else [sys.executable, "-X", "utf8", str(REPO / "univ_us_local" / "backend" / "desktop.py")]
+        # --app 은 절대 경로로 바꿔 넘긴다 — Windows 는 'desktop/sidecar/…/univus-backend.exe' 처럼 슬래시로 적은 상대 경로의
+        # 실행 파일을 찾지 못한다 (WinError 2). 릴리스(release.yml)와 DEVELOPMENT.md 가 그렇게 부른다.
+        cmd = [str(Path(app).resolve())] if app else [sys.executable, "-X", "utf8", str(REPO / "univ_us_local" / "backend" / "desktop.py")]
         self.log: list[str] = []
         self.log_file = log_file
         self.p = subprocess.Popen([*cmd, "--dev", "--data-root", data, "--log", str(log_file), "--no-browser-install", "--exit-with-stdin"],
@@ -81,11 +83,33 @@ def cancelled(message: str, base: str) -> bool:
     return message.endswith("due to access control checks.") and base.split("//")[1] in message
 
 
+def hung_up(log: list[str], at: int) -> bool:
+    """서버 기록 at 줄의 Traceback 이 '받는 쪽이 연결을 끊었다' 는 기록인가 — 서버가 잘못한 것이 아니다.
+    화면을 닫을 때 받던 응답이 끊기면 Windows 의 asyncio 가 남긴다
+    (Exception in callback _ProactorBasePipeTransport._call_connection_lost … ConnectionResetError: [WinError 10054])."""
+    lost = any("_call_connection_lost" in line for line in log[max(0, at - 2):at])
+    said = next((line for line in log[at + 1:at + 40] if line[:1] not in ("", " ", "\t")), "")
+    return lost and said.startswith(("ConnectionResetError", "ConnectionAbortedError"))
+
+
+def watch(page, base: str) -> list[str]:
+    """이 창에서 나는 스크립트 오류 · 콘솔 오류 · 4xx/5xx 가 쌓이는 목록."""
+    bad: list[str] = []
+    page.on("pageerror", lambda e: None if cancelled(str(e), base) else bad.append(f"스크립트 오류: {str(e)[:300]}"))
+    page.on("console", lambda m: bad.append(f"콘솔: {m.text[:300]}") if m.type == "error" and not cancelled(m.text, base) else None)
+    page.on("response", lambda r: bad.append(f"{r.status} {r.url.replace(base, '')[:160]}") if r.status >= 400 else None)
+    return bad
+
+
 def check(page, url: str, bad: list[str], wait: int) -> tuple[dict, list[str]]:
-    bad.clear()
     page.goto(url, wait_until="load", timeout=30_000)
     page.wait_for_timeout(wait)
     m = page.evaluate(MEASURE)
+    if m["text"] < 40:
+        # 아직 그리는 중일 수 있다 — 화면 스크립트가 본문을 그리기 전에는 머리줄만 떠 있고, PC 가 바쁘면 그 사이가 길어진다.
+        # 비었다고 세기 전에 더 기다려 다시 잰다 (그러지 않으면 멀쩡한 첫 화면이 '글자 28개' 로 걸린다).
+        page.wait_for_timeout(4 * wait)
+        m = page.evaluate(MEASURE)
     found = list(dict.fromkeys(bad))
     if m["over"] > 1:
         found.append(f"가로로 {m['over']}px 넘침: {m['wide']}")
@@ -120,25 +144,29 @@ def main() -> int:
         try:
             with sync_playwright() as p:
                 b = p.webkit.launch() if a.engine == "webkit" else p.chromium.launch(channel="msedge")
-                page = b.new_context(viewport={"width": width, "height": height}, locale="ko-KR", timezone_id="Asia/Seoul").new_page()
-                bad: list[str] = []
-                page.on("pageerror", lambda e: None if cancelled(str(e), base) else bad.append(f"스크립트 오류: {str(e)[:300]}"))
-                page.on("console", lambda m: bad.append(f"콘솔: {m.text[:300]}") if m.type == "error" and not cancelled(m.text, base) else None)
-                page.on("response", lambda r: bad.append(f"{r.status} {r.url.replace(base, '')[:160]}") if r.status >= 400 else None)
-                page.goto(srv.launch, wait_until="load")
+                ctx = b.new_context(viewport={"width": width, "height": height}, locale="ko-KR", timezone_id="Asia/Seoul")
+                first = ctx.new_page()
+                first.goto(srv.launch, wait_until="load")           # 한 번 쓰는 코드 → 세션 쿠키. 쿠키는 창이 아니라 ctx 에 남는다
+                first.close()
                 for r in a.route or routes():
-                    m, found = check(page, base + r, bad, a.wait)
+                    # 화면마다 새 창에서 연다 — 한 창으로 차례로 열면, 떠나는 화면이 마침 스스로 다른 화면으로 넘어가던 참일 때
+                    # (빈 데이터의 첫 화면 → 첫 설정) 그 이동과 다음 goto 가 부딪친다. WebKit 은 goto 가 시작되면 떠나는 화면이
+                    # 보내 둔 요청을 끊고, 화면(Next)은 이동용 자료가 끊기면 그 주소를 통째로 다시 열어서 goto 를 밀어낸다
+                    # ("Navigation to … is interrupted by another navigation to …/onboarding/?step=1" — 2026-12-28 맥 자동 검사에서 때에 따라).
+                    page = ctx.new_page()
+                    m, found = check(page, base + r, watch(page, base), a.wait)
                     failed += bool(found)
                     print(f"{'문제' if found else '좋음'}  {r:30s} {m['title'][:30]}", flush=True)
                     for x in found:
                         print("        ·", x, flush=True)
                     if shots:
                         page.screenshot(path=str(shots / f"{r.strip('/').translate(str.maketrans('/?=', '__-')) or 'home'}.png"))
+                    page.close()
                 b.close()
         finally:
             srv.close()
         log = srv.lines()
-    wrong = [i for i, line in enumerate(log) if line.startswith("Traceback")]
+    wrong = [i for i, line in enumerate(log) if line.startswith("Traceback") and not hung_up(log, i)]
     for i in wrong[:5]:
         print("서버 오류:", *log[i:i + 60], sep="\n    ")
     print(f"화면 {len(a.route or routes())}개 가운데 문제 {failed}개 · 서버 오류 {len(wrong)}개 ({a.engine})")
