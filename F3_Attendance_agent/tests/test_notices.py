@@ -316,3 +316,40 @@ def test_load_ends_and_end_hints():
                                                                            ("2026-11-25T18:30", "2026-12-16")]
     assert ends[0]["key"] == "https://sel.jnu.ac.kr/0" and ends[0]["reason"] == "종강 안내"
     assert by["74261"]["ends"] == [] and by["74261"]["hints"][0]["kind"] == "end"
+
+
+# ---------------------------------------------------------------- 게시판 이름에 적은 공지 (F6-R74~R76, 2026-12-31) — 올라온 날은 그 무렵만 안다
+
+def test_notices_in_the_names_of_boards():
+    """실제 과목의 게시판 이름 그대로 — 설명도 글도 없이 이름이 공지의 전부다."""
+    make_eclass([
+        ("74259", "~2026-09-08", "1, 2 주차 수업은 동영상 수업으로 대체", ""),
+        ("74259", "~2026-09-08", "15일 부터는 정상 대면 수업 진행함", ""),
+        ("74259", "~2026-10-17", "중간고사 (10월 20일)", ""),
+        ("74259", "~2026-11-05", "11월 5일 휴강 안내 (수업 없음)", ""),
+        ("74259", "~2026-11-23", "11월 19일 수업 휴강합니다.", ""),
+        ("74259", "~2026-11-26", "11월 26일 수업 휴강안내", ""),
+        ("74259", "~2026-12-08", "12월 3일 휴강 (보강주 수업 진행)", ""),
+        ("74259", "~2026-12-08", "12월 8일 수업은 동영상으로 진행합니다. 수업에 나오지 마세요.", ""),
+    ])
+    slot = N.load()["byCourse"]["74259"]
+    assert sorted(slot["cancels"]) == ["2026-11-05", "2026-11-19", "2026-11-26", "2026-12-03"]
+    assert slot["cancels"]["2026-11-05"] == {"reason": "11월 5일 휴강 안내 (수업 없음)", "url": "https://sel.jnu.ac.kr/3",
+                                             "posted": "2026-11-05", "board": "게시판 이름에 적은 공지"}
+    assert slot["hints"] == [] and slot["ends"] == []
+
+
+@pytest.mark.parametrize("title", ["내일 휴강", "오늘 수업 휴강", "이번 주 목요일 휴강", "다음 주 화요일은 휴강합니다", "이번주 13, 15일은 휴강입니다"])
+def test_a_relative_day_is_not_guessed_without_the_posting_day(title):
+    make_eclass([("74245", "~2026-10-12", title, "")])
+    slot = N.load()["byCourse"]["74245"]
+    assert slot["cancels"] == {} and [h["why"] for h in slot["hints"]] == ["휴강 공지인데 날짜를 찾지 못했습니다"]
+    make_eclass([("74245", "2026-10-12 09:00", title, "")])                    # 올라온 날을 알면 그대로 푼다
+    assert N.load()["byCourse"]["74245"]["cancels"]
+
+
+def test_end_of_classes_without_the_posting_day():
+    make_eclass([("74245", "~2026-12-10", "이번 학기 수업을 모두 마쳤습니다", ""), ("74261", "~2026-12-10", "12월 9일 수업을 끝으로 종강", "")])
+    by = N.load()["byCourse"]
+    assert "74245" not in by or by["74245"]["ends"] == []
+    assert by["74261"]["ends"][0]["candidates"][0]["date"] == "2026-12-09"

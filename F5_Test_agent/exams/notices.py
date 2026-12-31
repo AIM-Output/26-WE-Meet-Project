@@ -1,7 +1,9 @@
 """e클래스 과목 공지에서 시험 찾기 (F5-R01·R02) — 표준 라이브러리만. F6 수집이 모은 글을 읽기만 한다.
 
 원천: F6_Eclass_agent/data/manifest.json 의 posts(과목 id · 게시판 · 작성일 · .md 경로)와 그 .md(제목 + 본문).
-      F6 는 이름에 '공지'·'자료'가 들어간 게시판만 모은다(F6_Eclass_agent/eclass/config.py BOARD_INCLUDE).
+      F6 는 교수·조교가 쓴 글과, 이름에 공지를 적은 게시판('중간고사 (10월 20일)')을 모은다(F6_Eclass_agent/eclass/boards.py).
+      게시판을 만든 날은 e클래스가 알려 주지 않아 그 무렵(about)만 아는 것이 있다 → 월·일을 적은 날짜만 쓰고, '내일 퀴즈'처럼 올라온 날을
+      알아야 풀리는 말은 날짜로 바꾸지 않는다(About — '날짜를 확인할 공지'로 보인다).
       날짜 정규식은 F3 출결의 휴강 추출(2026-09-29 실측으로 맞춘 것)과 같은 계통이고, 시험에 필요한
       **시각·장소·범위**를 더 읽는다. LLM 을 부르지 않는다.
 
@@ -66,7 +68,8 @@ from . import config as C
 # (defaults.RULES_VERSION 과 같은 이유 — 규칙을 고쳐도 같은 공지에서는 다시 읽지 않아 옛 결과가 남았다).
 #   1: 2026-09-30 첫 규칙   2: 2026-11-28 시험이 없는 과목 → 발표 · 시험 뒤의 공지 · 떨어진 부정
 #   3: 2026-12-31 오전·오후 · 연도와 점 · 다른 일의 날짜 · 추가시험 · 과제 대체 · 취소 (머리말)
-RULES_VERSION = 3
+#   4: 2026-12-31 게시판 이름에 적은 공지 — 올라온 날을 '그 무렵'만 아는 글 (About)
+RULES_VERSION = 4
 
 # ── 시험말 → 유형 (앞쪽이 이긴다) ──
 _SOME = (r"(?:추가\s*(?:시험|고사)(?!\s*(?:장|실|시\s*간|범\s*위|자\s*료|문\s*제))|(?:(?<![가-힣])|중간|기말)재\s*시험|"
@@ -271,6 +274,10 @@ def _names(title: str, body: str) -> Optional[str]:
                                 (t := kind(l)) not in (None, "presentation") and (t != "etc" or _SOME_RE.search(l))), None)
 
 
+class About(date):
+    """언제 올라왔는지 확실하지 않은 글의 '그 무렵' — 적힌 월·일의 해를 고를 때만 쓴다. '내일' · '17일(목)'은 이 날로 풀지 않는다."""
+
+
 def _mk(m: int, d: int, posted: date, year: Optional[int] = None) -> Optional[date]:
     """연도가 없는 월·일 → 작성일에 가장 가까운 해 (12월에 쓴 '1월 5일'은 다음 해). 연도를 적었으면 그대로."""
     try:
@@ -327,7 +334,7 @@ def _spans(text: str, posted: date) -> tuple[list[tuple[int, int, date]], int]:
         d = _mk(last[2].month, int(m.group(1)), posted, last[2].year) if last and 1 <= int(m.group(1)) <= 31 else None
         if d and (_WD[d.weekday()] == m.group(2) if m.group(2) else d > last[2]):
             take(m.start(1), m.end(), d.month, d.day, d.year)
-    if out or bad:
+    if out or bad or isinstance(posted, About):
         return sorted(out), 0
     for m in _DAY_ONLY.finditer(text):                       # '17일(목)' — 요일이 맞는 이번 달이나 다음 달
         bad = True
@@ -713,12 +720,14 @@ def _build(c: dict, kind: str, many: bool, doc_type: Optional[str], scope_weeks:
 
 # ---------------------------------------------------------------- 전체
 
-def _written(key: str, date_text: str, path: str) -> tuple[Optional[date], str]:
+def _written(key: str, date_text: str, path: str, about: str = "") -> tuple[Optional[date], str]:
     """(작성일, 글의 순서) — 같은 날 올라온 원래 공지와 정정은 시각, 그다음 글 번호로 가른다 (2026-12-31).
-    작성일: manifest 의 date 는 ':\\r\\n\\t\\t\\t\\t2026-09-6 21:30' 처럼 오고 **0 이 없는 날짜**도 있다."""
-    m = _POSTED.search(date_text) or _POSTED.search(Path(path).name)
+    작성일: manifest 의 date 는 ':\\r\\n\\t\\t\\t\\t2026-09-6 21:30' 처럼 오고 **0 이 없는 날짜**도 있다. 없으면 그 무렵(about)."""
+    m = _POSTED.search(date_text)
+    kind = date if m or not about else About
+    m = m or _POSTED.search(about) or _POSTED.search(Path(path).name)
     try:
-        day = date(int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+        day = kind(int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
     except ValueError:
         day = None
     if not day:
@@ -769,7 +778,7 @@ def load(manifest: Optional[Path] = None, root: Optional[Path] = None,
     texts: dict[str, str] = {}
     files = [root / str(p.get("path") or "").replace("\\", "/") for p in posts.values()]
     newest = _newest(files)
-    rows = [(*_written(str(k), str(p.get("date") or ""), str(p.get("path") or "")), str(k), p, path)
+    rows = [(*_written(str(k), str(p.get("date") or ""), str(p.get("path") or ""), str(p.get("about") or "")), str(k), p, path)
             for (k, p), path in zip(posts.items(), files)]
     for posted, order, pkey, p, path in sorted((r for r in rows if r[0]), key=lambda r: r[1]):
         cid = str(p.get("course_id") or "")
@@ -789,7 +798,7 @@ def load(manifest: Optional[Path] = None, root: Optional[Path] = None,
         no = off.get(cid, frozenset())
         found, hints = exams_in(title, body, posted, no)
         slot = by.setdefault(cid, {"exams": [], "hints": [], "off": []})
-        src = {"noticeKey": pkey, "noticeUrl": str(p.get("url") or ""), "postedAt": posted.isoformat(),
+        src = {"noticeKey": pkey, "noticeUrl": str(p.get("url") or ""), "postedAt": posted.isoformat(), "about": isinstance(posted, About),
                "board": str(p.get("activity") or ""), "noticeTitle": title,
                "course": str(p.get("course") or ""), "order": order}
         for kind, quote in off_in(title, body).items():

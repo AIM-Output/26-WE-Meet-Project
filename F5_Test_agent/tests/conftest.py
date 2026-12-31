@@ -40,23 +40,26 @@ def courses() -> list[dict]:
 def make_eclass(posts=()) -> None:
     """F6 수집기가 쓰는 모양 그대로 — data/manifest.json(posts) + data/<과목>/게시판/<게시판>/<날짜>_<제목>.md.
 
-    posts = [(과목 id, 작성일 'YYYY-MM-DD HH:MM', 제목, 본문)]
+    posts = [(과목 id, 작성일 'YYYY-MM-DD HH:MM', 제목, 본문)]. 작성일이 '~2026-10-15' 면 게시판 이름에 적은 공지 — 그 무렵만 안다.
     작성일을 `':\\r\\n\\t\\t\\t\\t2026-09-6 21:30'` 처럼 **0 없는 날짜**로 넣는 것은 실제 manifest 가 그렇기 때문이다.
     """
     from exams import config as C
     root = C.ECLASS_ROOT
     out = {}
     for i, (cid, posted, title, body) in enumerate(posts):
-        rel = f"data\\과목{cid}\\게시판\\공지사항 게시판\\{posted[:10]}_{i}.md"
+        about = posted[1:] if posted.startswith("~") else ""
+        board = "게시판 이름에 적은 공지" if about else "공지사항 게시판"
+        when = f"{about} 무렵" if about else f":\r\n\t\t\t\t{posted}"
+        rel = f"data\\과목{cid}\\게시판\\{board}\\{'nodate' if about else posted[:10]}_{i}.md"
         path = root / rel.replace("\\", "/")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("\n".join([f"# {title}", "", f"- 과목: {cid}", "- 게시판: 공지사항 게시판",
-                                   "- 작성자: 교수", f"- 작성일: :\r\n\t\t\t\t{posted}",
+        path.write_text("\n".join([f"# {title}", "", f"- 과목: {cid}", f"- 게시판: {board}",
+                                   f"- 작성자: {'' if about else '교수'}", f"- 작성일: {when}",
                                    f"- 링크: https://sel.jnu.ac.kr/{i}", "", "## 본문", "", body, ""]),
                         encoding="utf-8")
-        out[f"1000:{i}"] = {"url": f"https://sel.jnu.ac.kr/{i}", "path": rel, "title": title,
-                            "date": f":\r\n\t\t\t\t{posted}", "course_id": cid,
-                            "activity": "공지사항 게시판", "attachments": []}
+        out[f"{1000 + i}:board" if about else f"1000:{i}"] = {
+            "url": f"https://sel.jnu.ac.kr/{i}", "path": rel, "title": title, "course_id": cid, "activity": board, "attachments": [],
+            **({"date": "", "about": about, "board": True} if about else {"date": when})}
     C.ECLASS_MANIFEST.parent.mkdir(parents=True, exist_ok=True)
     C.ECLASS_MANIFEST.write_text(json.dumps({"files": {}, "posts": out}, ensure_ascii=False), encoding="utf-8")
     from exams import notices

@@ -1,7 +1,9 @@
 """e클래스 과목 공지에서 휴강·종강 찾기 — 표준 라이브러리만. F6 e클래스 수집이 모은 글을 읽기만 한다.
 
 원천: F6_Eclass_agent/data/manifest.json 의 posts(과목 id · 게시판 · 작성일 · .md 경로)와 그 .md(제목 + 본문).
-      F6 는 이름에 '공지'·'자료'가 들어간 게시판만 모은다(F6_Eclass_agent/eclass/config.py BOARD_INCLUDE).
+      F6 는 교수·조교가 쓴 글과, 이름에 공지를 적은 게시판('11월 5일 휴강 안내')을 모은다(F6_Eclass_agent/eclass/boards.py).
+      게시판을 만든 날은 e클래스가 알려 주지 않아 그 무렵(about)만 아는 것이 있다 → '내일 휴강'처럼 올라온 날을 알아야 풀리는 말은
+      날짜로 바꾸지 않고 '확인 필요'로 남긴다(About).
 
 ① 휴강 (2026-09-29 수정 ③) — '휴강'이라는 말 하나하나에 붙은 날짜를 찾는다 (2026-09-28 실제 공지 4건으로 맞춤)
     '9월 17일 목요일 휴강'              → 9/17
@@ -194,6 +196,10 @@ _CLAUSE = re.compile(r"(?<!\d)[.!?。](?=\s|$)")
 _cache: dict[str, Any] = {"key": None, "value": None}
 
 
+class About(date):
+    """언제 올라왔는지 확실하지 않은 글의 '그 무렵' — 적힌 월·일의 해를 고를 때만 쓴다. '오늘' · '다음 주 화요일'은 이 날로 풀지 않는다."""
+
+
 def _mk(m: int, d: int, posted: date) -> Optional[date]:
     """연도가 없는 월·일 → 작성일에 가장 가까운 해 (12월에 쓴 '1월 5일'은 다음 해)."""
     try:
@@ -266,7 +272,7 @@ def _mentions(text: str, posted: date, since: bool = False) -> list[dict]:
     for m in _KO_DATE.finditer(text):
         if d := _mk(int(m.group(1)), int(m.group(2)), posted):
             add(m, [d])
-    for m in _WEEK_DAYS.finditer(text):
+    for m in _WEEK_DAYS.finditer(text) if not isinstance(posted, About) else ():
         if ds := _week_days(m, posted):
             add(m, ds)
     for m in _NUM_DATE.finditer(text):
@@ -279,7 +285,7 @@ def _mentions(text: str, posted: date, since: bool = False) -> list[dict]:
     for m in _WEEKNUM.finditer(text):
         if 1 <= int(m.group(1)) <= 20:
             add(m, week=int(m.group(1)))
-    if not any(f["dates"] for f in found):
+    if not any(f["dates"] for f in found) and not isinstance(posted, About):
         monday = posted - timedelta(days=posted.weekday())
         for m in _REL.finditer(text):
             add(m, [posted + timedelta(days=_REL_DAY[m.group(0)])])
@@ -556,7 +562,7 @@ def end_statement(title: str, body: str, posted: date) -> dict:
                     hit = True
         if hit or ms or negated:
             continue
-        if _END_POSTED.search(marked):
+        if _END_POSTED.search(marked) and not isinstance(posted, About):
             cands.append({"date": posted.isoformat(), "week": None, "inclusive": False, "phrase": marked.strip()[:40]})
         elif _END_EXAM.search(marked):
             need_exam = True
@@ -586,10 +592,12 @@ def _body(md: str) -> tuple[str, str]:
 
 
 def _posted(p: dict) -> Optional[tuple[str, date]]:
-    """글이 올라온 때 (정렬용 글자 'YYYY-MM-DD[THH:MM]', 날짜) — 작성일 칸, 없으면 파일 이름의 날짜."""
-    m = _POSTED.search(str(p.get("date") or "")) or _POSTED.search(Path(str(p.get("path") or "")).name)
+    """글이 올라온 때 (정렬용 글자 'YYYY-MM-DD[THH:MM]', 날짜) — 작성일 칸, 그 무렵만 알면 About, 둘 다 없으면 파일 이름의 날짜."""
+    m = _POSTED.search(str(p.get("date") or ""))
+    kind = date if m or not p.get("about") else About
+    m = m or _POSTED.search(str(p.get("about") or "")) or _POSTED.search(Path(str(p.get("path") or "")).name)
     try:
-        d = date(int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+        d = kind(int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
     except ValueError:
         return None
     return d and (f"{d.isoformat()}T{int(m.group(4)):02d}:{m.group(5)}" if m.group(4) else d.isoformat(), d)

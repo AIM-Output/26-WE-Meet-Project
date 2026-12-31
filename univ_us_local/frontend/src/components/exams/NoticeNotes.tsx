@@ -30,7 +30,10 @@ export function NoticeNotes({ notes, busy, onDismiss }: { notes: ExamNote[]; bus
             <div className="min-w-0 flex-1 basis-60">
               <p className="flex items-center gap-2">
                 <CourseChip name={n.course} color={n.color} />
-                <span className="num text-[12px] text-faint">{uploadedDay(n.postedAt)}</span>
+                <span className="num text-[12px] text-faint">
+                  {uploadedDay(n.postedAt)}
+                  {n.about && " 무렵"}
+                </span>
               </p>
               {n.url ? (
                 <a

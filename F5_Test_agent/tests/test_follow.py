@@ -553,6 +553,15 @@ def test_a_note_is_closed_from_the_screen(web):
     assert refused.status_code == 422 and "새로 고쳐" in refused.json()["detail"]
 
 
+def test_a_note_says_that_its_day_is_a_guess(web):
+    """게시판 이름에 적은 공지는 올라온 날을 짐작한 것이다 — 화면이 '무렵'을 붙인다 (2026-12-31)."""
+    assert board(web, ("09:00", "기말고사 안내", "기말고사 날짜는 추후 공지합니다."))["notes"][0]["about"] is False
+    make_eclass([(SE, f"~{date.today()}", "기말고사 일정은 추후 안내합니다", "")])
+    assert web.post("/api/exams/sync").status_code == 200
+    (note,) = web.get("/api/exams").json()["notes"]
+    assert note["about"] is True and note["postedAt"] == date.today().isoformat()
+
+
 def test_the_date_in_the_notice_is_taken_from_the_screen(web):
     mine, first, last = (date.today() + timedelta(days=n) for n in (15, 20, 27))
     told = ("08:00", "기말고사 안내", f"일시: {first.month}월 {first.day}일 15:00\n장소: 공7-223")

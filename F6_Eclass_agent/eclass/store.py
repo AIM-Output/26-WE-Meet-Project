@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS feed (
     url         TEXT NOT NULL DEFAULT '',
     path        TEXT NOT NULL DEFAULT '',
     posted_at   TEXT,
+    about       INTEGER NOT NULL DEFAULT 0,
     fetched_at  TEXT,
     size        INTEGER,
     attachments TEXT NOT NULL DEFAULT '[]',
@@ -103,12 +104,26 @@ CREATE TABLE IF NOT EXISTS feed (
 CREATE INDEX IF NOT EXISTS feed_seen ON feed(first_seen);
 """
 
+# 나중에 생긴 칸 — 예전에 만든 파일에는 한 번 더한다 (표, 칸, 모양)
+_ADDED_COLUMNS = [("feed", "about", "INTEGER NOT NULL DEFAULT 0")]      # posted_at 이 짐작한 날인가 (F6-R76, 2026-12-31)
+
 _initialized: set[str] = set()
 _init_lock = threading.Lock()          # 처음 여는 일은 한 번에 한 요청만 — 첫 화면은 여러 요청이 같은 순간에 연다
 
 
 def now_iso() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+def _add_columns(con: sqlite3.Connection) -> None:
+    for table, name, kind in _ADDED_COLUMNS:
+        if name in {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}:
+            continue
+        try:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        except sqlite3.OperationalError as e:       # 예약 수집과 앱이 같은 순간에 처음 열었다 — 다른 쪽이 먼저 더했다
+            if "duplicate column" not in str(e):
+                raise
 
 
 @contextmanager
@@ -123,6 +138,7 @@ def connect() -> Iterator[sqlite3.Connection]:
             if key not in _initialized:
                 con.execute("PRAGMA journal_mode = WAL")
                 con.executescript(SCHEMA)
+                _add_columns(con)
                 _initialized.add(key)
         yield con
         con.commit()

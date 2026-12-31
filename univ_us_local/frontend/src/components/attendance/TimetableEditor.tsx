@@ -515,12 +515,15 @@ function SemesterPanel({ data, att }: { data: AttendanceOverview; att: Attendanc
             ) : (
               <p className="text-[13px] text-faint">없음</p>
             )}
-            <p className="hint">휴업일에 걸린 수업은 이 날 보강 회차로 자동으로 들어갑니다. 실제로 안 했으면 회차 목록에서 &lsquo;휴강&rsquo;을 누르세요.</p>
+            <p className="hint">
+              휴업일에 걸린 수업은 이 날 보강 회차로 자동으로 들어갑니다. 다른 요일 수업을 보강하는 날에는 그날의 정규 수업을 휴강으로 둡니다. 실제와 다르면 회차 목록에서
+              &lsquo;휴강&rsquo;을 눌러 바꾸세요.
+            </p>
           </div>
         </div>
       )}
       <p className="hint mt-3">
-        과목 공지의 휴강도 자동으로 켭니다 — e클래스 동기화 때 받은 &lsquo;공지&rsquo; 게시판 글에서 &lsquo;휴강&rsquo;과 날짜(9월 17일 · 9/16 · 오늘 · 다음 주 화요일)를 찾아
+        과목 공지의 휴강도 자동으로 켭니다 — e클래스 동기화 때 받은 공지에서 &lsquo;휴강&rsquo;과 날짜(9월 17일 · 9/16 · 오늘 · 다음 주 화요일)를 찾아
         그 과목의 그날 회차를 휴강으로 둡니다. 틀렸으면 회차 목록에서 &lsquo;휴강&rsquo;을 다시 눌러 풀면 됩니다.
       </p>
       <p className="hint mt-1">

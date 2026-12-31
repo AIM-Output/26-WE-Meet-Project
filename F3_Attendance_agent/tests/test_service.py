@@ -46,10 +46,10 @@ def test_save_timetable_generates_by_day(db):
     service.sync_courses(db, "2026-2", ECLASS)
     res = service.save_timetable(db, {"courses": [{"courseId": "74245", "meetings": OS_MEETINGS}]}, semester="2026-2", now=NOW)
     g = res["generated"][0]
-    # 월 16 + 수 16 = 32회 + 학교 보강 1, 10/5 휴업(자동 휴강) → 총 32 − 1 + 1 = 32
-    assert (g["sessions"], g["total"], g["text"]) == (33, 32, "월 5·6교시 · 수 5교시")
+    # 월 16 + 수 16 = 32회 + 학교 보강 1(12/9 ← 10/5), 자동 휴강 3(10/5 휴업 · 12/9 수요일과 12/14 월요일은 다른 요일 수업을 보강하는 날) → 총 30회 = 15주 × 2
+    assert (g["sessions"], g["total"], g["text"]) == (33, 30, "월 5·6교시 · 수 5교시")
     assert view(db)["timetable"]["filledBy"] == "user"
-    assert view(db)["summary"]["allowed"] == 8
+    assert view(db)["summary"]["allowed"] == 7.5
 
 
 def test_import_fills_auto_but_keeps_user_edits(db):
@@ -69,28 +69,28 @@ def test_import_fills_auto_but_keeps_user_edits(db):
 
 
 def test_attendance_alert_once_per_rise(db):
-    setup(db)                                   # 운영체제 총 32회, 허용 8
+    setup(db)                                   # 운영체제 총 30회, 허용 7.5
     got = []
     ids = past_ids(db)                          # 9/2 · 9/7 · 9/9 · 9/14 · 9/16 · 9/21 · 9/23 · 9/28 · 9/30 · 10/7 · 10/12 · 10/14 · 10/19
     alerts = []
     for sid in ids[:4]:
         alerts += service.patch_session(db, sid, {"attendance": "absent"}, now=NOW, notify=got.append)["alerts"]
-    assert [a["level"] for a in alerts] == ["caution"]            # 4 ≥ 4 → 주의, 한 번만
-    assert got[0]["href"] == "/attendance?course=74245" and "4번 더 빠질 수 있습니다" in got[0]["body"]
-    for sid in ids[4:7]:
+    assert [a["level"] for a in alerts] == ["caution"]            # 4 ≥ 3.75 → 주의, 한 번만
+    assert got[0]["href"] == "/attendance?course=74245" and "3번 더 빠질 수 있습니다" in got[0]["body"]
+    for sid in ids[4:6]:
         res = service.patch_session(db, sid, {"attendance": "absent"}, now=NOW, notify=got.append)
-    assert res["alerts"] == [] and res["course"]["summary"]["level"] == "caution"     # 7, 여유 1 — 주의
-    res = service.patch_session(db, ids[7], {"attendance": "absent"}, now=NOW, notify=got.append)   # 8, 여유 0
+    assert res["alerts"] == [] and res["course"]["summary"]["level"] == "caution"     # 6, 여유 1.5 — 주의
+    res = service.patch_session(db, ids[6], {"attendance": "absent"}, now=NOW, notify=got.append)   # 7, 여유 0.5
     assert [a["level"] for a in res["alerts"]] == ["danger"] and "한 번 더 빠지면 F" in res["alerts"][0]["title"]
     # 잘못 찍어 되돌렸다가 다시 찍어도 10분 안의 같은 단계는 다시 알리지 않는다
-    service.patch_session(db, ids[7], {"attendance": None}, now=NOW, notify=got.append)
-    res = service.patch_session(db, ids[7], {"attendance": "absent"}, now=NOW, notify=got.append)
+    service.patch_session(db, ids[6], {"attendance": None}, now=NOW, notify=got.append)
+    res = service.patch_session(db, ids[6], {"attendance": "absent"}, now=NOW, notify=got.append)
     assert res["alerts"] == [] and len(got) == 2
     later = NOW + timedelta(minutes=30)
-    service.patch_session(db, ids[7], {"attendance": "present"}, now=later)
-    res = service.patch_session(db, ids[7], {"attendance": "absent"}, now=later, notify=got.append)
+    service.patch_session(db, ids[6], {"attendance": "present"}, now=later)
+    res = service.patch_session(db, ids[6], {"attendance": "absent"}, now=later, notify=got.append)
     assert [a["level"] for a in res["alerts"]] == ["danger"]
-    res = service.patch_session(db, ids[8], {"attendance": "absent"}, now=later, notify=got.append)
+    res = service.patch_session(db, ids[7], {"attendance": "absent"}, now=later, notify=got.append)
     assert [a["level"] for a in res["alerts"]] == ["over"]
     assert [a["level"] for a in service.alert_history(db, "2026-2")] == ["over", "danger", "danger", "caution"]
 
@@ -135,7 +135,7 @@ def test_eclass_notice_auto_cancel(db):
     v = view(db)
     s = [x for x in v["sessions"] if x["date"] == "2026-09-16"][0]
     assert s["state"] == "canceled" and s["cancelSource"] == "eclass" and s["autoCancel"]["reason"] == "오늘 수업 휴강(9/16)"
-    assert v["summary"]["autoCanceled"] == {"academic": 1, "eclass": 1, "end": 0}
+    assert v["summary"]["autoCanceled"] == {"academic": 3, "eclass": 1, "end": 0}          # 10/5 휴업 · 12/9 와 12/14 는 다른 요일 보강일
     assert [h["reason"] for h in v["noticeHints"]] == ["공지", "9월 17일 휴강"]
     assert "수업일이 아닙니다" in v["noticeHints"][1]["why"]
     res = service.patch_session(db, s["id"], {"state": "scheduled", "attendance": "present"}, now=NOW)   # 사실 수업함
@@ -200,13 +200,52 @@ def test_same_weekday_makeup_day_is_edited_as_one(db):
     assert day()[0]["filledBy"] == "default"
 
 
+def test_makeup_day_of_another_weekday_on_the_screen(db):
+    """12/9(수) = 10/5(월) 수업의 보강일 (사용자 결정, 2026-12-31) — 그날의 수요일 수업은 휴강이고, 휴강 칩을 다시 누르면 한 것으로 센다."""
+    setup(db)
+    after = NOW.replace(month=12, day=30)
+    see = lambda: service.course_view(db, "2026-2", "74245", after)                 # noqa: E731
+    day = lambda: {s["kind"]: s for s in see()["sessions"] if s["date"] == "2026-12-09"}   # noqa: E731
+    assert day()["regular"]["autoCancel"] == {"source": "academic", "reason": "10월 5일(월) 수업을 보강하는 날", "url": None}
+    ev = [e["extendedProps"] for e in service.calendar_events(db, "2026-12-09", "2026-12-09", now=after)]
+    assert [(e["sessionKind"], e["state"]) for e in ev if e["courseId"] == "74245"] == [("regular", "canceled"), ("makeup", "scheduled")]
+    total, regular, makeup = see()["summary"]["totalCount"], "cl:74245:2026-12-09", "cl:74245:2026-12-09:mk"
+    res = service.patch_session(db, regular, {"state": "scheduled", "attendance": "present"}, now=after)        # 교수님이 그날 수업을 했다
+    assert res["course"]["summary"]["totalCount"] == total + 1
+    service.patch_session(db, regular, {"state": "canceled"}, now=after)
+    assert see()["summary"]["totalCount"] == total
+    # 예전 판에서 그날의 정규 수업에 적어 둔 결석은 보강 회차에 보이고, 거기서 고치면 되살아나지 않는다
+    db.execute("DELETE FROM marks")
+    db.execute("INSERT INTO marks(id, semester, course_id, date, attendance, updated_at) VALUES (?, '2026-2', '74245', '2026-12-09', 'absent', '')", (regular,))
+    db.execute("INSERT INTO marks(id, semester, course_id, date, attendance, filled_by, updated_at) "
+               "VALUES (?, '2026-2', '74245', '2026-12-09', 'present', 'default', '')", (makeup,))
+    assert (day()["makeup"]["attendance"], day()["makeup"]["filledBy"], see()["summary"]["absentCount"]) == ("absent", None, 1)
+    service.patch_session(db, makeup, {"attendance": "late"}, now=after)
+    assert day()["makeup"]["attendance"] == "late" and see()["summary"]["absentCount"] == 0
+    service.patch_session(db, makeup, {"attendance": None}, now=after)
+    assert day()["makeup"]["attendance"] is None and not db.execute("SELECT 1 FROM marks").fetchone()
+    service.set_default_present(db, True, now=after)                                   # 휴강인 정규 회차에는 기본값을 적지 않는다
+    assert [r[0] for r in db.execute("SELECT id FROM marks WHERE course_id = '74245' AND date = '2026-12-09'")] == [makeup]
+
+
+def test_notice_cancels_the_makeup_class(db):
+    """그날의 수업은 보강뿐이다 — '12월 9일 휴강' 공지는 보강 회차에 걸리고, 월요일만 하는 과목도 '수업일이 아닙니다'라고 하지 않는다."""
+    make_eclass([("74245", "2026-12-07 09:00", "12월 9일 휴강", "")])
+    for meetings in (OS_MEETINGS, [{"weekday": 0, "periods": [5, 6]}]):
+        setup(db, meetings)
+        v = view(db)
+        (makeup,) = [s for s in v["sessions"] if s["date"] == "2026-12-09" and s["kind"] == "makeup"]
+        assert (makeup["state"], makeup["autoCancel"]["reason"], v["noticeHints"]) == ("canceled", "12월 9일 휴강", [])
+        assert v["summary"]["makeupCount"] == 0
+
+
 def test_patch_course_settings_and_adjust(db):
     setup(db)
     res = service.patch_course(db, "74245", {"adjust": {"absent": 4, "late": 0}}, semester="2026-2", now=NOW)
     assert res["course"]["summary"]["effectiveAbsent"] == 4 and [a["level"] for a in res["alerts"]] == ["caution"]
     res = service.patch_course(db, "74245", {"limitRatio": 1 / 3, "lateToAbsence": 2}, semester="2026-2", now=NOW)
     assert res["course"]["settings"] == {"limitRatio": 1 / 3, "lateToAbsence": 2}
-    assert res["course"]["summary"]["allowed"] == round(32 / 3, 2)
+    assert res["course"]["summary"]["allowed"] == round(30 / 3, 2)
     for bad in ({"limitRatio": 0.9}, {"lateToAbsence": 1.5}, {"adjust": {"absent": "2"}}, {"name": "바꿈"}, {},
                 {"countEarlyLeaveAsLate": True}):
         with pytest.raises(service.Invalid):
@@ -320,7 +359,7 @@ def test_calendar_events_and_today(db):
 
 def test_status_summary_and_warning(db):
     setup(db)
-    for sid in past_ids(db)[:8]:
+    for sid in past_ids(db)[:7]:
         service.patch_session(db, sid, {"attendance": "absent"}, now=NOW)
     st = service.status_summary(db, now=NOW)
     assert st["semester"] == "2026-2" and st["risky"][0]["name"] == "운영체제" and st["risky"][0]["level"] == "danger"
@@ -415,11 +454,11 @@ def test_early_end_from_notice_latest_wins(db):
     setup(db)
     v = view(db)
     e = v["earlyEnd"]
-    assert (e["status"], e["source"], e["lastDay"], e["canceledCount"]) == ("applied", "eclass", "2026-12-09", 3)
+    assert (e["status"], e["source"], e["lastDay"], e["canceledCount"]) == ("applied", "eclass", "2026-12-09", 2)
     assert e["notice"]["reason"] == "종강 안내" and e["notice"]["url"] == "https://sel.jnu.ac.kr/0"
-    assert _end_ids(v) == ["2026-12-14", "2026-12-16", "2026-12-21"]       # 12/9(수) 마지막 수업 · 학교 보강일 12/9 는 그대로
+    assert _end_ids(v) == ["2026-12-16", "2026-12-21"]       # 마지막 수업 12/9 = 10/5(월)의 학교 보강 — 그대로. 12/14(월)는 금요일 수업을 보강하는 날이라 그 까닭이 먼저
     s = v["summary"]
-    assert (s["totalCount"], s["endCanceledCount"]) == (29, 3) and "3회는 종강 뒤" in s["basis"]
+    assert (s["totalCount"], s["endCanceledCount"]) == (28, 2) and "2회는 종강 뒤" in s["basis"]
     # 나중 공지가 앞 공지를 고친다 — 연기
     make_eclass([END_NOTICE, ("74245", "2026-11-25 18:30", "종강 일정 변경", "종강이 12월 16일로 연기되었습니다.")])
     assert view(db)["earlyEnd"]["lastDay"] == "2026-12-16" and _end_ids(view(db)) == ["2026-12-21"]
@@ -429,7 +468,7 @@ def test_early_end_from_notice_latest_wins(db):
     make_eclass([END_NOTICE, ("74245", "2026-11-26 10:00", "안내", "12월 21일 종강 전까지 보고서를 내세요.")])
     assert view(db)["earlyEnd"]["lastDay"] == "2026-12-09"
     # 캘린더 일정에도 근거가 실린다
-    ev = service.calendar_events(db, "2026-12-14", "2026-12-14", now=NOW)[0]["extendedProps"]
+    ev = service.calendar_events(db, "2026-12-16", "2026-12-16", now=NOW)[0]["extendedProps"]
     assert ev["state"] == "canceled" and ev["autoCancel"]["kind"] == "end"
 
 
@@ -445,11 +484,11 @@ def test_early_end_ignore_user_date_and_week(db):
     res = service.patch_course(db, "74245", {"earlyEnd": {"date": "2026-12-02"}}, semester="2026-2", now=NOW)
     c = res["course"]
     assert (c["earlyEnd"]["source"], c["earlyEnd"]["lastDay"]) == ("user", "2026-12-02")
-    assert _end_ids(c) == ["2026-12-07", "2026-12-09", "2026-12-09", "2026-12-14", "2026-12-16", "2026-12-21"]
-    assert c["earlyEnd"]["canceledCount"] == 5 and c["summary"]["makeupCount"] == 0
+    assert _end_ids(c) == ["2026-12-07", "2026-12-09", "2026-12-16", "2026-12-21"]
+    assert c["earlyEnd"]["canceledCount"] == 3 and c["summary"]["makeupCount"] == 0
     s = [x for x in c["sessions"] if x["date"] == "2026-12-07"][0]
     assert s["cancelSource"] == "user" and s["autoCancel"]["source"] == "user"   # 내가 정한 것 — '자동'으로 세지 않는다
-    assert c["summary"]["autoCanceledCount"] == 1                                  # 10/5 휴업만
+    assert c["summary"]["autoCanceledCount"] == 3                                  # 10/5 휴업 · 12/9 와 12/14 는 다른 요일 보강일
     with pytest.raises(service.Invalid):
         service.patch_course(db, "74245", {"earlyEnd": {"date": "2027-01-10"}}, semester="2026-2", now=NOW)
     with pytest.raises(service.Invalid):
@@ -468,7 +507,7 @@ def test_early_end_too_early_asks(db):
     assert e["status"] == "needsConfirm" and e["candidate"]["lastDay"] == "2026-10-07" and "주 넘게 이릅니다" in e["candidate"]["why"]
     assert _end_ids(view(db)) == []
     res = service.patch_course(db, "74245", {"earlyEnd": {"date": "2026-10-07"}}, semester="2026-2", now=NOW)
-    assert res["course"]["earlyEnd"]["status"] == "applied" and res["course"]["earlyEnd"]["canceledCount"] == 21
+    assert res["course"]["earlyEnd"]["status"] == "applied" and res["course"]["earlyEnd"]["canceledCount"] == 19
 
 
 def test_end_hint_when_title_says_end_without_date(db):
