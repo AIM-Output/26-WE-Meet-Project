@@ -369,4 +369,21 @@ describe('휴대폰 울리기', () => {
     expect((await phone.call('GET')).json).toEqual({ state: 'none' });
     expect(await row('now')).toBeNull();
   });
+
+  it('보내기가 실패해도 새벽 청소는 한다 — 실패는 실행 기록에 남는다', async () => {
+    const { token } = await registerUser();
+    await ringingPhone(token);
+    await put(token, [notice('month', { at: minutes(-31 * 24 * 60) })]);
+    let broken = true;
+    const DB = new Proxy(env.DB, {
+      get(db, key) {
+        if (key === 'batch' && broken) return () => ((broken = false), Promise.reject(new Error('보내기 실패')));
+        const value = Reflect.get(db, key) as unknown;
+        return typeof value === 'function' ? value.bind(db) : value;
+      },
+    });
+    const run = worker.scheduled(createScheduledController({ scheduledTime: new Date('2026-12-30T18:00:00Z'), cron: '* * * * *' }), { ...env, DB });
+    await expect(run).rejects.toThrow('보내기 실패');
+    expect(await row('month')).toBeNull();
+  });
 });

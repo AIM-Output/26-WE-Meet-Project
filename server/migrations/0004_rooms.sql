@@ -26,6 +26,8 @@ CREATE TABLE rooms (
 );
 
 CREATE INDEX idx_rooms_expires ON rooms(expires_at);
+-- 방장 넘기기 · 익명 사용자를 지울 때 '방장인 방이 있는가'(외래 키 확인까지) — 없으면 방 표를 통째로 읽는다
+CREATE INDEX idx_rooms_host ON rooms(host_id);
 
 -- 참여자. id 는 방 안에서만 쓰는 번호다 — 다른 참여자에게 users.id 를 내보이지 않는다.
 --   slots  되는 시간 JSON {"2027-01-05": "0011…"} — 날짜마다 30분 한 칸이 한 글자(1 = 됨). 아직 내지 않았으면 NULL

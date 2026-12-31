@@ -53,7 +53,7 @@ server/
 | 연결 코드의 **해시** | 5분이면 못 쓴다 · 허용하거나 거절하면 바로, 아니면 다음 새벽에 |
 | **팀플 방**(`rooms`) — 방 이름 · 후보 날짜 · 하루의 시간대 · 만날 길이 · 초대 코드 · 방장이 정한 만날 시간 · 장소 · 메모 | 방장이 닫으면 바로 · 마지막 사람이 나가면 바로 · 마지막 후보 날짜에서 14일 뒤 새벽 |
 | 방에 든 사람(`room_members`) — **이름**, 적었다면 **학과 · 학번**, 칠한 **되는 시간**(30분 칸마다 0 · 1). 같은 방의 사람들에게 보인다 | 방에서 나가면 바로 · 방장이 내보내면 바로 · 방이 지워질 때 |
-| 익명 토큰의 **해시** — 휴대폰용과 팀플용이 따로다(앱이 열쇠를 따로 만든다) | `모두 끊고 서버에서 지우기`(휴대폰) · `서버에서 내 것 모두 지우기`(팀플) |
+| 익명 토큰의 **해시** — 휴대폰용과 팀플용이 따로다(앱이 열쇠를 따로 만든다) | `모두 끊고 서버에서 지우기`(휴대폰) · `서버에서 내 것 모두 지우기`(팀플) · 휴대폰도 방도 없이 30일 동안 쓰지 않으면 |
 | 지운 것의 **앞 모습** — Cloudflare D1 의 복구 기록(Time Travel). 늘 켜져 있어, 지워도 이 계정에서는 되돌릴 수 있다 | 7일 (유료 요금제면 30일 — 바꾸면 앱의 `PhoneFacts.tsx` 글도 고친다) |
 | 요청 기록(Workers Logs) — 주소 · 머리글 · **IP 주소**. 본문과 답은 없고, 인증 머리글과 쿠키는 가려진다 | 7일까지. 남기지 않으려면 `wrangler.jsonc` 에 `"observability": { "logs": { "enabled": true, "invocation_logs": false } }` |
 
@@ -90,7 +90,7 @@ npm run typecheck
 - **없는 주소**: 브라우저로 열면 404 페이지, `/v1/…` 이거나 프로그램이 부른 것이면 JSON 404.
 - **페이지에서 API 부르기**: 페이지와 API 가 **같은 주소**라 그냥 `fetch('/v1/…')` 하면 된다. 다른 주소의 호출을 허용하는 설정(CORS)이 필요 없다.
   다른 주소에 있는 페이지(예: 앱 창의 `http://127.0.0.1:…` 화면)가 이 서버를 직접 부르게 하려면 그때 CORS 를 켠다 — 지금은 앱 쪽은 사이드카(Python)가 부르는 것으로 보고 켜지 않았다.
-- **바깥 자원**: `_headers` 의 CSP 가 이 서버의 파일만 허용한다. 바깥 스크립트·글꼴·이미지를 쓰려면 `_headers` 도 고친다. `_headers` 는 `public/` 파일에만 붙고 API 응답에는 붙지 않는다.
+- **바깥 자원**: `_headers` 의 CSP 가 이 서버의 파일만 허용한다. 바깥 스크립트·글꼴·이미지를 쓰려면 `_headers` 도 고친다. `_headers` 는 `public/` 파일에만 붙고 API 응답에는 붙지 않는다 — API 의 답에 붙이는 `X-Content-Type-Options` · `Cache-Control: no-store` 는 `src/index.ts` 에 있다.
 - **로고·글꼴**: `icon.svg` · `favicon.ico` · `fonts/` 는 프론트(`univ_us_local/frontend`)에서 복사한 것이다. 로고를 바꾸면 여기도 다시 복사하고, 표지 그림의 별자리(`index.html` 의 `art--title`)도 같이 고친다.
 - `wrangler.jsonc` 의 `assets.not_found_handling` 은 켜지 않는다 — 켜면 브라우저로 여는 요청(`/download` 포함)이 코드까지 오지 않을 수 있다.
 
@@ -131,7 +131,7 @@ PC 앱 ── PUT /v1/phones/sync ──┬▶ phone_picks 표 (고른 종류마
 - **1분에 8번씩** 보낸다(알림 하나를 휴대폰 두 대로 보내면 두 번) — 한 번 잠그고 서명하는 데 1ms 쯤 걸리고 무료 요금제는 실행 한 번에 10ms 다. 저마다의 첫 번째 것부터 돌아가며 보내서, 한 사람의 것이 몰려도 남이 기다리지 않는다. 그래서 아침 8시처럼 몰리는 때에는 줄을 선다(아래 '아직 없는 것').
 - **잠그기**: 푸시 서버로 넘기는 글은 그 휴대폰만 풀 수 있게 잠근다(웹 푸시 표준 RFC 8291). 라이브러리 없이 `src/lib/webpush.ts` 에 있다.
 - **서명 열쇠 `VAPID_KEY`**: 보내는 서버가 누구인지 밝히는 열쇠. `npm run push:key` 가 만들어 Cloudflare 에 넣고 화면에도 파일에도 남기지 않는다. **바꾸지 않는다** — 휴대폰은 알림을 켤 때 이 열쇠를 외워 두므로, 바꾸면 저마다 휴대폰 화면을 한 번 열 때까지 조용해진다. 이미 있으면 명령을 다시 돌려도 그대로 둔다.
-- **지우기**: 새벽 3시(한국)에 30일이 지난 알림 · 30일 동안 새로 오지 않은 자료 · 쓰지 않은 코드 · 180일 동안 연락이 없는 PC 의 휴대폰과 고른 것을 지운다(`purge`). 켜 둔 PC 는 자료를 날마다 다시 보내므로, 남아 있는 오래된 자료는 PC 를 켜지 않은 것이다.
+- **지우기**: 새벽 3시(한국)에 30일이 지난 알림 · 30일 동안 새로 오지 않은 자료 · 쓰지 않은 코드 · 180일 동안 연락이 없는 PC 의 휴대폰과 고른 것을 지운다(`purge`). 휴대폰도 팀플 방도 없이 30일 동안 조용한 익명 사용자도 이때 지운다(`purgeUsers`, 2026-12-31 — 그 PC 가 다시 쓰면 앱이 새로 등록한다). 보내기나 앞의 청소가 실패해도 나머지 청소는 한다. 켜 둔 PC 는 자료를 날마다 다시 보내므로, 남아 있는 오래된 자료는 PC 를 켜지 않은 것이다.
 
 ### 휴대폰 화면 (`public/m/`)
 
@@ -192,7 +192,7 @@ PC 앱 ── PUT /v1/phones/sync ──┬▶ phone_picks 표 (고른 종류마
 | `POST /v1/phones/code` | 토큰 | 연결 코드 8자리 `{ code, expiresIn }`(초). 앞의 코드는 못 쓰게 된다 |
 | `DELETE /v1/phones/code` | 토큰 | 코드 거두기 · 기다리는 휴대폰 거절 |
 | `POST /v1/phones/allow` | 토큰 | 기다리는 휴대폰 허용 `{ check }` — PC 화면에 보인 확인 숫자 |
-| `PUT /v1/phones/sync` | 토큰 | 고른 것 맞추기 `{ picks, data, items, keep }` → `{ phones }`. `picks` 는 지금 고른 종류 전부(늘 보낸다 — 빠진 종류는 지운다), `data` 는 `{ 종류: 자료 }` 가운데 바뀐 것만(종류 하나 256KB 까지), `items` 는 알림 전부 `[{ id, pick, kind, title, body, at, ring, until }]`(600건까지, 바뀐 것이 없으면 보내지 않는다), `keep` 은 이번에 PC 가 읽지 못한 알림의 종류. 답의 `phones` 가 비었으면 PC 는 올리기를 그만둔다 |
+| `PUT /v1/phones/sync` | 토큰 | 고른 것 맞추기 `{ picks, data, items, keep }` → `{ phones }`. `picks` 는 지금 고른 종류 전부(늘 보낸다 — 빠진 종류는 지운다, 열둘까지), `data` 는 `{ 종류: 자료 }` 가운데 바뀐 것만(종류 하나 256KB 까지), `items` 는 알림 전부 `[{ id, pick, kind, title, body, at, ring, until }]`(600건까지, 바뀐 것이 없으면 보내지 않는다), `keep` 은 이번에 PC 가 읽지 못한 알림의 종류. 답의 `phones` 가 비었으면 PC 는 올리기를 그만둔다 |
 | `POST /v1/phones/test` | 토큰 | 시험 알림 `{ sent, failed }` |
 | `DELETE /v1/phones/:id` · `DELETE /v1/phones` | 토큰 | 한 대 끊기 · 모두 끊고 지우기(팀플 방에 들어 있지 않으면 익명 사용자까지) |
 | `GET /v1/m` | 쿠키 | 이 휴대폰의 상태 `{ state: none · waiting · linked, … }` |
@@ -299,7 +299,7 @@ npm run deploy                                     처음이면 workers.dev 이�
 |---|---|---|
 | `wrangler` | 4.86.0 (2026-04) | Node 20 에서 도는 마지막 버전. 4.87 부터 Node 22 필요 |
 | `@cloudflare/vitest-pool-workers` | 0.15.1 | wrangler 4.86.0 과 짝. 이름이 `@cloudflare/vitest-plugin` 으로 바뀌었다는 경고가 뜬다 — 무시 |
-| `vitest` · `vite` | 4.1.5 · 6.x | 위 패키지와 짝 · vite 7 은 Node 20.19 이상 |
+| `vitest` · `vite` | 4.1.12 · 6.x | 위 패키지와 짝 · vite 7 은 Node 20.19 이상 |
 | `.npmrc` `legacy-peer-deps` | | npm 10.8 이 설치 중 `Cannot read properties of null (reading 'edgesOut')` 로 죽는 것 우회 |
 
 - `npm install` 때 `undici` 의 Node 버전 경고(EBADENGINE)가 뜬다 — Node 20.16 에서 테스트·로컬 실행·배포 묶기까지 확인했다.

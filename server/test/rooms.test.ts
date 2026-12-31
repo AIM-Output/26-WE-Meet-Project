@@ -15,12 +15,12 @@ const card = (name: string, more: Record<string, string> = {}) => ({ name, ...mo
 type Member = { id: string; name: string; dept: string; sid: string; isHost: boolean; isMe: boolean; slots: Record<string, string> | null; answeredAt: string | null };
 
 async function createRoom(token: string, more: Record<string, unknown> = {}) {
-  const res = await api('POST', '/v1/rooms', { token, body: { ...BASE, me: card('하람', { dept: '인공지능학부', sid: '22학번' }), ...more } });
+  const res = await api('POST', '/v1/rooms', { token, body: { ...BASE, me: card('유진', { dept: '인공지능학부', sid: '22학번' }), ...more } });
   if (res.status !== 201) throw new Error(`방 만들기 실패: ${res.status} ${JSON.stringify(res.json)}`);
   return res.json.room;
 }
 
-async function join(token: string, code: string, name = '지욱') {
+async function join(token: string, code: string, name = '도윤') {
   return api('POST', '/v1/rooms/join', { token, body: { code, me: card(name) } });
 }
 
@@ -44,7 +44,7 @@ describe('방 만들기', () => {
     expect(room).toMatchObject({ name: '캡스톤 3조', dates: DATES, from: 600, to: 720, length: 60, confirmed: null, rev: 1, isHost: true });
     expect(room.code).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
     expect(room.members).toHaveLength(1);
-    expect(room.members[0]).toMatchObject({ name: '하람', dept: '인공지능학부', sid: '22학번', isHost: true, isMe: true, slots: null, answeredAt: null });
+    expect(room.members[0]).toMatchObject({ name: '유진', dept: '인공지능학부', sid: '22학번', isHost: true, isMe: true, slots: null, answeredAt: null });
     // 방을 지울 날 = 마지막 후보 날짜가 끝나고 14일 뒤 (한국 시각)
     expect(room.expiresAt).toBe(new Date(Date.parse(`${day(5)}T00:00:00+09:00`) + 15 * 86_400_000).toISOString());
   });
@@ -58,9 +58,9 @@ describe('방 만들기', () => {
 
   it('이름표는 이름만 꼭 있으면 된다 — 줄바꿈과 겹친 빈칸은 한 칸으로', async () => {
     const host = await registerUser();
-    const room = await createRoom(host.token, { name: '  알고리즘\n 스터디  ', me: { name: ' 김 \t 하람 ' } });
+    const room = await createRoom(host.token, { name: '  알고리즘\n 스터디  ', me: { name: ' 김 \t 유진 ' } });
     expect(room.name).toBe('알고리즘 스터디');
-    expect(room.members[0]).toMatchObject({ name: '김 하람', dept: '', sid: '' });
+    expect(room.members[0]).toMatchObject({ name: '김 유진', dept: '', sid: '' });
   });
 
   it('맞지 않는 값은 400', async () => {
@@ -81,11 +81,11 @@ describe('방 만들기', () => {
       { length: 150 }, // 시간대(2시간)보다 길다
       { me: {} },
       { me: { name: '가'.repeat(21) } },
-      { me: { name: '하람', sid: '1'.repeat(13) } },
+      { me: { name: '유진', sid: '1'.repeat(13) } },
       { me: 'haram' },
     ];
     for (const more of bad) {
-      const res = await api('POST', '/v1/rooms', { token, body: { ...BASE, me: card('하람'), ...more } });
+      const res = await api('POST', '/v1/rooms', { token, body: { ...BASE, me: card('유진'), ...more } });
       expect(res.status, JSON.stringify(more)).toBe(400);
       expect(res.json.error.code).toBe('invalid_field');
     }
@@ -103,7 +103,7 @@ describe('방 만들기', () => {
     const other = await registerUser();
     const theirs = await createRoom(other.token);
     for (let i = 0; i < MAX_ROOMS; i++) await createRoom(host.token, { name: `방 ${i}` });
-    const more = await api('POST', '/v1/rooms', { token: host.token, body: { ...BASE, me: card('하람') } });
+    const more = await api('POST', '/v1/rooms', { token: host.token, body: { ...BASE, me: card('유진') } });
     expect(more.status).toBe(409);
     expect(more.json.error.code).toBe('too_many_rooms');
     expect((await join(host.token, theirs.code)).json.error.code).toBe('too_many_rooms');
@@ -119,13 +119,13 @@ describe('초대 코드로 들어가기', () => {
   it('들어가면 참여자가 되고, 다시 넣어도 한 번만 들어간다', async () => {
     const { guest, room, code, id } = await pair();
     expect(room.isHost).toBe(false);
-    expect(names(room)).toEqual(['하람', '지욱']);
+    expect(names(room)).toEqual(['유진', '도윤']);
     expect(room.members.map((m: Member) => m.isMe)).toEqual([false, true]);
     expect(room.rev).toBe(2);
 
     const again = await join(guest.token, code, '다른 이름');
     expect(again.status).toBe(200);
-    expect(names(again.json.room)).toEqual(['하람', '지욱']);
+    expect(names(again.json.room)).toEqual(['유진', '도윤']);
     expect((await view(guest.token, id)).rev).toBe(2);
   });
 
@@ -140,7 +140,7 @@ describe('초대 코드로 들어가기', () => {
   it('없는 코드는 404', async () => {
     const { token } = await registerUser();
     for (const code of ['ZZZZZZZZ', 'ABC', '', 42]) {
-      const res = await api('POST', '/v1/rooms/join', { token, body: { code, me: card('지욱') } });
+      const res = await api('POST', '/v1/rooms/join', { token, body: { code, me: card('도윤') } });
       expect(res.status, String(code)).toBe(404);
       expect(res.json.error.code).toBe('code_not_found');
     }
@@ -217,7 +217,7 @@ describe('되는 시간 내기', () => {
     const res = await api('PUT', `/v1/rooms/${id}/me`, { token: guest.token, body: { slots: { [DATES[0]!]: '1100', [DATES[2]!]: '0011' } } });
     expect(res.status).toBe(200);
     const seen = (await view(host.token, id)).members as Member[];
-    expect(seen[0]).toMatchObject({ name: '하람', slots: null, answeredAt: null });
+    expect(seen[0]).toMatchObject({ name: '유진', slots: null, answeredAt: null });
     expect(seen[1]!.slots).toEqual({ [DATES[0]!]: '1100', [DATES[1]!]: '0000', [DATES[2]!]: '0011' });
     expect(seen[1]!.answeredAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
@@ -244,8 +244,8 @@ describe('되는 시간 내기', () => {
   it('이름표를 고칠 수 있다 — 되는 시간은 그대로', async () => {
     const { guest, id } = await pair();
     await api('PUT', `/v1/rooms/${id}/me`, { token: guest.token, body: { slots: { [DATES[0]!]: '1100' } } });
-    const res = await api('PUT', `/v1/rooms/${id}/me`, { token: guest.token, body: { name: '이지욱', dept: '소프트웨어공학과', sid: '23학번' } });
-    expect(res.json.room.members[1]).toMatchObject({ name: '이지욱', dept: '소프트웨어공학과', sid: '23학번' });
+    const res = await api('PUT', `/v1/rooms/${id}/me`, { token: guest.token, body: { name: '이도윤', dept: '소프트웨어공학과', sid: '23학번' } });
+    expect(res.json.room.members[1]).toMatchObject({ name: '이도윤', dept: '소프트웨어공학과', sid: '23학번' });
     expect(res.json.room.members[1].slots[DATES[0]!]).toBe('1100');
     expect((await api('PUT', `/v1/rooms/${id}/me`, { token: guest.token, body: { name: ' ' } })).status).toBe(400);
     expect((await api('PUT', `/v1/rooms/${id}/me`, { token: guest.token, body: {} })).status).toBe(400);
@@ -318,7 +318,7 @@ describe('방장이 하는 일', () => {
     const { host, guest, room, code, id } = await pair();
     const member = (room.members as Member[]).find((m) => m.isMe)!;
     const res = await api('DELETE', `/v1/rooms/${id}/members/${member.id}`, { token: host.token });
-    expect(names(res.json.room)).toEqual(['하람']);
+    expect(names(res.json.room)).toEqual(['유진']);
     expect(res.json.room.code).not.toBe(code);
     expect((await api('GET', `/v1/rooms/${id}`, { token: guest.token })).status).toBe(404);
     expect((await api('GET', '/v1/rooms', { token: guest.token })).json.rooms).toEqual([]);
@@ -345,7 +345,7 @@ describe('방에서 나가기', () => {
     expect((await api('DELETE', `/v1/rooms/${id}/me`, { token: guest.token })).json).toEqual({ ok: true });
     expect(await env.DB.prepare('SELECT count(*) AS n FROM room_members WHERE user_id = ?').bind(guest.id).first('n')).toBe(0);
     const left = await view(host.token, id);
-    expect(names(left)).toEqual(['하람']);
+    expect(names(left)).toEqual(['유진']);
     expect(left.rev).toBe(4);
     expect((await api('GET', `/v1/rooms/${id}`, { token: guest.token })).status).toBe(404);
   });
@@ -353,11 +353,11 @@ describe('방에서 나가기', () => {
   it('방장이 나가면 가장 먼저 들어온 사람이 방장이 된다', async () => {
     const { host, guest, code, id } = await pair();
     const third = await registerUser();
-    await join(third.token, code, '수빈');
+    await join(third.token, code, '지훈');
     await api('DELETE', `/v1/rooms/${id}/me`, { token: host.token });
     const room = await view(guest.token, id);
     expect(room.isHost).toBe(true);
-    expect(room.members.map((m: Member) => [m.name, m.isHost])).toEqual([['지욱', true], ['수빈', false]]);
+    expect(room.members.map((m: Member) => [m.name, m.isHost])).toEqual([['도윤', true], ['지훈', false]]);
     expect((await view(third.token, id)).isHost).toBe(false);
   });
 
@@ -375,8 +375,8 @@ describe('서버에서 내 것 모두 지우기', () => {
   it('모든 방에서 나가고 익명 사용자까지 사라진다', async () => {
     const { host, guest, id } = await pair();
     const alone = await createRoom(host.token, { name: '혼자 만든 방' });
-    const other = await createRoom(guest.token, { name: '남의 방', me: card('지욱') });
-    expect((await join(host.token, other.code, '하람')).status).toBe(201);
+    const other = await createRoom(guest.token, { name: '남의 방', me: card('도윤') });
+    expect((await join(host.token, other.code, '유진')).status).toBe(201);
 
     expect((await api('DELETE', '/v1/rooms', { token: host.token })).json).toEqual({ ok: true });
     expect((await api('GET', '/v1/rooms', { token: host.token })).status).toBe(401);
@@ -387,8 +387,8 @@ describe('서버에서 내 것 모두 지우기', () => {
     // 다른 사람이 남은 방은 남고, 방장이 넘어간다
     const kept = await view(guest.token, id);
     expect(kept.isHost).toBe(true);
-    expect(names(kept)).toEqual(['지욱']);
-    expect(names(await view(guest.token, other.id))).toEqual(['지욱']);
+    expect(names(kept)).toEqual(['도윤']);
+    expect(names(await view(guest.token, other.id))).toEqual(['도윤']);
   });
 
   it('휴대폰을 연결해 둔 기기라면 사용자는 남긴다', async () => {

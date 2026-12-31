@@ -342,6 +342,8 @@ describe('휴대폰에서 볼 것 고르기', () => {
     for (const data of ['글', [1], { schedule: 'x'.repeat(257 * 1024) }]) expect((await sync(token, { data })).status).toBe(400);
     const big = { items: ['x'.repeat(200 * 1024)] };
     expect((await sync(token, { data: { schedule: big, exams: big, posts: big, scholarships: big, opportunities: big } })).status).toBe(200);
+    const korean = { items: ['가'.repeat(100 * 1024)] }; // 글자로는 100K, 바이트로는 300KB — 크기는 바이트로 센다
+    expect((await sync(token, { data: { schedule: korean } })).status).toBe(400);
     expect((await home(phone)).picks.posts).toEqual(big);
   });
 

@@ -24,3 +24,19 @@ users.post('/', limited, async (c) => {
 });
 
 users.get('/me', requireUser, (c) => c.json({ user: { id: c.get('userId') } }));
+
+/** 맡긴 것 없이 이만큼 조용하면 익명 사용자도 지운다 */
+const QUIET_DAYS = 30;
+
+/** 하루 한 번 — 휴대폰도 방도 없이 한동안 쓰지 않은 익명 사용자를 지운다. 그 PC 가 다시 쓰면 앱이 새로 등록한다. */
+export async function purgeUsers(db: D1Database): Promise<void> {
+  const quiet = new Date(Date.now() - QUIET_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  await db
+    .prepare(
+      `DELETE FROM users WHERE last_seen_at < ? AND id NOT IN (
+              SELECT user_id FROM phones UNION ALL SELECT user_id FROM phone_codes
+    UNION ALL SELECT host_id FROM rooms  UNION ALL SELECT user_id FROM room_members)`,
+    )
+    .bind(quiet)
+    .run();
+}

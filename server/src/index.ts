@@ -8,7 +8,7 @@ import { health } from './routes/health';
 import { m } from './routes/m';
 import { phones } from './routes/phones';
 import { purgeRooms, rooms } from './routes/rooms';
-import { users } from './routes/users';
+import { purgeUsers, users } from './routes/users';
 
 // 유니버스 얇은 서버 — PC 앱 혼자서는 할 수 없는 일만 맡는다(요구사항정의서 G5): 휴대폰에서 보기와 알림(C5), 팀플 방(F16).
 // 새 기능은 routes/ 에 파일을 만들고 아래에 한 줄 붙인다. API 는 /v1 아래에 둔다.
@@ -23,10 +23,12 @@ const upTo = (kilobytes: number) =>
 const [small, large] = [upTo(64), upTo(2048)];
 app.use('*', (c, next) => (c.req.path === '/v1/phones/sync' ? large : small)(c, next));
 
+// public/ 의 보안 머리글(_headers)은 이 코드의 답에는 붙지 않는다 — 적힌 종류(JSON) 말고 다른 것으로 읽히지 않게 여기서 붙인다.
 // API 의 답은 그 사람만의 것이다 — 브라우저나 중간의 캐시에 남지 않게 한다.
-app.use('/v1/*', async (c, next) => {
+app.use('*', async (c, next) => {
   await next();
-  c.res.headers.set('Cache-Control', 'no-store');
+  c.res.headers.set('X-Content-Type-Options', 'nosniff');
+  if (c.req.path.startsWith('/v1/')) c.res.headers.set('Cache-Control', 'no-store');
 });
 
 app.route('/health', health);
@@ -64,10 +66,13 @@ export default {
   fetch: app.fetch,
   /** 1분마다 (wrangler.jsonc triggers) — 때가 된 휴대폰 알림을 보낸다. */
   async scheduled(controller, env) {
-    await ringDue(env, RINGS_PER_MINUTE);
+    const jobs: (() => Promise<unknown>)[] = [() => ringDue(env, RINGS_PER_MINUTE)];
     if (new Date(controller.scheduledTime).toISOString().slice(11, 16) === PURGE_AT) {
-      await purge(env.DB);
-      await purgeRooms(env.DB);
+      jobs.push(() => purge(env.DB), () => purgeRooms(env.DB), () => purgeUsers(env.DB));
     }
+    // 하나가 실패해도 나머지는 한다 — 청소는 하루에 한 번뿐이라, 보내기에 걸려 건너뛰면 지우기로 한 날을 넘긴다
+    const failures: unknown[] = [];
+    for (const job of jobs) await job().catch((err: unknown) => failures.push(err));
+    if (failures.length) throw failures[0]; // 실행 기록에 실패로 남게
   },
 } satisfies ExportedHandler<Bindings>;

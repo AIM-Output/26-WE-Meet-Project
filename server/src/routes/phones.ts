@@ -133,10 +133,10 @@ phones.put('/sync', async (c) => {
   const body = await readJson(c);
   const picks = readPicks(body.picks);
   const data = readData(body.data, picks);
-  const items = Array.isArray(body.items) ? body.items.map(notice) : null;
-  if (items && items.length > MAX_NOTICES) {
+  if (Array.isArray(body.items) && body.items.length > MAX_NOTICES) {
     throw new ApiError(400, 'invalid_field', `items: ${MAX_NOTICES}건까지입니다`);
   }
+  const items = Array.isArray(body.items) ? body.items.map(notice) : null;
   const keep = Array.isArray(body.keep) ? body.keep.filter((k): k is string => typeof k === 'string') : [];
   const linked = await phonesOf(db, userId);
   const now = nowIso();

@@ -6,9 +6,10 @@ import type { JsonObject } from './lib/validate';
 //   자료의 속은 보지 않는다 — PC(C5_Phone_agent/phone/picks.py)가 만들고 휴대폰 화면(public/m/views.js)이 읽는다.
 
 const NAME = /^[a-z]{1,20}$/;
-const MAX_PICKS = 20;
-/** 종류 하나의 자료 크기 — PC 는 이보다 훨씬 작게 만든다 (config.py MAX_DATA) */
+const MAX_PICKS = 12;
+/** 종류 하나의 자료 크기(바이트) — PC 는 이보다 훨씬 작게 만든다 (config.py MAX_DATA) */
 const MAX_BODY = 256 * 1024;
+const bytes = (json: string) => new TextEncoder().encode(json).length;
 
 export function readPicks(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > MAX_PICKS || !value.every((p) => typeof p === 'string' && NAME.test(p))) {
@@ -25,7 +26,7 @@ export function readData(value: unknown, picks: string[]): [string, string][] {
     .filter(([pick]) => picks.includes(pick))
     .map(([pick, body]) => {
       const json = JSON.stringify(body);
-      if (json.length > MAX_BODY) throw new ApiError(400, 'invalid_field', `data.${pick}: 너무 큽니다`);
+      if (bytes(json) > MAX_BODY) throw new ApiError(400, 'invalid_field', `data.${pick}: 너무 큽니다`);
       return [pick, json];
     });
 }
