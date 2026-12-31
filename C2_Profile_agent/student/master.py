@@ -43,12 +43,18 @@ def _path() -> Path:
     return C.LOCAL_MASTER if C.LOCAL_MASTER.exists() else C.BUNDLED_MASTER
 
 
+def _changed(p: Path) -> tuple[int, int]:
+    """파일이 바뀌었는지 가르는 값. 시각만 보면 같은 순간(Windows 의 시계 눈금 약 0.015초)에 두 번 쓰인 것을 놓친다 (2026-12-31)."""
+    st = p.stat()
+    return st.st_mtime_ns, st.st_size
+
+
 def _load() -> tuple[dict, tuple]:
-    """(마스터 dict, 그 파일의 서명 = (경로, 고친 시각)). 둘을 한 번에 돌려준다 — 서명을 나중에 따로 읽으면 그 사이 다른 스레드가
+    """(마스터 dict, 그 파일의 서명 = (경로, 고친 시각과 크기)). 둘을 한 번에 돌려준다 — 서명을 나중에 따로 읽으면 그 사이 다른 스레드가
     새 파일을 읽어, 옛 데이터로 만든 목록이 새 서명으로 캐시될 수 있다('학과 목록 갱신'이 끝나는 순간)."""
     p = _path()
     try:
-        mtime = p.stat().st_mtime
+        mtime = _changed(p)
     except OSError:
         return {"updatedAt": None, "year": None, "colleges": []}, (str(p), None)
     with _lock:
@@ -84,7 +90,7 @@ def _read_status() -> tuple[dict, tuple]:
     """(점검 결과, 그 파일의 서명). 읽다가 실패하면(점검 도구가 파일을 바꾸는 순간) 빈 결과를 주되 굳히지 않는다 — 다음에 다시 읽는다."""
     p = C.BUNDLED_STATUS
     try:
-        sig = (str(p), p.stat().st_mtime)
+        sig = (str(p), _changed(p))
     except OSError:
         sig = (str(p), None)
     with _lock:
