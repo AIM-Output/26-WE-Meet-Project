@@ -23,8 +23,7 @@ from typing import NamedTuple, Optional
 from urllib.parse import urlsplit
 
 from . import config as C
-
-LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+from .loopback import is_local
 
 # 키 금고의 이름 — 바꾸면 이미 저장된 키를 못 찾는다. C3 로그인 금고와 겹치지 않는 F9 만의 이름이다.
 KEY_SERVICE = "kr.univus.desktop.f9"                     # 맥 키체인 항목 (서비스)
@@ -162,11 +161,6 @@ def agree(now: Optional[datetime] = None) -> dict:
 
 # ---------------------------------------------------------------- 연결
 
-def is_local(base_url: str) -> bool:
-    """주소가 이 PC 인가 — 그러면 밖으로 나가지 않는다(키도 필요 없다)."""
-    return (urlsplit(base_url or "").hostname or "") in LOCAL_HOSTS
-
-
 def slot() -> Slot:
     s = _load()
     base, model = str(s.get("baseUrl") or ""), str(s.get("model") or "")
@@ -278,18 +272,25 @@ def save(provider: str, base_url: str, model: str, api_key: Optional[str] = None
     if not (api_key or is_local(base_url) or (not changed and _stored_key())):
         raise Invalid("API 키를 넣어 주세요 — 주소를 바꾸면 그 주소의 키를 다시 넣어야 합니다" if changed and _stored_key()
                       else "API 키를 넣어 주세요")
-    if api_key:
-        if not vault_available():
-            raise Invalid(C.MSG["ext_no_vault"])
-        try:
-            _key_set(api_key)
-        except Invalid:
-            raise
-        except Exception as e:                           # noqa: BLE001 — 키체인 잠김 · DPAPI 실패. 이유에 키는 들어가지 않는다
-            raise Invalid("API 키를 안전하게 저장하지 못했습니다 — 다시 시도해 주세요") from e
-    elif changed:
-        _key_delete()                                    # 예전 주소의 키 — 새 주소(내 PC)로는 보내지 않는다
-    _write({**_load(), "provider": provider if provider in _PROVIDER_KEYS else "custom", "baseUrl": base_url, "model": model})
+    try:
+        if api_key:
+            if not vault_available():
+                raise Invalid(C.MSG["ext_no_vault"])
+            if changed and old.get("baseUrl"):
+                _write({**old, "baseUrl": "", "model": ""})      # 새 키와 예전 주소가 짝이 되는 순간이 없게 — 도중에 끊겨도 '연결 안 됨'으로 남는다
+            try:
+                _key_set(api_key)
+            except Exception as e:                       # noqa: BLE001 — 키체인 잠김 · DPAPI 실패. 이유에 키는 들어가지 않는다
+                if changed and old:
+                    _write(old)
+                if isinstance(e, Invalid):
+                    raise
+                raise Invalid("API 키를 안전하게 저장하지 못했습니다 — 다시 시도해 주세요") from e
+        elif changed:
+            _key_delete()                                # 예전 주소의 키 — 새 주소(내 PC)로는 보내지 않는다
+        _write({**old, "provider": provider if provider in _PROVIDER_KEYS else "custom", "baseUrl": base_url, "model": model})
+    except OSError as e:                                 # 디스크가 가득 찼거나 파일이 잠겼다
+        raise Invalid("연결을 저장하지 못했습니다 — 저장 공간을 확인하고 다시 해 주세요") from e
     return view()
 
 

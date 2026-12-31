@@ -38,15 +38,15 @@ C5_AGENT_DIR = Path(os.environ.get("C5_AGENT_DIR") or PROJECT_ROOT / "C5_Phone_a
 F16_AGENT_DIR = Path(os.environ.get("F16_AGENT_DIR") or PROJECT_ROOT / "F16_Team_agent")         # F16 팀플 일정 조율 (team.api) — 방 · 이름표 · 되는 시간을 유니버스 서버에 둔다
 
 FRONTEND_OUT = ROOT / "frontend" / "out"                     # `npm run build` 결과 (정적 export)
+PACKAGED = bool(getattr(sys, "frozen", False))               # 설치본(PyInstaller 로 묶인 사이드카)인가 — 개발용으로만 여는 것을 닫는다
 
 HOST = os.environ.get("UNIVUS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("UNIVUS_PORT", "8020"))                 # desktop.py 가 정한다 (설치본 빈 포트 · 개발 모드 8020)
 
 # 브라우저에서 오는 변경 요청(POST/PATCH/DELETE)은 이 Origin 에서만 받는다 (DNS 리바인딩·CSRF 대비).
-ALLOWED_ORIGINS = {
-    f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}",
-    "http://localhost:3000", "http://127.0.0.1:3000",          # next dev
-}
+ALLOWED_ORIGINS = {f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"}
+if not PACKAGED:
+    ALLOWED_ORIGINS |= {"http://localhost:3000", "http://127.0.0.1:3000"}      # next dev
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
 
 # ── 데스크톱 앱 세션 (univ_us_local/backend/desktop.py 가 띄울 때만) ──
@@ -57,10 +57,16 @@ SESSION_COOKIE = "univus_session"
 _launch_code = os.environ.pop("UNIVUS_LAUNCH_CODE", "") or None
 
 
+def same_secret(got: Optional[str], want: Optional[str]) -> bool:
+    """비밀 값 비교 — 바이트로 바꿔 견준다. compare_digest 는 한글처럼 ASCII 가 아닌 글자가 든 문자열을 받으면 예외를 낸다:
+    쿠키도 코드도 없는 프로그램이 그런 요청을 되풀이하면 그때마다 긴 오류가 backend.log 를 채웠다 (2026-12-31)."""
+    return bool(want) and hmac.compare_digest((got or "").encode("utf-8", "replace"), want.encode("utf-8"))
+
+
 def consume_launch_code(code: str) -> bool:
     """앱 창이 처음 여는 /desktop/launch?code=… 의 코드 — 한 번만 맞는다 (주소가 새어도 다시 쓸 수 없다)."""
     global _launch_code
-    ok = bool(_launch_code) and hmac.compare_digest(code or "", _launch_code)
+    ok = same_secret(code, _launch_code)
     if ok:
         _launch_code = None
     return ok

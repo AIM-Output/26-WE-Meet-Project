@@ -28,6 +28,7 @@ from typing import Any, Optional
 from urllib.parse import urlsplit
 
 from . import config as C
+from . import loopback
 from .external import Slot
 from .llm import LLMError
 
@@ -58,7 +59,8 @@ def _ssl_context() -> ssl.SSLContext:
 
 
 def _open(req: urllib.request.Request, timeout: float):
-    opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=_ssl_context()))
+    opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=_ssl_context()),
+                                         *loopback.handlers(req.full_url))
     return opener.open(req, timeout=timeout)
 
 
@@ -95,7 +97,7 @@ def _failure(e: Exception) -> ExternalError:
         return ExternalError(_http_text(e.code, detail), e.code, detail)
     if isinstance(e, OSError):                           # URLError · 타임아웃 · 연결 끊김 · 인증서 오류
         return ExternalError("서버에 연결하지 못했습니다 — 주소와 네트워크를 확인해 주세요")
-    return ExternalError(f"응답을 읽지 못했습니다 ({type(e).__name__})")
+    return ExternalError("응답을 읽지 못했습니다 — 주소가 맞는지 확인하고 다시 보내 주세요")
 
 
 def _request(url: str, key: str, body: Optional[dict], timeout: float) -> Any:

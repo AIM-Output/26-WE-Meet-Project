@@ -57,8 +57,8 @@ def get_full_profile() -> Optional[dict]:
         return None
 
 
-def router(on_change: Optional[Callable[[], None]] = None):
-    return c2.build_router(on_change) if c2 else None
+def router(on_change: Optional[Callable[[], None]] = None, on_delete: Optional[Callable[[], None]] = None):
+    return c2.build_router(on_change, on_delete) if c2 else None
 
 
 def migrate_legacy() -> None:

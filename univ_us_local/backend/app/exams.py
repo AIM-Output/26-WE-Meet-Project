@@ -67,13 +67,10 @@ def calendar_events(start: Optional[str] = None, end: Optional[str] = None) -> l
 
 
 def today_block() -> dict:
-    """'오늘 공부: 운영체제 15쪽 (38분)' — C4 아침 브리핑·F9 대화가 읽는다 (F5-R36)."""
+    """'오늘 공부: 운영체제 15쪽 (38분)' + 사흘 안의 시험 — C4 브리핑이 읽는다 (F5-R36). 실패는 그대로 올린다(브리핑이 '못 읽은 재료'로 적는다)."""
     if not f5:
-        return {"blocks": [], "text": "", "nextExam": None}
-    try:
-        return f5.today_block(eclass_data.load_all_courses)
-    except Exception:                           # noqa: BLE001
-        return {"blocks": [], "text": "", "nextExam": None}
+        return {"blocks": [], "text": "", "nextExam": None, "soon": []}
+    return f5.today_block(eclass_data.load_all_courses)
 
 
 def study_targets(with_progress: bool = True) -> list[dict]:

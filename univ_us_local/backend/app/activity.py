@@ -81,20 +81,15 @@ def touch() -> None:
 
 
 def brief(days: int = 3) -> list[dict]:
-    """C4 브리핑 — 담아 둔 것의 마감만 (F12-R34)."""
-    if not f12:
-        return []
-    try:
-        return f12.brief(get_profile, days)
-    except Exception:                               # noqa: BLE001
-        return []
+    """C4 브리핑 — 담아 둔 것의 마감만 (F12-R34). 실패는 그대로 올린다(브리핑이 '못 읽은 재료'로 적는다)."""
+    return f12.brief(get_profile, days) if f12 else []
 
 
 def status() -> dict:
     if not f12:
         return {"available": False, "error": _error}
     try:
-        return f12.status_summary(get_profile, _push)
+        return f12.status_summary(get_profile, _push, scholarship._move_event)
     except Exception as e:                          # noqa: BLE001
         C.log_exc("activity.status")
         return {"available": False, "error": f"{type(e).__name__}: {e}"}

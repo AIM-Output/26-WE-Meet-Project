@@ -193,5 +193,7 @@ def test_startup_moves_old_registrations_without_holding_the_server(monkeypatch,
     thread.join(10)
     assert order == ["eclass", "academic"]
     err = capsys.readouterr().err
-    assert "RuntimeError: 등록 상태를 읽지 못함" in err and "학사일정 예약 실행을 창 없는 방식으로 다시 등록: 됨" in err
+    assert "RuntimeError: 등록 상태를 읽지 못함" in err
+    line = next(x for x in err.splitlines() if "다시 등록" in x)             # 기록 파일의 다른 줄처럼 시각으로 시작하는 한 줄
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d desktop: 학사일정 예약 실행을 창 없는 방식으로 다시 등록 — 됨", line)
     assert "_upgrade_tasks" in inspect.getsource(main.lifespan)              # 서버가 뜰 때 부른다

@@ -43,6 +43,7 @@ def connect() -> Iterator[sqlite3.Connection]:
     con = sqlite3.connect(C.DB_PATH)
     con.row_factory = sqlite3.Row
     try:
+        con.execute("PRAGMA secure_delete = ON")            # 지운 글이 파일의 빈자리에 남지 않게 덮어쓴다 ([대화 지우기])
         con.executescript(SCHEMA)
         yield con
         con.commit()
@@ -87,8 +88,14 @@ def list_messages(con: sqlite3.Connection, before: Optional[str] = None, limit: 
 
 
 def clear(con: sqlite3.Connection) -> None:
+    """대화를 모두 지운다 — 파일에서도. 예전 버전이 덮어쓰지 않고 지운 자리까지 없어지게 파일을 다시 쓴다(VACUUM)."""
     con.execute("DELETE FROM messages")
     con.execute("DELETE FROM actions")
+    con.commit()
+    try:
+        con.execute("VACUUM")
+    except sqlite3.OperationalError:                        # 다른 창이 읽는 중 — 지운 것은 이미 덮어썼다
+        pass
 
 
 # ---------------------------------------------------------------- actions

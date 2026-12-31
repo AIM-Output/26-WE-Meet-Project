@@ -18,7 +18,7 @@ T = service.C                                     # F16 의 config
 
 def room(rev, confirmed=None, answered=0, name="캡스톤 3조"):
     """서버가 준 방 — 내가 방장이고 민준이 들어와 있다."""
-    members = [{"id": "m1", "name": "하람", "dept": "", "sid": "", "isHost": True, "isMe": True, "slots": None, "answeredAt": None, "joinedAt": "a"},
+    members = [{"id": "m1", "name": "유진", "dept": "", "sid": "", "isHost": True, "isMe": True, "slots": None, "answeredAt": None, "joinedAt": "a"},
                {"id": "m2", "name": "민준", "dept": "", "sid": "", "isHost": False, "isMe": False,
                 "slots": {"2027-01-05": "1100"} if answered else None, "answeredAt": None, "joinedAt": "b"}]
     return {"id": "r1", "name": name, "code": "ABCD2345", "dates": ["2027-01-05"], "from": 600, "to": 720, "length": 60, "confirmed": confirmed,

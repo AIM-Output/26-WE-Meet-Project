@@ -14,6 +14,7 @@ from chat.external import Slot
 TOOLS = [{"type": "function", "function": {"name": "list_events", "description": "일정", "parameters": {
     "type": "object", "properties": {"from": {"type": "string"}}}}}]
 ASK = [{"role": "user", "content": "내일 일정 뭐 있어?"}]
+UNREADABLE = "응답을 읽지 못했습니다 — 주소가 맞는지 확인하고 다시 보내 주세요"
 
 
 def _slot(fake, model="test-model"):
@@ -129,9 +130,9 @@ def test_other_400s_are_not_retried(fake_llm):
     (500, "서버 오류 (500)"),
     ((503, [{"error": {"message": "over\n  loaded"}}]), "서버 오류 (503) — over loaded"),
     ((500, {"error": "plain text reason"}), "서버 오류 (500) — plain text reason"),
-    ({"unexpected": True}, "응답을 읽지 못했습니다 (KeyError)"),
-    ({"choices": []}, "응답을 읽지 못했습니다 (IndexError)"),
-    ({"choices": [{"message": None}]}, "응답을 읽지 못했습니다 (AttributeError)"),
+    ({"unexpected": True}, UNREADABLE),                              # 파이썬 오류 이름(KeyError …)은 보이지 않는다
+    ({"choices": []}, UNREADABLE),
+    ({"choices": [{"message": None}]}, UNREADABLE),
 ])
 def test_failures_become_one_error_without_the_key(fake_llm, reply, text):
     fake_llm.reply = reply
@@ -148,6 +149,15 @@ def test_unreachable_server(fake_llm):
         L.chat(ASK, slot=_slot(fake_llm))
     assert str(e.value) == "서버에 연결하지 못했습니다 — 주소와 네트워크를 확인해 주세요"
     fake_llm.server = type("Closed", (), {"shutdown": lambda self: None, "server_close": lambda self: None})()
+
+
+def test_a_system_proxy_is_not_used_for_a_server_on_this_pc(fake_llm, monkeypatch):
+    for k in ("http_proxy", "HTTP_PROXY"):
+        monkeypatch.setenv(k, "http://127.0.0.1:1")                  # 손으로 켠 프록시 — 여기에는 아무도 없다
+    monkeypatch.delenv("no_proxy", raising=False)
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    fake_llm.reply = _msg("네")
+    assert L.chat(ASK, slot=_slot(fake_llm))["content"] == "네"
 
 
 def test_redirects_are_not_followed_so_the_key_stays_put(fake_llm):

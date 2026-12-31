@@ -16,7 +16,7 @@ import sys
 from typing import Callable, Optional
 
 from . import config as C
-from . import exams, priority
+from . import calendar_events, exams, priority
 
 _error: Optional[str] = None
 
@@ -46,11 +46,16 @@ def _exams(with_progress: bool = True) -> list[dict]:
     return exams.study_targets(with_progress)
 
 
+def _todos() -> list[dict]:
+    """C1 내 일정·할 일 전부 — 배치한 할 일이 아직 남았는지는 그 할 일의 날짜와 상관없이 본다."""
+    return calendar_events.collect((), None, None)
+
+
 def router(load_events: EventsLoader, on_change: Optional[Callable[[], None]] = None):
     """load_events(start, end) — 수업 · 내 일정·할 일 · 시험 (main.py 가 C1 합치기로 만든다. 학사 일정·학습 블록·마감은 넣지 않는다)."""
     if not f8:
         return None
-    return f8.build_router(load_events, _exams, priority.ranked, on_change=on_change)
+    return f8.build_router(load_events, _exams, priority.ranked, _todos, on_change=on_change)
 
 
 def calendar_source(load_events: EventsLoader) -> Callable[[Optional[str], Optional[str]], list[dict]]:
@@ -59,7 +64,7 @@ def calendar_source(load_events: EventsLoader) -> Callable[[Optional[str], Optio
         if not f8:
             return []
         try:
-            return f8.calendar_events(start, end, load_events, _exams, priority.ranked)
+            return f8.calendar_events(start, end, load_events, _exams, priority.ranked, _todos)
         except Exception:                       # noqa: BLE001 — 배치 DB 문제로 캘린더 전체가 죽지 않게
             return []
     return source
@@ -72,20 +77,17 @@ def study_source(load_events: EventsLoader) -> Callable[[str, str], list[dict]]:
         if not f8:
             return []
         try:
-            return f8.study_blocks(start, end, load_events, _exams, priority.ranked)
+            return f8.study_blocks(start, end, load_events, _exams, priority.ranked, _todos)
         except Exception:                       # noqa: BLE001
             return []
     return source
 
 
 def today() -> dict:
-    """오늘 학습 블록 — C4 아침 브리핑 · F9 대화가 읽는다."""
+    """오늘 학습 블록 — C4 브리핑이 읽는다. 실패는 그대로 올린다(브리핑이 '못 읽은 재료'로 적는다)."""
     if not f8:
         return {"blocks": [], "text": "", "totalMinutes": 0, "remainingMinutes": 0}
-    try:
-        return f8.today()
-    except Exception:                           # noqa: BLE001
-        return {"blocks": [], "text": "", "totalMinutes": 0, "remainingMinutes": 0}
+    return f8.today()
 
 
 def touch() -> None:

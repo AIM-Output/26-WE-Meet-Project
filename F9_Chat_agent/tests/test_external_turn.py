@@ -279,15 +279,19 @@ def test_exam_rows(ext, world):
          "time": "10:00", "place": "공대 7호관 201", "ddayLabel": "D-3", "isAuto": False, "scope": "1~7주차",
          "noticeUrl": "https://eclass.example.test/n/1"},
         {"id": "e2", "courseName": "운영체제", "typeLabel": "기말고사", "date": "2026-12-14", "time": "", "ddayLabel": "D-42",
-         "isAuto": True}], "past": []}
+         "isAuto": True},
+        {"id": "e3", "course": "운영체제", "typeLabel": "발표", "date": "2026-12-17", "time": "18:00", "ddayLabel": "D-45",
+         "needsReview": True}], "past": []}
     c, s = ext(calls(("get_exams", {}), ("get_exams", {"upcoming": False})), text("목요일에 자료구조 중간고사가 있어요."))
     body = send(c, "시험 언제야?").json()
     upcoming, past = tool_results(s)
-    assert upcoming == {"범위": "다가오는 시험", "count": 2, "items": [
+    assert upcoming == {"범위": "다가오는 시험", "count": 3, "items": [
         {"이름": "자료구조 중간고사", "과목": "자료구조", "종류": "중간고사", "일시": "11/5(목) 10:00", "D-day": "D-3",
          "장소": "공대 7호관 201"},
         {"이름": "기말고사", "과목": "운영체제", "종류": "기말고사", "일시": "12/14(월)", "D-day": "D-42",
-         "날짜가 임시인가": "예 — 공지 전이라 학사일정의 시험 기간으로 잡아 둔 날짜다"}]}
+         "날짜가 임시인가": "예 — 공지 전이라 학사일정의 시험 기간으로 잡아 둔 날짜다"},
+        {"이름": "발표", "과목": "운영체제", "종류": "발표", "일시": "12/17(목) 18:00", "D-day": "D-45",
+         "날짜가 임시인가": "예 — 공지에서 읽었지만 확실하지 않아 학생이 아직 확인하지 않은 날짜다"}]}
     assert past == {"empty": "지난 시험이 없다."}
     assert body["messages"][-1]["links"] == [{"label": "시험 열기", "href": "/exams"}]          # 같은 링크는 한 번만
     assert "eclass.example.test" not in json.dumps(s.seen)
@@ -530,6 +534,33 @@ def test_history_carries_only_external_turns(world, connected):
         ("user", "외부 질문 3")]
     raw = json.dumps(outside.seen, ensure_ascii=False)
     assert "졸업까지 몇 학점" not in raw and "32학점" not in raw           # 내장 모델로 주고받은 것은 나가지 않는다
+
+
+def test_history_goes_only_to_the_address_it_was_sent_to(world, vault):
+    """내 PC 의 모델 서버에 물은 것은 밖으로 나가지 않는다고 했다 — 나중에 바깥 회사로 바꿔도 앞선 대화로 딸려 가지 않는다."""
+    X.agree(NOW)
+    X.save("custom", "http://localhost:11434/v1", "local-model")
+    outside = Script(text("내 PC 의 답"), text("회사의 답"), text("또 회사의 답"), text("다시 내 PC 의 답"))
+    c = client(world.deps(chat=Script(), external_chat=outside))
+    send(c, "내 학번은 201234567 이야")
+    X.save("custom", "https://ai.example.test/v1", "ext-model", "test-key-abcd1234")
+    send(c, "바깥 질문 1")
+    send(c, "바깥 질문 2")
+    assert [m["content"] for m in outside.seen[1][0][1:]] == ["바깥 질문 1"]
+    assert [m["content"] for m in outside.seen[2][0][1:]] == ["바깥 질문 1", "회사의 답", "바깥 질문 2"]
+    X.save("custom", "http://localhost:11434/v1", "local-model")
+    send(c, "안쪽 질문 2")
+    assert [m["content"] for m in outside.seen[3][0][1:]] == ["내 학번은 201234567 이야", "내 PC 의 답", "안쪽 질문 2"]
+
+
+def test_history_without_an_address_is_not_sent(world, connected):
+    from chat import store
+    with store.connect() as con:                                     # 주소를 적어 두지 않던 예전 버전의 대화
+        store.add_message(con, {"id": "u_old", "role": "user", "text": "예전 질문", "at": "2026-11-01T09:00", "engine": "external"})
+        store.add_message(con, {"id": "a_old", "role": "assistant", "text": "예전 답", "at": "2026-11-01T09:00", "engine": "external"})
+    outside = Script(text("네"))
+    send(client(world.deps(chat=Script(), external_chat=outside)), "새 질문")
+    assert [m["content"] for m in outside.seen[0][0][1:]] == ["새 질문"]
 
 
 def test_history_shows_what_became_of_a_preview(world, connected):

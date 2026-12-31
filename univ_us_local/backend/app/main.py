@@ -8,7 +8,6 @@
 """
 from __future__ import annotations
 
-import hmac
 import mimetypes
 import sys
 import threading
@@ -39,8 +38,9 @@ def _upgrade_tasks() -> threading.Thread:
                 traceback.print_exc()
                 continue
             if res:
-                print(f"{name} 예약 실행을 창 없는 방식으로 다시 등록: {'됨' if res.get('ok') else '안 됨'} — {res.get('output') or ''}",
-                      file=sys.stderr, flush=True)
+                said = (res.get("output") or "").strip().splitlines()
+                print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} desktop: {name} 예약 실행을 창 없는 방식으로 다시 등록 — "
+                      f"{'됨' if res.get('ok') else '안 됨: ' + ' / '.join(said[:3])}", file=sys.stderr, flush=True)
 
     thread = threading.Thread(target=work, name="upgrade-tasks", daemon=True)
     thread.start()
@@ -62,8 +62,9 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Univ-Us Local", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json",
-              lifespan=lifespan)
+# API 문서(/api/docs)는 개발할 때만 — 그 화면은 바깥(cdn)의 스크립트를 읽어 와서 설치본에는 두지 않는다
+app = FastAPI(title="Univ-Us Local", version="0.1.0", docs_url="/api/docs", redoc_url=None,
+              openapi_url=None if C.PACKAGED else "/api/openapi.json", lifespan=lifespan)
 
 # Host 헤더가 localhost/127.0.0.1 이 아니면 거절 (DNS 리바인딩 대비)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=C.ALLOWED_HOSTS)
@@ -90,7 +91,7 @@ async def desktop_session(request: Request, call_next):
     앱 창만 가진 HttpOnly 쿠키를 요구한다. 쿠키는 /desktop/launch 의 한 번 쓰는 코드로만 받을 수 있다."""
     if not C.SESSION_TOKEN or request.url.path == "/desktop/launch":
         return await call_next(request)
-    if hmac.compare_digest(request.cookies.get(C.SESSION_COOKIE, ""), C.SESSION_TOKEN):
+    if C.same_secret(request.cookies.get(C.SESSION_COOKIE), C.SESSION_TOKEN):
         return await call_next(request)
     return JSONResponse({"detail": "유니버스 앱 창에서만 열 수 있습니다"}, status_code=403)
 
@@ -103,6 +104,13 @@ async def check_origin(request: Request, call_next):
         if origin and origin not in C.ALLOWED_ORIGINS:
             return JSONResponse({"detail": f"허용되지 않은 Origin: {origin}"}, status_code=403)
     return await call_next(request)
+
+
+@app.exception_handler(Exception)
+async def unexpected(_: Request, exc: Exception) -> JSONResponse:
+    """생각하지 못한 오류 — 화면에는 할 일만 적는다(예전에는 'Internal Server Error' 가 그대로 떴다). 까닭은 backend.log 에 남는다:
+    Starlette 가 이 응답을 보낸 뒤 예외를 다시 올려 uvicorn 이 적는다."""
+    return JSONResponse({"detail": "처리하지 못했습니다 — 다시 해 보세요. 계속되면 앱을 완전히 종료했다가 다시 켜 주세요"}, status_code=500)
 
 
 # ---------------------------------------------------------------- API
@@ -217,7 +225,8 @@ if (_c3_router := login_creds.router()) is not None:
     app.include_router(_c3_router)
 
 # C2 프로필·학과 마스터 — /api/profile* · /api/master/* (C2_Profile_agent/student/api.py)
-if (_c2_router := student_profile.router(on_change=_profile_changed)) is not None:
+# '내 정보 전부 지우기'는 졸업요건(F2)에 가져온 이수 과목·성적까지 지운다.
+if (_c2_router := student_profile.router(on_change=_profile_changed, on_delete=graduation.clear)) is not None:
     app.include_router(_c2_router)
 
 # F1 학사 일정 — /api/academic/* · /api/sources* · /api/notifications* (F1_Bachelor_agent/bachelor/api.py)

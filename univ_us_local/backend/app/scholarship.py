@@ -56,6 +56,18 @@ def _add_event(ev: dict) -> Optional[dict]:
     return c1store.create_event(**ev)
 
 
+def _move_event(event_id: str, was: str, end: str) -> None:
+    """신청 마감이 바뀐 공지의 일정을 새 마감으로 — 내가 손으로 옮겨 둔 일정(시작이 예전 마감과 다르다)은 그대로 둔다. F12 도 쓴다."""
+    try:
+        from calendar_core import store as c1store    # type: ignore[import-not-found]
+        ev = c1store.get_event(int(event_id))
+    except Exception:                               # noqa: BLE001 — C1 이 없거나 번호가 아니면 옮길 것이 없다
+        return
+    if ev and ev["start"] in (was, f"{was}:00"):
+        timed = "T" in end
+        c1store.update_event(int(event_id), {"start": f"{end}:00" if timed and len(end) == 16 else end, "end": None, "all_day": not timed})
+
+
 def _push(nid: str, ref_id: str, title: str, body: str, href: Optional[str]) -> None:
     try:
         from bachelor import notify as f1notify, store as f1store   # type: ignore[import-not-found]
@@ -80,20 +92,15 @@ def touch() -> None:
 
 
 def brief(days: int = 3) -> list[dict]:
-    """C4 브리핑 — 마감 임박 장학만 (F11-R74)."""
-    if not f11:
-        return []
-    try:
-        return f11.brief(get_profile, days)
-    except Exception:                               # noqa: BLE001
-        return []
+    """C4 브리핑 — 마감 임박 장학만 (F11-R74). 실패는 그대로 올린다(브리핑이 '못 읽은 재료'로 적는다)."""
+    return f11.brief(get_profile, days) if f11 else []
 
 
 def status() -> dict:
     if not f11:
         return {"available": False, "error": _error}
     try:
-        return f11.status_summary(get_profile, _push)
+        return f11.status_summary(get_profile, _push, _move_event)
     except Exception as e:                          # noqa: BLE001
         C.log_exc("scholarship.status")
         return {"available": False, "error": f"{type(e).__name__}: {e}"}

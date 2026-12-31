@@ -1,5 +1,6 @@
 """휴대폰(app/phone.py) — 기능마다 내놓은 알림을 모으는 일 · 흩어져 있는 같은 값 · 예약 수집 뒤의 보내기 (C5).
 고른 종류의 자료는 test_phone_data.py 가 진짜 기능으로 본다."""
+import json
 import re
 import sys
 import types
@@ -170,6 +171,45 @@ def test_failing_to_send_does_not_fail_the_collection(collector, monkeypatch, ca
 def test_after_collect_delivers_first(monkeypatch):
     steps = []
     monkeypatch.setattr(phone.eclass_data, "deliver", lambda: steps.append("배달"))
+    monkeypatch.setattr(phone.exams, "sync", lambda: steps.append("시험"))
     monkeypatch.setattr(phone.c5.service, "sync", lambda build: steps.append("올리기"))
     phone.after_collect()
-    assert steps == ["배달", "올리기"]
+    assert steps == ["배달", "시험", "올리기"]
+
+
+def test_a_moved_exam_reaches_the_phone_once(tmp_path, monkeypatch):
+    """새벽 수집이 연기 공지를 가져왔다 — 바뀐 시험일이 알림 센터에 들어간 뒤에 올라가고, 아침에 앱을 켜도 또 알리지 않는다.
+    전에는 휴대폰에 올릴 시험 목록을 만들며 바뀐 날짜를 읽어 버려, 휴대폰에도 앱에도 알림이 없었다 (2026-12-31)."""
+    from bachelor import store as f1store     # type: ignore[import-not-found]
+    f5 = phone.exams.f5
+    for store, name in ((f1store, "f1"), (f5.store, "f5")):
+        monkeypatch.setattr(store.C, "DATA_DIR", tmp_path / name)
+        monkeypatch.setattr(store.C, "DB_PATH", tmp_path / name / "test.db")
+    monkeypatch.setattr(f5.C, "F1_DB", tmp_path / "없음.db")
+    monkeypatch.setattr(f5.C, "ECLASS_ROOT", tmp_path)
+    monkeypatch.setattr(f5.C, "ECLASS_MANIFEST", tmp_path / "manifest.json")
+    monkeypatch.setattr(phone.exams.eclass_data, "load_all_courses", lambda: [])
+    monkeypatch.setattr(phone.eclass_data, "deliver", lambda: 0)
+    today = datetime.now()
+
+    def board(*days):
+        posts = {}
+        for i, ahead in enumerate(days):
+            when, title = today + timedelta(days=ahead), "중간고사 연기 안내" if i else "중간고사 안내"
+            (tmp_path / f"{i}.md").write_text(f"# {title}\n\n## 본문\n\n일시: {when.month}월 {when.day}일 15:00\n", encoding="utf-8")
+            posts[f"1:{i}"] = {"url": f"https://sel.jnu.ac.kr/{i}", "path": f"{i}.md", "title": title, "date": f"{today:%Y-%m-%d} 0{i}:00",
+                               "course_id": "74245", "activity": "공지사항 게시판", "attachments": []}
+        (tmp_path / "manifest.json").write_text(json.dumps({"files": {}, "posts": posts}, ensure_ascii=False), encoding="utf-8")
+
+    def center():
+        with f1store.connect() as con:
+            return [r["title"] for r in con.execute("SELECT title FROM notifications WHERE kind = 'exam' ORDER BY id")]
+    uploaded = []
+    monkeypatch.setattr(phone.c5.service, "sync", lambda build: uploaded.append(center()))
+    board(20)
+    phone.after_collect()
+    board(20, 27)
+    phone.after_collect()
+    assert len(uploaded) == 2 and uploaded[0] == [] and len(uploaded[1]) == 1 and "날짜가 바뀌었습니다" in uploaded[1][0]
+    monkeypatch.setattr(f5.service.defaults, "ensure", lambda *a, **k: {})
+    assert phone.exams.status()["available"] and center() == uploaded[1]

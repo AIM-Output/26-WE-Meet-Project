@@ -189,10 +189,12 @@ def _exit_with_stdin(server, pipe) -> None:
         _stop_reason.append("앱과 이어진 표준입력이 닫힘 (앱 종료)")
     except Exception as e:                               # noqa: BLE001
         _stop_reason.append(f"앱과 이어진 표준입력을 읽지 못함 ({e!r})")
+    stop_model = getattr(sys.modules.get("chat.local_llm"), "shutdown", None)   # 답을 만드는 중이던 대화 모델 — 끄지 않으면 그 답이 끝날 때까지 서버가 남는다
     kill = getattr(osenv, "kill_children", None)         # 수집기·로그인 자식이 앱 종료 뒤에 남지 않게 (없는 osenv 면 건너뜀)
-    if kill:
+    for clean in (stop_model, kill):
         try:
-            kill()
+            if clean:
+                clean()
         except Exception as e:                           # noqa: BLE001 — 정리 실패로 서버 종료가 막히면 안 된다
             _stop_reason.append(f"자식 정리 실패 ({e!r})")
     server.should_exit = True

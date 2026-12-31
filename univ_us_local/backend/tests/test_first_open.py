@@ -67,7 +67,8 @@ def added_columns(name: str, store) -> list[tuple[str, str]]:
         return [(table, col) for table, col, _ in store._ADDED_COLUMNS]
     return {"bachelor": [("sources", "user_config"), ("sources", "runtime")], "graduation": [("overrides", "keep")],
             "attendance": [("courses", "early_end"), ("marks", "filled_by")],
-            "scholarship": [("notices", "reader_ver")], "activity": [("notices", "reader_ver")]}[name]
+            "scholarship": [("notices", "reader_ver"), ("sources", "fail_count"), ("sources", "failed_since"), ("user_state", "moved_from")],
+            "activity": [("notices", "reader_ver"), ("sources", "fail_count"), ("sources", "failed_since"), ("user_state", "moved_from")]}[name]
 
 
 @pytest.mark.parametrize("name", STORES)

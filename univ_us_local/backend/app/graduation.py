@@ -69,6 +69,12 @@ def touch() -> None:
         pass
 
 
+def clear() -> None:
+    """'내 정보 전부 지우기' — 가져온 이수 과목·성적도 내 정보다. 지우지 못하면 숨기지 않고 화면에 알린다 (2026-12-31)."""
+    if f2:
+        f2.clear_all()
+
+
 def status() -> dict:
     if not f2:
         return {"available": False, "error": _error}

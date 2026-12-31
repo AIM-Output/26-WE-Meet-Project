@@ -170,6 +170,30 @@ def test_a_locked_vault_fails_without_leaking_the_key(vault):
     assert X.slot().ready is False and "baseUrl" not in _file()     # 키를 못 넣었으면 연결도 저장하지 않는다
 
 
+def test_a_new_key_is_never_paired_with_the_old_address(connected, vault, monkeypatch):
+    """키를 넣은 뒤 설정을 쓰지 못하면(디스크가 가득 참) — 새 키가 예전 주소로 가지 않는다."""
+    write, left = X._write, [1]
+
+    def full(data):
+        if not left:
+            raise OSError("no space left on device")
+        left.pop()
+        write(data)
+    monkeypatch.setattr(X, "_write", full)
+    with pytest.raises(X.Invalid) as e:
+        X.save("custom", "https://other.example.test/v1", "m", "other-key-99999999")
+    assert "저장하지 못했습니다" in str(e.value)
+    assert not (X.slot().base_url == EXT_URL and vault.value == "other-key-99999999")
+    assert X.slot().ready is False and X.consented() is True
+
+
+def test_a_locked_vault_keeps_the_connection_that_worked(connected, vault):
+    vault.fail = True
+    with pytest.raises(X.Invalid):
+        X.save("custom", "https://other.example.test/v1", "m", "other-key-99999999")
+    assert X.slot() == X.Slot(EXT_URL, EXT_KEY, "ext-model")
+
+
 def test_an_unreadable_key_counts_as_no_key(connected, monkeypatch):
     def boom():
         raise OSError("made by another account")

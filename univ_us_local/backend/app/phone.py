@@ -150,4 +150,5 @@ def after_collect() -> None:
     from . import main  # noqa: F401 — 합친 캘린더를 엮는다 (router 를 부른다)
     if c5:
         eclass_data.deliver()
+        exams.sync()                            # 새 공지의 시험 · 바뀐 시험 날짜를 알림으로 — 아래 _build 는 알림 센터에 이미 있는 것만 보낸다 (2026-12-31)
         c5.service.sync(_build)

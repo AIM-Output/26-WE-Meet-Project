@@ -40,8 +40,11 @@ f7 = _load()
 
 
 def _study_minutes() -> float:
-    """오늘 아직 체크하지 않은 학습 분량(분) — F5 블록은 날짜 단위라 시각 없이 덩어리로 뺀다."""
-    blocks = exams.today_block().get("blocks") or []
+    """오늘 아직 체크하지 않은 학습 분량(분) — F5 블록은 날짜 단위라 시각 없이 덩어리로 뺀다. 못 읽으면 없는 것으로 친다."""
+    try:
+        blocks = exams.today_block().get("blocks") or []
+    except Exception:                           # noqa: BLE001 — 시험 DB 문제로 과제 순위까지 못 보지 않게
+        return 0.0
     return float(sum(b.get("minutes") or 0 for b in blocks if not b.get("done")))
 
 
@@ -61,13 +64,10 @@ def ranked() -> list[dict]:
 
 
 def brief(n: int = 3) -> dict:
-    """'먼저 할 것' 상위 n건 + 총 소요시간 — C4 아침 브리핑·F9 대화가 읽는다 (F7-R33)."""
+    """'먼저 할 것' 상위 n건 + 총 소요시간 — C4 브리핑이 읽는다 (F7-R33). 실패는 그대로 올린다(브리핑이 '못 읽은 재료'로 적는다)."""
     if not f7:
         return {"items": [], "totalHours": 0, "totalText": "", "text": "", "overdue": 0}
-    try:
-        return f7.brief(eclass_data.load_assignments, n)
-    except Exception:                           # noqa: BLE001
-        return {"items": [], "totalHours": 0, "totalText": "", "text": "", "overdue": 0}
+    return f7.brief(eclass_data.load_assignments, n)
 
 
 def status() -> dict:
