@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from team import api, service, vault
 
-ME = {"name": "하람", "dept": "인공지능학부", "sid": "22학번"}
+ME = {"name": "유진", "dept": "인공지능학부", "sid": "22학번"}
 
 
 @pytest.fixture
@@ -36,7 +36,7 @@ def test_whole_story(client, fake, me):
     put = client.put(f"/api/team/rooms/{rid}/slots", json={"slots": {DATES[0]: "0110"}}).json()
     assert put["heat"][DATES[0]] == [0, 1, 1, 0] and put["best"][0] == {"date": DATES[0], "from": 630, "to": 690, "count": 1, "of": 1, "missing": []}
     assert client.post(f"/api/team/rooms/{rid}/autofill").json()["slots"][DATES[0]] == "1111"
-    assert client.put(f"/api/team/rooms/{rid}/me", json={"name": "김하람"}).json()["room"]["members"][0]["name"] == "김하람"
+    assert client.put(f"/api/team/rooms/{rid}/me", json={"name": "김유진"}).json()["room"]["members"][0]["name"] == "김유진"
     assert client.patch(f"/api/team/rooms/{rid}", json={"name": "최종 발표", "length": 30}).json()["room"]["length"] == 30
     assert client.post(f"/api/team/rooms/{rid}/code").json()["room"]["code"] != code
 
@@ -104,7 +104,8 @@ def test_key_is_locked_on_disk(monkeypatch):
         assert real.get() == key
         assert key.encode() not in real._file().read_bytes()
         real._file().write_bytes(b"broken")
-        assert real.get() is None                         # 못 읽으면 없는 것과 같다
+        with pytest.raises(real.Unreadable):              # 못 읽는 것과 없는 것은 다르다 — 없는 것으로 보면 들어 있던 방을 잃는다 (2026-12-31)
+            real.get()
         real.delete()
         assert real.get() is None and not real._file().exists()
     finally:

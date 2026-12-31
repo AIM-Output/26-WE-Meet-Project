@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from phone import config as C
-from phone import server, service
+from phone import server, service, vault
 from phone.server import Failed
 
 REAL_CALL = server.call                                               # conftest 가 흉내로 바꾸기 전의 것
@@ -111,6 +111,83 @@ def test_server_that_forgot_this_pc(connected):
         service.test()
     assert e.value.code == "unlinked" and "다시 연결" in e.value.message and not service.linked()
     assert service.view(live=True)["phones"] == []                    # 화면은 오류 없이 처음 모습으로
+
+
+def locked(monkeypatch):
+    """열쇠는 있는데 읽지 못하는 PC."""
+    def get():
+        raise vault.Unreadable("OSError: [WinError 87]")
+    monkeypatch.setattr(vault, "get", get)
+
+
+def test_a_key_that_cannot_be_read_does_not_lose_the_link(connected, monkeypatch):
+    """금고가 잠겼거나 다른 Windows 계정의 것이다 — 연결은 그대로 두고 까닭을 말한다. 끊거나 지운 척하지 않는다 (2026-12-31)."""
+    service.sync(build())
+    connected.calls.clear()
+    locked(monkeypatch)
+    view = service.view(live=True)
+    assert view["phones"] and view["consented"] and view["picks"] and "읽지 못했습니다" in view["error"]
+    rewind(minutes=31)
+    before = state()
+    for refused in (service.forget, service.test, lambda: service.disconnect("p1"), lambda: service.set_picks(["schedule"]),
+                    lambda: service.sync(build())):
+        with pytest.raises(Failed) as e:
+            refused()
+        assert e.value.code == "key" and "PC를 다시 켠" in e.value.message
+    assert state() == before and connected.calls == [] and connected.kept == DATA
+    monkeypatch.setattr(vault, "get", lambda: "k" * 43)               # 다시 읽히면 하던 대로 이어진다
+    service.sync(build())
+    assert service.linked() and service.view(live=True)["error"] is None
+
+
+def test_a_new_link_is_the_way_out_of_a_key_that_stays_unreadable(connected, monkeypatch):
+    """한 번 못 읽은 것만으로 쓰던 연결을 버리지 않지만, 끝내 못 읽어도 새로 연결할 수 있다."""
+    def create():
+        monkeypatch.setattr(vault, "get", lambda: "n" * 43)
+        connected.phones, connected.registered = [], False            # 서버에게는 처음 보는 PC 다
+        return "n" * 43
+    service.sync(build())
+    locked(monkeypatch)
+    monkeypatch.setattr(vault, "create", create)
+    with pytest.raises(Failed) as e:
+        service.new_code()
+    assert e.value.code == "key" and service.linked() and service.view()["error"] == e.value.message
+    assert service.new_code()["code"] == "AB2CD3EF"
+    assert service.view(live=True)["phones"] == [] and service.view()["error"] is None
+    service.allow("12")
+    service.sync(build())
+    assert service.linked() and connected.kept == DATA
+
+
+def test_one_failed_read_does_not_throw_the_link_away(connected, monkeypatch):
+    locked(monkeypatch)
+    with pytest.raises(Failed):
+        service.new_code()
+    monkeypatch.setattr(vault, "get", lambda: "k" * 43)
+    monkeypatch.setattr(vault, "create", lambda: pytest.fail("새 열쇠를 만들면 앞의 연결이 없어진다"))
+    assert service.new_code()["code"] and service.view(live=True)["phones"]
+
+
+def test_agreeing_again_with_an_unreadable_key_is_not_a_dead_end(connected, monkeypatch):
+    locked(monkeypatch)
+    monkeypatch.setattr(C, "CONSENT_VERSION", "2099-01-01")
+    codes = []
+    for _ in range(2):
+        with pytest.raises(Failed) as e:
+            service.set_picks(["schedule"], agree=True)
+        codes.append(e.value.code)
+    assert codes == ["key", "unlinked"]
+    assert service.set_picks(["schedule"], agree=True)["consented"] and service.view()["phones"] == []
+
+
+def test_a_key_that_cannot_be_saved_is_told_in_a_sentence(fake, monkeypatch):
+    def create():
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(vault, "create", create)
+    service.set_picks(["schedule"], agree=True)
+    with pytest.raises(Failed) as e:
+        service.new_code()
+    assert "저장하지 못했습니다" in e.value.message and fake.calls == []
 
 
 def test_unreachable_server_shows_what_is_known(connected):
@@ -310,6 +387,8 @@ def web(monkeypatch):
         def do_POST(self):
             seen.update(path=self.path, headers=dict(self.headers), body=self.rfile.read(int(self.headers.get("Content-Length") or 0)))
             self.send_response(answer["status"])
+            if "length" in answer:
+                self.send_header("Content-Length", str(answer["length"]))
             self.end_headers()
             self.wfile.write(answer["body"])
 
@@ -341,6 +420,42 @@ def test_odd_answers(web, status, body, code):
     with pytest.raises(Failed) as e:
         REAL_CALL("POST", "/v1/x", "k")
     assert e.value.code == code and e.value.message
+
+
+@pytest.mark.parametrize("status, code", [(200, "offline"), (500, "server")])
+def test_an_answer_that_breaks_off(web, status, code):
+    """답을 받다가 끊겼다 — 와이파이가 바뀌는 순간, 노트북을 덮는 순간 (2026-12-31)."""
+    web[0].update(status=status, body=b'{"phones": [', length=4000)
+    with pytest.raises(Failed) as e:
+        REAL_CALL("POST", "/v1/x", "k")
+    assert e.value.code == code
+
+
+@pytest.mark.parametrize("status, code, text", [
+    (400, "invalid_field", "data.schedule: 너무 큽니다"),
+    (400, "invalid_json", "요청 본문이 JSON 이 아닙니다"),
+    (401, "unauthorized", "인증 토큰이 없거나 형식이 맞지 않습니다"),
+    (404, "not_found", "없는 주소입니다"),
+    (413, "payload_too_large", "요청이 너무 큽니다"),
+])
+def test_what_the_server_tells_the_app_stays_in_the_log(web, capsys, status, code, text):
+    web[0].update(status=status, body=json.dumps({"error": {"code": code, "message": text}}).encode())
+    with pytest.raises(Failed) as e:
+        REAL_CALL("POST", "/v1/x", "k")
+    assert e.value.code == code and e.value.message == "서버가 요청을 받지 않았습니다. 유니버스가 최신 버전인지 확인해 주세요"
+    assert text in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("status, code, text", [
+    (409, "too_many_phones", "휴대폰은 5대까지 연결할 수 있습니다. 쓰지 않는 것을 먼저 끊어 주세요"),
+    (429, "too_many_requests", "잠시 뒤에 다시 해 주세요"),
+    (500, "internal_error", "서버 오류입니다. 잠시 후 다시 시도해 주세요"),
+])
+def test_what_the_server_tells_people_is_shown_as_it_is(web, capsys, status, code, text):
+    web[0].update(status=status, body=json.dumps({"error": {"code": code, "message": text}}).encode())
+    with pytest.raises(Failed) as e:
+        REAL_CALL("POST", "/v1/x", "k")
+    assert (e.value.code, e.value.message, e.value.status) == (code, text, status) and not capsys.readouterr().err
 
 
 def test_no_server(monkeypatch):

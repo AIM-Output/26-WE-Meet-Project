@@ -13,18 +13,24 @@ ACCOUNT = "phone-server-key"
 _ENTROPY = b"univus-c5/phone-server-key/v1"               # Windows DPAPI 의 덧붙임 값
 
 
+class Unreadable(Exception):
+    """열쇠는 있는데 읽지 못한다 — 금고가 잠겼거나, 다른 Windows 계정에서 만들었거나, 파일이 깨졌다."""
+
+
 def _file():
     return C.DATA_DIR / "server-key.bin"
 
 
 def get() -> Optional[str]:
+    """열쇠. 만든 적이 없으면 None, 있는데 읽지 못하면 Unreadable — 둘을 섞으면 한 번 못 읽은 것만으로 연결을 잊고,
+    '모두 끊고 서버에서 지우기'가 서버에는 그대로 둔 채 지웠다고 말한다 (2026-12-31)."""
     from osenv import IS_MAC, IS_WINDOWS, creds           # type: ignore[import-not-found]
     try:
         if IS_WINDOWS:
             return creds.dpapi_unprotect(_file().read_bytes(), _ENTROPY).decode("ascii") if _file().exists() else None
         return creds.keychain_get(SERVICE, ACCOUNT) if IS_MAC else None
-    except Exception:                                     # noqa: BLE001 — 다른 계정이 만들었거나 금고가 잠겼다: 없는 것과 같다
-        return None
+    except Exception as e:                                # noqa: BLE001
+        raise Unreadable(f"{type(e).__name__}: {e}") from e
 
 
 def create() -> str:

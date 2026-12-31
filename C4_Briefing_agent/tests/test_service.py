@@ -126,6 +126,14 @@ def test_missing_ingredient_becomes_gap():
     assert "classes" not in [s["key"] for s in b["sections"]] and b["counts"]["deadlines"] == 8
 
 
+def test_a_day_that_was_not_read_is_not_an_empty_day():
+    """과제 · 시험을 못 읽었는데 '오늘은 일정이 없습니다'라고 했다 — 화면도 알림도, 지난 브리핑으로 다시 열 때도 (2026-12-31)."""
+    f = FakeSources(ing={}, fail=("priority", "study"))
+    b = service.ensure_today(f.src, NOW)["briefing"]
+    assert b["gaps"] == ["과제", "시험·발표"] and b["empty"] and b["emptyText"] == "오늘 일정을 다 읽지 못했습니다"
+    assert f.notified[0][2] == "오늘 일정을 다 읽지 못했습니다" and service.get("2026-10-26")["emptyText"] == b["emptyText"]
+
+
 def test_old_snapshots_lose_their_feature_codes():
     """예전 스냅샷에는 'F3 출결(수업)'처럼 저장돼 있다 — 지난 브리핑을 열어도 번호가 보이지 않는다."""
     f = FakeSources()

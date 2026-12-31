@@ -21,10 +21,13 @@ from .picks import PICK_OF
 _VERDICT = re.compile(r"^\[(해당|확인 필요)\] ")
 _DDAY = re.compile(r"\bD-\d+")
 _LAST_OK = re.compile(r"마지막 성공 [\d :-]+$")
+# 학교의 마감 · 일정에서 나온 시각 — PC 의 시간대가 달라도(교환학생 · 잘못 맞춘 PC) 한국 시각이다. 나머지는 PC 가 겪은 시각이다 (2026-12-31)
+_SCHOOL_TIME = ("rem:", "dl:", "sch:dl:", "opp:dl:")
+_KST = timezone(timedelta(hours=9))
 
 
-def _utc(at: datetime) -> str:
-    return at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def _utc(at: datetime, zone: Optional[timezone]) -> str:
+    return (at.replace(tzinfo=zone) if zone else at).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _cut(text: str, limit: int) -> str:
@@ -67,13 +70,14 @@ def _words(row: dict) -> tuple[str, str]:
 
 
 def _item(nid: str, kind: str, title: str, body: str, at: datetime, ring: Optional[datetime], until: Optional[datetime]) -> dict:
-    return {"id": nid, "pick": PICK_OF[kind], "kind": kind, "title": _cut(title, C.TITLE_MAX) or "알림", "body": _cut(body, C.BODY_MAX), "at": _utc(at),
-            "ring": _utc(ring) if ring else None,
-            "until": _utc(min(ring + C.FRESH, until or datetime.max)) if ring else None}
+    zone = _KST if nid.startswith(_SCHOOL_TIME) else None
+    return {"id": nid, "pick": PICK_OF[kind], "kind": kind, "title": _cut(title, C.TITLE_MAX) or "알림", "body": _cut(body, C.BODY_MAX),
+            "at": _utc(at, zone), "ring": _utc(ring, zone) if ring else None,
+            "until": _utc(min(ring + C.FRESH, until or datetime.max), zone) if ring else None}
 
 
 def build(center: list[dict], planned: list[dict], since: dict[str, datetime]) -> list[dict]:
-    """since = {고른 종류: 고르고 연결까지 된 때}. 시각은 전부 이 PC 의 시각으로 받아 UTC 로 바꿔 낸다."""
+    """since = {고른 종류: 고르고 연결까지 된 때}. 시각은 시간대 없이 받아 UTC 로 바꿔 낸다 — 마감에서 나온 것은 한국 시각, 나머지는 이 PC 의 시각."""
     def picked(rows: list[dict]) -> list[dict]:
         return [r for r in rows if PICK_OF.get(r["kind"]) in since]
 

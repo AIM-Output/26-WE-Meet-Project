@@ -125,29 +125,54 @@ def _me(room: dict) -> dict:
 
 # ---------------------------------------------------------------- 서버
 
+_LOST = "서버에 이 PC 의 방이 없습니다. 방을 새로 만들거나 초대 코드로 다시 들어가 주세요"
+_LOCKED = "이 PC에 저장한 팀플 연결 정보를 읽지 못했습니다. PC를 다시 켠 뒤에도 그러면 방을 새로 만들거나 초대 코드로 다시 들어가 주세요"
+
+
+def _key(anew: bool = False) -> Optional[str]:
+    """이 PC 의 열쇠 (만든 적이 없으면 None). 있는데 못 읽으면 까닭을 말하고 멈춘다 — 들어 있던 방은 그대로 둔다 (2026-12-31).
+    anew 는 방을 만들거나 들어갈 때: 끝내 못 읽어도(다른 PC 로 옮겼다 · Windows 를 다시 깔았다) 새로 시작할 길은 남긴다.
+    한 번 못 읽은 것만으로 방을 버리지 않게, 들어 있는 방이 있으면 두 번째부터 None 이다."""
+    try:
+        return vault.get()
+    except vault.Unreadable as e:
+        with _lock:
+            state = _load()
+            if anew and (not _rooms(state) or state.get("error") == _LOCKED):
+                return None
+            if anew:
+                _save({**state, "error": _LOCKED})
+        raise Failed("key", _LOCKED) from e
+
+
+def _lose() -> None:
+    """앞의 열쇠로 들어 있던 방을 모두 잃었다 — 사본을 버리고, 잃은 방이 있으면 알림을 남긴다(뒤에서 확인하다 알게 되면
+    화면에 까닭을 말할 자리가 없다)."""
+    with _lock:
+        state = _load()
+        lost, trouble = state.pop("rooms", None), state.pop("error", None)
+        if lost or trouble:
+            _save(state)
+    if isinstance(lost, dict) and lost:
+        kept = any(entry.get("event") for entry in lost.values())
+        _notify({"id": f"team:unlinked:{_stamp()}", "ref": None, "href": "/team", "title": "팀플 방에 다시 들어가야 합니다",
+                 "body": f"{_LOST}." + (" 캘린더에 넣은 일정은 그대로 있습니다." if kept else "")})
+
+
 def _call(method: str, path: str, body: Optional[dict] = None) -> dict:
     """방에 들어간 뒤의 요청. 서버가 이 PC 를 모르면(서버에서 지워졌거나 열쇠를 잃었다) 들어 있던 방도 없는 것이다 —
-    방의 사본과 쓸모없어진 열쇠를 버리고, 잃은 방이 있으면 알림을 남긴다. 다음에 방을 만들거나 들어갈 때 새 열쇠로 다시 등록한다(_enter)."""
-    key = vault.get()
+    방의 사본과 쓸모없어진 열쇠를 버린다. 다음에 방을 만들거나 들어갈 때 새 열쇠로 다시 등록한다(_enter)."""
+    key = _key()
     try:
         if key is None:
             raise Failed("unknown_user", "")
         return server.call(method, path, key, body)
     except Failed as e:
         if e.code == "unknown_user":
-            with _lock:
-                state = _load()
-                lost = state.pop("rooms", None)
-                if lost:
-                    _save(state)
+            _lose()
             if key is not None:
                 vault.delete()
-            sorry = "서버에 이 PC 의 방이 없습니다. 방을 새로 만들거나 초대 코드로 다시 들어가 주세요"
-            if isinstance(lost, dict) and lost:           # 뒤에서 확인하다 알게 되면 화면에 까닭을 말할 자리가 없다 — 알림으로 남긴다
-                kept = any(entry.get("event") for entry in lost.values())
-                _notify({"id": f"team:unlinked:{_stamp()}", "ref": None, "href": "/team", "title": "팀플 방에 다시 들어가야 합니다",
-                         "body": f"{sorry}." + (" 캘린더에 넣은 일정은 그대로 있습니다." if kept else "")})
-            raise Failed("unlinked", sorry, 409) from None
+            raise Failed("unlinked", _LOST, 409) from None
         if e.status == 400:                               # 화면이 먼저 걸러야 하는 값이다 — 서버의 말은 화면에 맞지 않는다
             raise Failed(e.code, "입력한 값을 다시 확인해 주세요", 400) from None
         raise
@@ -175,10 +200,14 @@ def _enter(agree: bool) -> None:
         if not _consented(state):
             _save({**state, "consent": {"at": _stamp(), "version": C.CONSENT_VERSION}})
     with _register_lock:                                  # 두 요청이 함께 와도 열쇠는 하나만 만든다
-        if vault.get() is None:
+        if _key(anew=True) is None:
             key = vault.new()
             server.call("POST", "/v1/users", key)
-            vault.put(key)
+            try:
+                vault.put(key)
+            except Exception as e:                        # noqa: BLE001 — 금고가 잠겼거나 거절했거나, 디스크에 쓰지 못한다
+                raise Failed("key", "팀플 연결 정보를 이 PC에 저장하지 못했습니다. PC를 다시 켠 뒤에 다시 해 주세요") from e
+            _lose()                                       # 못 읽는 열쇠를 새것으로 바꿨으면 앞의 열쇠로 들어 있던 방은 더 볼 수 없다
 
 
 def _entering(agree: bool, path: str, body: dict) -> dict:
@@ -343,9 +372,10 @@ def view(live: bool = False) -> dict:
     """팀플 첫 화면. live 면 서버와 한 번 맞춘 뒤에 — 방에 들어간 적이 없으면(열쇠가 없다) 묻지 않는다.
     서버에 닿지 못하면 마지막으로 확인한 사본을 까닭과 함께 준다."""
     trouble = None
-    if live and vault.get() is not None:
+    if live:
         try:
-            refresh()
+            if _key() is not None:
+                refresh()
         except Failed as e:
             trouble = e.message
     state = _load()
@@ -413,7 +443,7 @@ def join(code: str, card: dict, agree: bool = False) -> dict:
 def room(room_id: str, live: bool = True) -> dict:
     """방 하나. live 면 서버에 달라진 것이 있는지 묻는다(없으면 서버는 짧게 답한다). 닿지 못하면 사본을 까닭과 함께 준다."""
     entry = _rooms(_load()).get(room_id)
-    if not entry and vault.get() is None:
+    if not entry and _key() is None:
         raise Failed("room_not_found", "방을 찾을 수 없습니다. 닫혔거나 내보내졌을 수 있습니다", 404)
     trouble = None
     if live or not entry:
@@ -470,13 +500,16 @@ def leave(room_id: str) -> dict:
 
 def forget() -> dict:
     """서버에서 내 것을 모두 지운다 — 모든 방에서 나가고, 열쇠 · 동의 · 이름표 · 방의 사본까지 지워 처음으로 돌아간다.
-    서버에 닿지 못하면 아무것도 바꾸지 않는다. 캘린더에 넣은 일정은 그대로 둔다."""
-    if vault.get():
-        try:
+    서버에 닿지 못하거나 열쇠를 읽지 못하면 아무것도 바꾸지 않는다 — 지운 척하지 않는다. 캘린더에 넣은 일정은 그대로 둔다."""
+    try:
+        if _key():
             _call("DELETE", "/v1/rooms")
-        except Failed as e:
-            if e.code != "unlinked":                      # 서버에 이미 없으면 지운 것과 같다
-                raise
+    except Failed as e:
+        if e.code == "key":
+            raise Failed("key", "이 PC에 저장한 팀플 연결 정보를 읽지 못해 서버에서 지우지 못했습니다. PC를 다시 켠 뒤에 다시 해 주세요. "
+                                "그래도 안 되면 방은 마지막 후보 날짜에서 14일이 지날 때 서버가 저절로 지웁니다") from e
+        if e.code != "unlinked":                          # 서버에 이미 없으면 지운 것과 같다
+            raise
     vault.delete()
     with _lock:
         C.STATE.unlink(missing_ok=True)

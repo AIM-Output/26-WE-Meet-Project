@@ -6,7 +6,8 @@
 지키는 것
   - 미리보기는 저장하지 않는다. `create_plan` 만 캘린더에 블록을 만든다 (F5 D3).
   - 재조정은 **제안만** 돌려준다. 사용자가 다시 `create_plan` 을 불러야 캘린더가 바뀐다 (F5 5절).
-  - 공지에서 온 시험을 사용자가 고치면(edited) 재수집이 덮어쓰지 않는다 (F5-R03).
+  - 공지에서 온 시험을 사용자가 고치면 **고친 칸**은 재수집이 덮어쓰지 않는다 (F5-R03). 날짜를 고쳤는데 공지의 날짜가
+    달라지면 덮어쓰지도 버리지도 않고 보여 준다(offer).
   - 계획을 취소하면 **완료하지 않은 블록만** 지운다 — 완료한 기록은 남는다 (F5-R35).
 """
 from __future__ import annotations
@@ -215,7 +216,7 @@ def exam_id(course_id: str, exam_type: str, exam_date: str) -> str:
 
 def sync_notices(con: sqlite3.Connection, today: Optional[date] = None,
                  notify: Optional[Notify] = None, get_courses: Optional[CoursesGetter] = None) -> dict:
-    """e클래스 공지를 다시 읽어 시험을 넣거나 갱신한다. 사용자가 손댄 것·지운 것은 건드리지 않는다.
+    """e클래스 공지를 다시 읽어 시험을 넣거나 갱신한다. 사용자가 적은 칸·지운 것은 건드리지 않는다.
 
     돌려주는 것: {available, stamp, posts, new, updated, postponed: [...], hints: [...], reviewCount,
                  moved: [...] — 과목 설정에 맞춰 시험 ↔ 발표로 옮긴 줄 (F5-R07a)}
@@ -223,13 +224,15 @@ def sync_notices(con: sqlite3.Connection, today: Optional[date] = None,
     courses = course_map(get_courses)
     with store.writing(con):                    # 첫 화면의 여러 요청이 같은 시험을 함께 넣지 않게
         out = _read_notices(con, today or date.today(), courses)
-    _notify_postponed(out["postponed"], notify)
-    _notify_confirmed(out["confirmed"], notify)
+        _keep_alerts(con, out)
+    send_alerts(con, notify)
     return out
 
 
 def _read_notices(con: sqlite3.Connection, today: date, courses: dict[str, dict]) -> dict:
-    stamp = store.now()
+    """공지를 다시 읽어 표에 맞춘다. 시험마다 그 시험을 말한 공지를 **모두 모아 올라온 순서로** 읽고(_told → _settle)
+    마지막에 한 번만 적는다 — 한 글씩 적으면 같은 날의 원래 공지와 정정이 서로 덮어쓰고 알림도 두 번 갔다 (2026-12-31)."""
+    stamp, t = store.now(), today.isoformat()
     # 과목 설정에서 꺼 둔 시험(중간·기말)을 공지가 말하면 그 날짜는 **발표**다 (2026-11-28 사용자 요청).
     # 먼저 이미 들어와 있던 줄을 설정에 맞추고(_move_no_exam), 공지는 그 설정으로 다시 읽는다.
     off = no_exam_types(con)
@@ -238,13 +241,18 @@ def _read_notices(con: sqlite3.Connection, today: date, courses: dict[str, dict]
     if not found["available"]:
         if moved:
             store.touch(con)
-        return {"available": False, "stamp": None, "posts": 0, "new": 0, "updated": 0, "moved": moved,
-                "postponed": [], "confirmed": [], "hints": [], "error": f"e클래스 게시판 목록이 없습니다: {C.ECLASS_MANIFEST}"}
+        return {"available": False, "stamp": None, "posts": 0, "new": 0, "updated": 0, "moved": moved, "postponed": [],
+                "confirmed": [], "offered": [], "dropped": [], "hints": [], "error": f"e클래스 게시판 목록이 없습니다: {C.ECLASS_MANIFEST}"}
 
     manual = {(r["course_id"], r["date"]): r["id"] for r in store.exam_rows(con) if r["source"] == "manual"}
-    new = updated = 0
+    new = updated = removed = 0
     postponed: list[dict] = []
     confirmed: list[dict] = []                                  # 임의 일정 → 공지의 진짜 일정
+    offered: list[dict] = []                                    # 사용자가 적은 날짜와 다른 날짜를 공지가 말한다
+    dropped: list[dict] = []                                    # 보지 않는다는 공지가 올라온 시험
+    doubts: list[dict] = []                                     # 시험일을 알고 있는데 다른 날짜가 나오는 공지
+    gone_now: dict[str, dict] = {}
+    asked = False                                               # 화면에 보일 제안(offer)이 바뀌었다
     hints: list[dict] = []
 
     live = terms.of(today)
@@ -252,94 +260,277 @@ def _read_notices(con: sqlite3.Connection, today: date, courses: dict[str, dict]
         # '시험 얘기는 있는데 날짜를 못 찾은 공지' 안내는 이번 학기 과목만 — 끝난 학기의 시험을 찾아 넣으라고 하지 않는다
         if (courses.get(cid, {}).get("semester") or live) == live:
             hints += [{**h, "courseId": cid, "course": courses.get(cid, {}).get("short", cid)} for h in slot["hints"]]
-        for e in slot["exams"]:
-            eid = exam_id(cid, e["type"], e["date"])
-            cur = store.exam(con, eid, include_removed=True)
-            if cur is not None and cur["removed_at"]:
-                continue                                        # 사용자가 지운 것은 되살리지 않는다
-            if cur is None and (cid, e["date"]) in manual:
-                continue                                        # 같은 과목·같은 날짜의 수기 시험이 있다 — 수기가 이긴다 (F5 8절)
-            row = {
-                "id": eid, "course_id": cid, "course": courses.get(cid, {}).get("name", "") or e.get("course", ""),
-                "type": e["type"], "title": e["title"], "date": e["date"], "time": e["time"],
-                "end_time": e["endTime"], "place": e["place"],
-                "scope_weeks": store.jdump(e["scopeWeeks"]), "scope_ids": store.jdump([]),
-                "scope_note": e["scopeNote"], "source": "notice",
-                "evidence": store.jdump(e["evidence"]), "confidence": e["confidence"], "status": e["status"],
-                "notice_key": e["noticeKey"], "notice_url": e["noticeUrl"], "posted_at": e["postedAt"],
-                "edited": 0, "changed": "", "removed_at": None, "added_at": stamp, "seen_at": stamp,
-                # 공지는 중간/기말이라 했지만 그 시험이 없는 과목이라 발표로 잡았다 (F5-R07a)
-                "said_type": e.get("saidType", ""),
-            }
-            if cur is None:
-                store.upsert_exam(con, row)
-                new += 1
-                continue
-            # 같은 날짜에 '원래 발표라고 한 공지'가 하나라도 있으면 진짜 발표다 — 표시를 다시 달지 않는다
-            if not cur["said_type"]:
-                row["said_type"] = ""
 
-            if cur["source"] == "auto":
-                # 수업평가 기간·수업 요일로 임의로 잡아 둔 자리에 진짜 일정이 나왔다 — 공지 값으로 바꾼다 (defaults.py 4).
-                # 사용자가 임의 일정에 넣어 둔 범위·장소는 공지에 없으면 살린다.
-                row["added_at"] = cur["added_at"]
-                row["note"] = ""
-                if not e["place"]:
-                    row["place"] = cur["place"]
-                if not e["scopeWeeks"] and not e["scopeNote"]:
-                    row["scope_weeks"], row["scope_ids"], row["scope_note"] = cur["scope_weeks"], cur["scope_ids"], cur["scope_note"]
-                if (cur["date"], cur["time"]) != (e["date"], e["time"]):
-                    row["changed"] = store.jdump({"field": "date", "from": cur["date"], "to": e["date"],
-                                                  "at": stamp, "kind": "confirmed"})
-                store.upsert_exam(con, row)
+    told = _told(con, found, stamp)
+    for eid, says in told.items():
+        cid, kind = says[0]["courseId"], says[0]["type"]
+        ref = {"examId": eid, "courseId": cid, "course": courses.get(cid, {}).get("short", cid),
+               "type": kind, "typeLabel": C.type_label(kind)}
+        cur = store.exam(con, eid, include_removed=True)
+        if cur is not None and (cur["removed_at"] or cur["type"] != kind):
+            continue                                            # 사용자가 지운 것은 되살리지 않는다 · 유형을 고친 줄은 사용자의 것이다
+        auto = cur is not None and cur["source"] == "auto"
+        typed = _typed(cur, says) if cur is not None else set()
+        if (cur is not None and cur["source"] == "notice" and "date" not in typed
+                and not any(e["noticeKey"] == cur["notice_key"] for e in says)
+                and (cur["notice_key"] not in found["read"] or cur["date"] < t)):
+            says = sorted([_as_said(cur, typed), *says], key=lambda e: e["order"])      # 그 줄이 온 공지를 지금은 읽을 수 없다 — 적어 둔 값을 그 말로 친다
+        e, doubt, gone = _settle(says, cur["date"] if cur is not None and not auto and cur["status"] == "confirmed" else "")
+        if (e or cur or {"date": t})["date"] < t:
+            gone = None                                         # 이미 지난 시험이다
+
+        if doubt is not None and "date" not in typed:
+            doubts.append({**doubt, "examId": eid, "course": ref["course"], "why":
+                           f"새 공지에 다른 날짜({_md(doubt['date'])})가 나옵니다 — {ref['typeLabel']} 날짜가 바뀌었는지 확인하세요"})
+        # 보지 않는다는 공지는 처음 읽었을 때 한 번만 '확인 필요'로 돌린다 — 사용자가 그대로 본다고 했으면 다시 묻지 않는다
+        fresh = gone is not None and not any(x.get("gone") and _flat(x.get("quote")) == _flat(gone["evidence"][0]["quote"])
+                                             for x in (store.jload(cur["evidence"], []) if cur is not None else []))
+        if gone is not None:
+            gone_now[eid] = {"evidence": gone["evidence"], "url": gone["noticeUrl"]}
+            if fresh and cur is not None and cur["date"] >= t:
+                dropped.append({**ref, "date": cur["date"], "quote": gone["evidence"][0]["quote"]})
+
+        if cur is not None and (e is None or "date" in typed):
+            fields: dict[str, Any] = {"seen_at": stamp}
+            if cur["source"] == "notice":
+                fields["own"] = store.jdump(sorted(typed))
+            if fresh and cur["date"] >= t:
+                fields.update(status="review", evidence=store.jdump(_merge_evidence(cur, gone)), notice_url=gone["noticeUrl"])
                 updated += 1
-                confirmed.append({"examId": eid, "courseId": cid, "course": courses.get(cid, {}).get("short", cid),
-                                  "type": e["type"], "typeLabel": C.type_label(e["type"]),
-                                  "from": cur["date"], "to": e["date"], "time": e["time"],
-                                  "planned": store.active_plan(con, eid) is not None})
-                continue
+            elif e is not None and gone is None:                # 사용자가 적은 날짜는 덮어쓰지 않는다 — 다르면 보여 주고 고르게 한다 (F5-R03)
+                before, offer = store.jload(cur["offer"], {}).get("date"), _offer(cur, e)
+                fields.update(said_type=cur["said_type"] and e["saidType"], offer=store.jdump(offer))
+                asked = asked or offer.get("date") != before
+                if offer.get("date") and offer["date"] != before and max(offer["date"], cur["date"]) >= t:
+                    offered.append({**ref, "from": cur["date"], "to": offer["date"]})
+            store.update_exam(con, eid, fields)
+            continue
+        if e is None or (cur is None and (cid, e["date"]) in manual):
+            continue                                            # 같은 과목·같은 날짜의 수기 시험이 있다 — 수기가 이긴다 (F5 8절)
 
-            if not e["time"] and cur["time_auto"] and cur["time"]:
-                # 공지에는 여전히 시각이 없다 — 수업 시간으로 채워 둔 값을 지키지 않으면 수집마다 비웠다 채웠다 한다
-                row["time"], row["end_time"] = cur["time"], cur["end_time"]
-            if cur["edited"]:
-                store.update_exam(con, eid, {"seen_at": stamp, "said_type": row["said_type"]})
-                continue                                        # 사용자가 고친 것은 덮어쓰지 않는다 (F5-R03)
-            if e["postedAt"] < (cur["posted_at"] or ""):
-                # 더 오래된 공지다 — 근거만 보태고 값은 그대로 둔다
-                store.update_exam(con, eid, {"evidence": store.jdump(_merge_evidence(cur, e)), "seen_at": stamp,
-                                             "said_type": row["said_type"]})
-                continue
+        if gone is not None:                                    # 날짜는 그대로 두고 사용자에게 묻는다 — 말없이 지우지 않는다
+            e = {**e, "evidence": [*gone["evidence"], *e["evidence"]], "noticeUrl": gone["noticeUrl"],
+                 "status": "review" if fresh else cur["status"]}
+        row = {
+            "id": eid, "course_id": cid, "course": courses.get(cid, {}).get("name", "") or e.get("course", ""), **_columns(e),
+            "source": "notice", "note": "", "time_auto": 0,
+            "evidence": store.jdump(_merge_evidence(cur, e)), "confidence": e["confidence"], "status": e["status"],
+            "notice_key": e["noticeKey"], "notice_url": e["noticeUrl"], "posted_at": e["postedAt"],
+            "edited": 0, "own": "[]", "changed": "", "removed_at": None, "added_at": stamp, "seen_at": stamp,
+            # 공지는 중간/기말이라 했지만 그 시험이 없는 과목이라 발표로 잡았다 (F5-R07a)
+            "said_type": e["saidType"],
+        }
+        if cur is None:
+            store.upsert_exam(con, row)
+            new += 1
+            continue
+        # 같은 날짜에 '원래 발표라고 한 공지'가 하나라도 있으면 진짜 발표다 — 표시를 다시 달지 않는다
+        if not cur["said_type"]:
+            row["said_type"] = ""
+        row["added_at"] = cur["added_at"]
+        shifted = cur["date"] != e["date"]
+        planned = store.active_plan(con, eid) is not None
+        # 사용자가 적은 칸은 지킨다. 임의 일정에 진짜 일정이 나왔거나 날짜가 옮겨졌으면 공지가 새로 말한 칸은 공지를 따른다
+        keep = {f for f in typed if not ((auto or shifted) and _gives(e, f)) and not (f == "status" and (shifted or fresh))}
+        for f in keep:
+            row.update({c: cur[c] for c in _TYPED[f]})
+        row.update(own=store.jdump(sorted(keep)), edited=int(bool(keep - {"status"})))
 
-            row["added_at"] = cur["added_at"]
-            row["evidence"] = store.jdump(_merge_evidence(cur, e))
-            if cur["date"] != e["date"]:                        # 시험 연기·변경 (F5 8절)
-                change = {"field": "date", "from": cur["date"], "to": e["date"], "at": stamp}
-                row["changed"] = store.jdump(change)
-                postponed.append({"examId": eid, "courseId": cid,
-                                  "course": courses.get(cid, {}).get("short", cid),
-                                  "type": e["type"], "typeLabel": C.type_label(e["type"]),
-                                  **{k: change[k] for k in ("from", "to")}})
-            elif cur["confidence"] > e["confidence"] and cur["status"] == "confirmed":
-                # 더 확실한 근거가 이미 있다 — 신뢰도·상태를 낮추지 않는다
-                row["confidence"] = cur["confidence"]
-                row["status"] = cur["status"]
-                row["changed"] = cur["changed"]
-            else:
-                row["changed"] = cur["changed"]
-            if _differs(cur, row):
-                store.upsert_exam(con, row)
+        if auto:
+            # 수업평가 기간·수업 요일로 임의로 잡아 둔 자리에 진짜 일정이 나왔다 — 공지 값으로 바꾼다 (defaults.py 4).
+            if (cur["date"], cur["time"]) != (e["date"], e["time"]):
+                row["changed"] = store.jdump({"field": "date", "from": cur["date"], "to": e["date"],
+                                              "at": stamp, "kind": "confirmed"})
+            store.upsert_exam(con, row)
+            updated += 1
+            if not fresh:
+                confirmed.append({**ref, "from": cur["date"], "to": e["date"], "time": e["time"],
+                                  "review": e["status"] == "review", "planned": planned})
+            continue
+
+        if shifted:                                             # 시험 연기·변경 (F5 8절)
+            row["changed"] = store.jdump({"field": "date", "from": cur["date"], "to": e["date"], "at": stamp})
+            if not fresh and max(cur["date"], e["date"]) >= t:   # 둘 다 지난 날이면 알릴 일이 아니다
+                postponed.append({**ref, "from": cur["date"], "to": e["date"], "review": e["status"] == "review"})
+        else:
+            row["changed"] = cur["changed"]
+            if not row["time"] and cur["time_auto"] and cur["time"]:
+                # 공지에는 여전히 시각이 없다 — 수업 시간으로 채워 둔 값을 지키지 않으면 수집마다 비웠다 채웠다 한다.
+                # 날짜가 옮겨졌으면 비운다: 그날의 수업 시간으로 다시 채운다(defaults) (2026-12-31)
+                row.update(time=cur["time"], end_time=cur["end_time"], time_auto=1)
+            if cur["status"] == "confirmed" and not fresh:
+                # 더 확실한 근거가 이미 있거나 사용자가 맞다고 했다 — 신뢰도·상태를 낮추지 않는다
+                row.update(status="confirmed", confidence=max(cur["confidence"], e["confidence"]))
+        if _differs(cur, row):
+            store.upsert_exam(con, row)
+            updated += 1
+        else:
+            store.update_exam(con, eid, {"seen_at": stamp, "evidence": row["evidence"], "own": row["own"]})
+
+    # 지금 읽으면 그 공지에서 나오지 않는 시험 (2026-12-31) — 사용자가 손대지 않은 것만. 글이 고쳐져 그 줄이 없어졌거나 예전 규칙이
+    # 날짜 아닌 것을 날짜로 읽었으면 치운다. 그 줄도 그 날짜도 그대로면 규칙이 달라졌을 뿐이다 — 말없이 지우지 않고 확인을 받는다.
+    for r in store.exam_rows(con):
+        if (r["source"] == "notice" and r["id"] not in told and r["date"] >= t and r["notice_key"] in found["read"]
+                and not r["edited"] and r["own"] in ("", "[]") and not r["scope_all"] and not r["ready_at"]
+                and not store.plan_rows(con, r["id"])):
+            if not _still_said(r, found["text"][r["notice_key"]]):
+                store.hard_delete_exam(con, r["id"])
+                removed += 1
+            elif r["status"] == "confirmed":
+                store.update_exam(con, r["id"], {"status": "review"})
                 updated += 1
-            else:
-                store.update_exam(con, eid, {"seen_at": stamp, "evidence": row["evidence"]})
 
-    if new or updated or postponed or moved:
+    notes = store.jdump([{"key": f"{x['noticeKey']}|{found['read'].get(x['noticeKey'], '')}", "courseId": x["courseId"],
+                          "course": x["course"], "type": x.get("missing") or x["type"], "examId": x.get("examId", ""),
+                          "title": x["noticeTitle"], "url": x["noticeUrl"], "postedAt": x["postedAt"], "why": x["why"]}
+                         for x in (*(h for h in hints if h["missing"]), *doubts)])
+    if new or updated or removed or moved or asked or notes != store.get_meta(con, "notice_notes", "[]"):
         store.touch(con)
-    store.set_meta(con, notice_stamp=found["stamp"], notice_synced_at=stamp, notice_basis=_notice_basis(off))
+    store.set_meta(con, notice_stamp=found["stamp"], notice_synced_at=stamp, notice_basis=_notice_basis(off),
+                   notice_notes=notes, notice_gone=store.jdump(gone_now))
     review = sum(1 for r in store.exam_rows(con) if r["status"] == "review")
     return {"available": True, "stamp": found["stamp"], "posts": found["posts"], "new": new, "updated": updated,
-            "postponed": postponed, "confirmed": confirmed, "hints": hints, "reviewCount": review, "syncedAt": stamp,
-            "moved": moved}
+            "postponed": postponed, "confirmed": confirmed, "offered": offered, "dropped": dropped, "hints": hints,
+            "reviewCount": review, "syncedAt": stamp, "moved": moved}
+
+
+def _flat(text: Any) -> str:
+    return " ".join(str(text or "").split())
+
+
+def _still_said(r: Any, text: str) -> bool:
+    """그 시험을 읽어 온 줄이 공지(text)에 그대로 있고, 그 줄이 그 날짜를 말하나."""
+    posted = date.fromisoformat((r["posted_at"] or r["added_at"])[:10])
+    quotes = [_flat(x.get("quote")) for x in store.jload(r["evidence"], [])]
+    return any(q and q in text and date.fromisoformat(r["date"]) in notices.dates_in(q, posted)[0] for q in quotes)
+
+
+def _told(con: sqlite3.Connection, found: dict, stamp: str) -> dict[str, list[dict]]:
+    """{시험 id: 그 시험을 말한 공지들} — 올라온 순서대로(같은 날이면 시각, 그다음 글 번호). 보지 않는다는 말(gone)도 섞여 있다.
+
+    교수가 올린 글을 고쳐 날짜를 바꾸면 그때 새로 말한 것으로 친다(store.edited_posts). 날짜는 그대로인 글을 고친 것은
+    순서를 바꾸지 않는다 — 먼저 올라온 글의 오타를 고쳤다고 뒤에 올라온 연기 공지가 되돌아가면 안 된다."""
+    out: dict[str, list[dict]] = {}
+    said: dict[str, set] = {}
+    for cid, slot in found["byCourse"].items():
+        gone = [{**o, "courseId": cid, "date": "", "gone": True,
+                 "evidence": [{"quote": o["quote"], "url": o["noticeUrl"], "gone": True}]} for o in slot["off"]]
+        for e in [*slot["exams"], *gone]:
+            out.setdefault(exam_id(cid, e["type"], e["date"]), []).append(e)
+            said.setdefault(e["noticeKey"], set()).add(f"{e.get('saidType') or e['type']}:{e['date']}")
+    edited = store.edited_posts(con, {k: (found["read"][k], sorted(v)) for k, v in said.items() if k in found["read"]}, stamp)
+    return {eid: sorted(({**e, "order": edited.get(e["noticeKey"], e["order"][:16]) + e["order"][16:]} for e in says),
+                        key=lambda e: e["order"]) for eid, says in out.items()}
+
+
+def _settle(says: list[dict], sure: str) -> tuple[Optional[dict], Optional[dict], Optional[dict]]:
+    """한 시험을 말한 공지들을 올라온 순서로 읽어 (지금 믿을 값, 의심, 보지 않는다는 말) 을 정한다 (2026-12-31).
+
+      같은 날짜를 다시 말했다  새로 말한 시각·장소·범위만 덮는다 — 말하지 않았다고 알던 것을 지우지 않는다
+      다른 날짜를 말했다      확실한 말이거나 '바꾼다'고 적은 글이면 그 날짜로 옮긴다.
+                             아니면 시험을 스쳐 말한 글일 수 있다 — 날짜는 두고 의심으로 남긴다
+      보지 않는다고 했다      뒤에 날짜를 다시 말한 글이 없을 때만 남는다
+    sure = 확정된 지금 날짜(확실한 공지에서 왔거나 사용자가 맞다고 했다). 그 날짜는 의심만으로 옮기지 않는다."""
+    best = doubt = gone = None
+    for e in says:
+        if e.get("gone"):
+            gone = e
+            continue
+        if best is None:
+            best = e
+        elif e["date"] == best["date"]:
+            best = _over(best, e, shifted=False)
+        elif e["status"] == "confirmed" or e["moved"] or (best["status"] == "review" and best["date"] != sure):
+            best = _over(best, e, shifted=True)
+        else:
+            doubt = e
+            continue
+        doubt = gone = None
+    return best, doubt, gone
+
+
+def _over(old: dict, e: dict, shifted: bool) -> dict:
+    """앞서 알던 것(old) 위에 새 공지(e)가 말한 것을 덮는다. 날짜가 옮겨졌으면(shifted) 시각·장소는 새로 말한 것만 남긴다."""
+    out = {**e, "evidence": [*e["evidence"], *old["evidence"]] if shifted else [*old["evidence"], *e["evidence"]]}
+    if not shifted or e["same"]:                                # '시간과 장소는 동일합니다'
+        if e["time"] in ("", old["time"]) and not e["endTime"]:
+            out.update(time=old["time"], endTime=old["endTime"])
+        out["place"] = e["place"] or old["place"]
+    if not e["scopeWeeks"] and not e["scopeNote"]:
+        out.update(scopeWeeks=old["scopeWeeks"], scopeNote=old["scopeNote"])
+    if not shifted:
+        if e["title"] == C.type_label(e["type"]):
+            out["title"] = old["title"]                         # '발표' 보다 '기획서 발표' 가 낫다
+        if old["confidence"] > e["confidence"]:
+            out.update(confidence=old["confidence"], status=old["status"])
+        out["saidType"] = old["saidType"] and e["saidType"]
+    return out
+
+
+def _columns(e: dict) -> dict:
+    """공지가 말한 시험 → exams 표의 칸."""
+    return {"type": e["type"], "title": e["title"], "date": e["date"], "time": e["time"], "end_time": e["endTime"], "place": e["place"],
+            "scope_weeks": store.jdump(e["scopeWeeks"]), "scope_ids": store.jdump([]), "scope_note": e["scopeNote"]}
+
+
+def _as_said(cur: Any, typed: set[str]) -> dict:
+    """저장된 줄 → 공지가 말한 모양 (_columns 의 반대). 사용자가 적은 칸(typed)과 수업 시간으로 채운 시각은 공지가 말한 것이 아니다."""
+    clock, scope_ = "time" not in typed and not cur["time_auto"], "scope" not in typed
+    return {"courseId": cur["course_id"], "course": cur["course"], "type": cur["type"], "title": cur["title"], "date": cur["date"],
+            "time": cur["time"] if clock else "", "endTime": cur["end_time"] if clock else "",
+            "place": cur["place"] if "place" not in typed else "", "scopeNote": cur["scope_note"] if scope_ else "",
+            "scopeWeeks": store.jload(cur["scope_weeks"], []) if scope_ else [], "saidType": cur["said_type"],
+            "confidence": cur["confidence"], "status": cur["status"], "evidence": store.jload(cur["evidence"], []),
+            "noticeKey": cur["notice_key"], "noticeUrl": cur["notice_url"], "noticeTitle": "", "postedAt": cur["posted_at"],
+            # 그때 이미 앞선 공지를 이기고 정해진 값이다 → 먼저 올라온 공지로 되돌아가지 않는다
+            "order": f"{cur['posted_at']} 99", "moved": True, "same": False}
+
+
+# 사용자가 적었는지 따로 기억하는 칸 (exams.own, 2026-12-31) → 표의 칸들
+_TYPED: dict[str, tuple[str, ...]] = {
+    "date": ("date",), "time": ("time", "end_time"), "place": ("place",), "scope": ("scope_weeks", "scope_ids", "scope_note"),
+    "title": ("title",), "type": ("type",), "status": ("status", "confidence")}
+
+
+def _typed(cur: Any, says: list[dict]) -> set[str]:
+    """사용자가 직접 적은 칸 — 공지가 덮지 않는다. 직접 넣은 시험은 적힌 칸 전부, 임의 일정은 범위·장소만(날짜는 앱이 잡았다).
+
+    적은 칸을 기억하지 않던 때(own 이 없던 줄)는 그 줄이 온 공지의 말과 다른 칸을 적은 것으로 본다 — '맞아요'만 누른 줄은
+    날짜가 공지와 같으므로 이제 연기 공지를 따라간다."""
+    if cur["source"] == "notice" and (cur["own"] or not cur["edited"]):
+        return set(store.jload(cur["own"], []))
+    src = next((e for e in says if e["noticeKey"] == cur["notice_key"] and not e.get("gone")), None)
+    said = _columns(src) if src and cur["source"] == "notice" else {}
+    out = {f for f, cols in _TYPED.items() if f != "status" and (cur["source"] != "auto" or f in ("place", "scope"))
+           and any(cur[c] not in ("", "[]") and cur[c] != said.get(c) for c in cols)}
+    return out - {"time"} if cur["time_auto"] else out
+
+
+def _gives(e: dict, field: str) -> bool:
+    """공지가 그 칸을 말했나."""
+    return bool({"time": e["time"], "place": e["place"], "scope": e["scopeWeeks"] or e["scopeNote"]}.get(field))
+
+
+_OFFER_KEYS = ("type", "title", "date", "time", "endTime", "place", "scopeWeeks", "scopeNote",
+               "noticeKey", "noticeUrl", "noticeTitle", "postedAt", "evidence")
+
+
+def _offer(cur: Any, e: dict) -> dict:
+    """사용자가 적은 날짜와 공지의 날짜가 다르다 — 화면이 '공지에는 10월 29일로 되어 있습니다' 를 보여 줄 재료 (2026-12-31).
+
+    kept = 날짜를 적을 때 이미 알던 공지 날짜(또는 '이대로 둘게요'를 누른 날짜). 그 날짜는 묻지 않고, 공지가 또 바뀌면 다시 묻는다."""
+    old = store.jload(cur["offer"], {})
+    if "kept" not in old:                                       # 적어 두지 않던 때의 줄 — 그때 알던 공지보다 나중에 올라온 것만 새 소식이다
+        old["kept"] = e["date"] if e["postedAt"] <= (cur["posted_at"] or cur["added_at"][:10]) else ""
+    if e["date"] in (cur["date"], old["kept"]):
+        return {"kept": e["date"]}
+    return {"kept": old["kept"], **{k: e[k] for k in _OFFER_KEYS}}
+
+
+def _known_date(row: Any) -> str:
+    """지금 화면에 보이는 공지의 날짜 — 사용자가 날짜를 고치는 순간 이미 아는 것."""
+    offer = store.jload(row["offer"], {})
+    return offer.get("date") or offer.get("kept") or (row["date"] if row["source"] == "notice" else "")
 
 
 # 시험이 없는 과목에서 그 시험 자리에 하는 발표의 이름 (notices._PRESENT_FOR 와 같다)
@@ -379,7 +570,7 @@ def _move_no_exam(con: sqlite3.Connection, off: dict[str, frozenset], courses: d
             title = _PRESENT_FOR[r["type"]]
             if store.exam(con, new_id, include_removed=True) is None:
                 row = {k: r[k] for k in r.keys()}
-                row.update(id=new_id, type="presentation", title=title, said_type=r["type"],
+                row.update(id=new_id, type="presentation", title=title, said_type=r["type"], offer="",
                            scope_weeks="[]", scope_ids="[]", scope_note="", scope_all=0, changed="", seen_at=stamp)
                 store.upsert_exam(con, row)
             store.hard_delete_exam(con, r["id"])             # 계획은 CASCADE 로 함께 지워진다
@@ -388,11 +579,11 @@ def _move_no_exam(con: sqlite3.Connection, off: dict[str, frozenset], courses: d
         elif r["type"] == "presentation" and r["said_type"] and r["said_type"] not in kinds:
             said = r["said_type"]
             back_id = exam_id(cid, said, "")
-            if not r["edited"]:
+            if not r["edited"] and r["own"] in ("", "[]"):
                 store.hard_delete_exam(con, r["id"])
             elif store.exam(con, back_id, include_removed=True) is None:
                 row = {k: r[k] for k in r.keys()}
-                row.update(id=back_id, type=said, title=C.type_label(said), said_type="", ready_at=None,
+                row.update(id=back_id, type=said, title=C.type_label(said), said_type="", ready_at=None, offer="",
                            changed="", seen_at=stamp)
                 store.upsert_exam(con, row)
                 store.hard_delete_exam(con, r["id"])
@@ -404,7 +595,7 @@ def _move_no_exam(con: sqlite3.Connection, off: dict[str, frozenset], courses: d
     return moved
 
 
-_WATCHED = ("date", "time", "end_time", "place", "scope_note", "scope_weeks", "title",
+_WATCHED = ("date", "time", "end_time", "time_auto", "place", "scope_note", "scope_weeks", "title",
             "confidence", "status", "notice_key", "notice_url", "posted_at", "said_type")
 
 
@@ -412,14 +603,37 @@ def _differs(cur: Any, row: dict) -> bool:
     return any(str(cur[k]) != str(row[k]) for k in _WATCHED)
 
 
-def _merge_evidence(cur: Any, e: dict) -> list[dict]:
-    """근거 원문은 쌓는다 — 같은 시험을 두 공지가 말하면 둘 다 볼 수 있어야 한다 (F5 9절 '신뢰')."""
-    out = store.jload(cur["evidence"], [])
-    seen = {(x.get("quote"), x.get("url")) for x in out if isinstance(x, dict)}
-    for ev in e["evidence"]:
-        if (ev["quote"], ev["url"]) not in seen:
-            out.append(ev)
+def _merge_evidence(cur: Optional[Any], e: dict) -> list[dict]:
+    """근거 원문은 쌓는다 — 같은 시험을 두 공지가 말하면 둘 다 볼 수 있어야 한다 (F5 9절 '신뢰').
+    지금 값을 정한 말이 맨 앞이다('확인 필요' 카드가 첫 줄을 보여 준다). 같은 줄을 조금 다르게 잘라 온 것은 하나로 본다."""
+    out: list[dict] = []
+    for ev in [*e["evidence"], *(store.jload(cur["evidence"], []) if cur is not None else [])]:
+        quote = " ".join(str(ev.get("quote") or "").split())
+        if not any(x["url"] == ev.get("url") and (quote in x["quote"] or x["quote"] in quote) for x in out):
+            out.append({**ev, "quote": quote, "url": ev.get("url")})
     return out[:8]
+
+
+def _keep_alerts(con: sqlite3.Connection, out: dict) -> None:
+    """공지에서 바뀐 것을 보낼 알림으로 적어 둔다 — 보내는 것은 알림 센터를 아는 쪽이 부를 때다(send_alerts).
+    화면 목록이 먼저 공지를 읽어 버리면 바뀐 시험일이 아무 알림 없이 지나갔다 (2026-12-31)."""
+    waiting: list[dict] = []
+    _notify_postponed(out["postponed"], waiting.append)
+    _notify_confirmed(out["confirmed"], waiting.append)
+    _notify_asked(out["offered"], out["dropped"], waiting.append)
+    if waiting:
+        store.set_meta(con, notice_alerts=store.jdump([*store.jload(store.get_meta(con, "notice_alerts"), []), *waiting][-50:]))
+
+
+def send_alerts(con: sqlite3.Connection, notify: Optional[Notify]) -> None:
+    """적어 둔 알림을 보낸다 — 한 번만. 대시보드가 1분마다 부르는 상태 확인과 수집 끝이 여기를 지난다."""
+    if not notify or not store.jload(store.get_meta(con, "notice_alerts"), []):
+        return
+    with store.writing(con):                                # 앱과 수집이 같은 순간에 보내지 않게
+        waiting = store.jload(store.get_meta(con, "notice_alerts"), [])
+        store.set_meta(con, notice_alerts="[]")
+    for alert in waiting:
+        _safe_notify(notify, alert)
 
 
 def _notify_postponed(postponed: list[dict], notify: Optional[Notify]) -> None:
@@ -429,9 +643,21 @@ def _notify_postponed(postponed: list[dict], notify: Optional[Notify]) -> None:
         _safe_notify(notify, {
             "kind": "exam", "refId": p["examId"],
             "title": f"{p['course']} {p['typeLabel']} 날짜가 바뀌었습니다",
-            "body": f"{_md(p['from'])} → {_md(p['to'])} · 계획을 다시 만드세요",
+            "body": f"{_md(p['from'])} → {_md(p['to'])}" + (" · 맞는지 확인하세요" if p["review"] else "") + " · 계획을 다시 만드세요",
             "href": f"/exams?exam={p['examId']}&step=options", "at": store.now(),
         })
+
+
+def _notify_asked(offered: list[dict], dropped: list[dict], notify: Notify) -> None:
+    """사용자가 정해야 하는 것 — 적은 날짜와 다른 공지의 날짜 · 보지 않는다는 공지 (2026-12-31)."""
+    for p in offered:
+        notify({"kind": "exam", "refId": p["examId"], "title": f"{p['course']} {p['typeLabel']} 날짜를 확인하세요",
+                "body": f"공지에는 {_md(p['to'])} · 직접 적은 날짜는 {_md(p['from'])}",
+                "href": f"/exams?exam={p['examId']}", "at": store.now()})
+    for p in dropped:
+        notify({"kind": "exam", "refId": p["examId"], "title": f"{p['course']} {p['typeLabel']}를 보지 않을 수도 있습니다",
+                "body": f"공지: “{p['quote'][:60]}” · 시험·발표 화면에서 확인하세요",
+                "href": f"/exams?exam={p['examId']}", "at": store.now()})
 
 
 def _notify_confirmed(confirmed: list[dict], notify: Optional[Notify]) -> None:
@@ -445,7 +671,7 @@ def _notify_confirmed(confirmed: list[dict], notify: Optional[Notify]) -> None:
             "kind": "exam", "refId": p["examId"],
             "title": f"{p['course']} {p['typeLabel']} 일정이 나왔습니다",
             "body": f"{when}" + (f" · 임의로 잡아 둔 {_md(p['from'])} 대신" if moved else "")
-                    + (" · 계획을 다시 만드세요" if p["planned"] and moved else ""),
+                    + (" · 맞는지 확인하세요" if p["review"] else "") + (" · 계획을 다시 만드세요" if p["planned"] and moved else ""),
             "href": f"/exams?exam={p['examId']}" + ("&step=options" if p["planned"] and moved else ""),
             "at": store.now(),
         })
@@ -518,6 +744,8 @@ def exam_view(row: Any, courses: dict[str, dict], today: date,
         "evidence": store.jload(row["evidence"], []),
         "noticeUrl": row["notice_url"], "postedAt": row["posted_at"],
         "edited": bool(row["edited"]),
+        "offer": _offer_view(row, today),
+        "calledOff": _called_off(row),
         "changed": store.jload(row["changed"], {}) or None,
         "canDelete": True,
         "addedAt": row["added_at"],
@@ -572,6 +800,21 @@ def study_progress(info: dict, plan: Optional[dict]) -> dict:
     return {"unit": "files", "total": files, "checked": checked, "planned": 0, "done": checked,
             "remaining": files - checked, "percent": _pct(checked, files),
             "files": files, "doneFiles": checked}
+
+
+def _offer_view(row: Any, today: date) -> Optional[dict]:
+    """사용자가 적은 날짜와 공지의 날짜가 다르다 — 카드가 그대로 보여 준다 (F5-R03, 2026-12-31). 둘 다 지났으면 묻지 않는다."""
+    o = store.jload(row["offer"], {})
+    if not o.get("date") or max(o["date"], row["date"]) < today.isoformat():
+        return None
+    d = date.fromisoformat(o["date"])
+    return {"date": o["date"], "time": o["time"], "place": o["place"], "noticeTitle": o["noticeTitle"], "noticeUrl": o["noticeUrl"],
+            "text": f"공지에는 {d.month}월 {d.day}일({WEEKDAYS[d.weekday()]})로 되어 있습니다"}
+
+
+def _called_off(row: Any) -> bool:
+    """보지 않는다는 공지가 있어 '확인 필요'로 돌린 시험 — 카드가 '맞아요' 대신 그대로 볼지·지울지를 묻는다 (2026-12-31)."""
+    return row["status"] == "review" and bool((store.jload(row["evidence"], []) or [{}])[0].get("gone"))
 
 
 def _ready_at(row: Any) -> Optional[str]:
@@ -717,6 +960,7 @@ def overview(con: sqlite3.Connection, get_courses: Optional[CoursesGetter] = Non
                    "planned": sum(1 for e in upcoming if e["planState"] == "active"),
                    "behind": sum(1 for e in upcoming if e["plan"] and e["plan"]["behind"])},
         "today": today_block(con, today, courses),
+        "notes": notes(con, courses, today) if view == current else [],
         "source": source_block(con),
         "types": [{"key": k, "label": v["label"], "reviewDays": v["reviewDays"]} for k, v in C.TYPES.items()],
         "difficulties": difficulty_view(con),
@@ -727,6 +971,42 @@ def overview(con: sqlite3.Connection, get_courses: Optional[CoursesGetter] = Non
                      "created": made.get("created", []), "moved": made.get("moved", [])},
         "updatedAt": store.updated_at(con),
     }
+
+
+def notes(con: sqlite3.Connection, courses: dict[str, dict], today: date) -> list[dict]:
+    """시험을 말하는데 날짜를 잡지 못한 공지 · 아는 날짜와 다른 날짜가 나오는 공지 (F5-R02, 2026-12-31 — 전에는 만들기만 하고
+    아무 데도 보이지 않았다). 최근 글부터. 닫은 것 · 이미 아는 시험 · 지난 시험 · 이번 학기가 아닌 과목은 뺀다."""
+    t, since = today.isoformat(), (today - timedelta(days=C.NOTE_DAYS)).isoformat()
+    closed = set(store.jload(store.get_meta(con, "notice_dismissed"), []))
+    mine, rows = current_courses(courses, today), store.exam_rows(con)
+
+    def settled(n: dict) -> bool:
+        if n["examId"]:                                         # 지웠거나 지난 시험 · 그 공지를 보고 날짜를 직접 고친 시험
+            return not any(r["id"] == n["examId"] and r["date"] >= t and "date" not in _typed(r, []) for r in rows)
+        same = [r for r in rows if (r["course_id"], r["type"]) == (n["courseId"], n["type"])]
+        if n["type"] in C.SINGLETON_TYPES:                      # 임의 일정은 아는 것이 아니다 — 다만 그 날도 지났으면 끝난 시험이다
+            return any(r["source"] != "auto" or r["date"] < t for r in same)
+        return any(r["date"] >= n["postedAt"] for r in same)
+
+    out = []
+    for n in store.jload(store.get_meta(con, "notice_notes"), []):
+        c = mine.get(n["courseId"])
+        if n["key"] in closed or n["postedAt"] < since or (courses and c is None) or settled(n):
+            continue
+        out.append({**n, "course": c["short"] if c else n["course"], "color": c["color"] if c else "#64748b",
+                    "typeLabel": C.type_label(n["type"])})
+    return sorted(out, key=lambda n: n["postedAt"], reverse=True)
+
+
+def dismiss_note(con: sqlite3.Connection, key: Any) -> dict:
+    """쪽지를 닫는다 — 교수가 그 글을 고치면 열쇠(글+지문)가 달라져 다시 나온다."""
+    if not key or not isinstance(key, str):
+        raise Invalid("어느 공지인지 알 수 없습니다 — 화면을 새로 고쳐 주세요")
+    with store.writing(con):
+        closed = [k for k in store.jload(store.get_meta(con, "notice_dismissed"), []) if k != key]
+        store.set_meta(con, notice_dismissed=store.jdump([*closed, key][-300:]))
+        store.touch(con)
+    return {"dismissed": key, "updatedAt": store.updated_at(con)}
 
 
 def difficulty_minutes(con: sqlite3.Connection) -> dict[str, float]:
@@ -1075,6 +1355,7 @@ def add_exam(con: sqlite3.Connection, body: dict, get_courses: Optional[CoursesG
     cid, when = fields["course_id"], fields["date"]
     etype = fields.get("type", "etc")
     stamp = store.now()
+    known = ""                                                 # 이미 아는 공지의 날짜 — 그 날짜는 다시 묻지 않는다(_offer)
     if etype in C.SINGLETON_TYPES:
         # 중간·기말은 과목마다 하나다(id 가 (과목, 유형)) — 임의 일정·지운 줄이면 그 자리를 쓰고, 진짜 일정이 있으면 거절한다
         eid = exam_id(cid, etype, when)
@@ -1082,6 +1363,7 @@ def add_exam(con: sqlite3.Connection, body: dict, get_courses: Optional[CoursesG
         if cur is not None and cur["source"] != "auto" and not cur["removed_at"]:
             raise Conflict(f"이 과목의 {C.type_label(etype)}이(가) 이미 있습니다 ({cur['date']}) — 그 시험을 고치세요")
         store.set_course_setting(con, cid, **{etype: True})       # 직접 넣었다 = 이 과목은 이 시험을 본다
+        known = _known_date(cur) if cur is not None else ""
     else:
         same = [r for r in store.exam_rows(con) if r["course_id"] == cid and r["date"] == when and r["type"] == etype]
         if same:
@@ -1094,7 +1376,8 @@ def add_exam(con: sqlite3.Connection, body: dict, get_courses: Optional[CoursesG
            "scope_weeks": fields.get("scope_weeks", "[]"), "scope_ids": fields.get("scope_ids", "[]"),
            "scope_note": fields.get("scope_note", ""), "source": "manual", "evidence": "[]",
            "confidence": 1.0, "status": "confirmed", "notice_key": "", "notice_url": "", "posted_at": "",
-           "edited": 1, "changed": "", "removed_at": None, "note": "", "said_type": "",
+           "edited": 1, "own": "", "offer": store.jdump({"kept": known}), "time_auto": 0,
+           "changed": "", "removed_at": None, "note": "", "said_type": "",
            "scope_all": fields.get("scope_all", 0), "added_at": stamp, "seen_at": stamp}
     store.upsert_exam(con, row)
     store.touch(con)
@@ -1117,30 +1400,23 @@ def _free_id(con: sqlite3.Connection, cid: str, etype: str, when: str) -> str:
 
 def patch_exam(con: sqlite3.Connection, exam_id_: str, body: dict,
                get_courses: Optional[CoursesGetter] = None, today: Optional[date] = None) -> dict:
-    """승인·수정 (F5-S02·S03). 손대면 `edited` 가 서서 재수집이 덮어쓰지 않는다 (F5-R03)."""
+    """승인·수정 (F5-S02·S03). 고친 칸은 재수집이 덮어쓰지 않는다 (F5-R03). {offer} 는 적은 날짜와 다른 공지에 답한다."""
     today = today or date.today()
     row = _exam(con, exam_id_)
     courses = course_map(get_courses)
-    fields = _check(body, courses, require=False)
-    if not fields:
-        raise Invalid("바꿀 항목이 없습니다")
-    if "course_id" in fields and fields["course_id"] != row["course_id"]:
-        raise Invalid("과목은 바꿀 수 없습니다 — 지우고 새로 추가하세요")
-    # '중간고사 범위도 포함'만 바꿨다 — 날짜·장소를 고친 것이 아니라서 `edited` 를 세우지 않는다
-    # (세우면 공지에서 날짜가 바뀌어도 따라오지 않는다 — 준비 완료 체크와 같은 이유, set_ready).
-    range_only = set(fields) == {"scope_all"}
-    fields["seen_at"] = store.now()
-    if range_only:
-        pass
-    elif row["source"] == "auto":
-        # 날짜·시각을 고쳤다 = 사용자가 일정을 안다 → 직접 넣은 일정(공지가 덮어쓰지 않는다).
-        # 범위·장소만 고쳤으면 날짜는 아직 추측이다 → 임의 일정으로 두어 공지가 날짜를 채울 수 있게 한다.
-        if any(k in fields for k in ("date", "time", "end_time")):
-            fields.update(source="manual", note="", edited=1)
+    if "offer" in body:
+        fields = _answer_offer(row, body)
     else:
-        fields["edited"] = 1
-    if not range_only and "status" not in fields and row["status"] == "review":
-        fields["status"] = "confirmed"                  # 고쳤다 = 확인했다 (승인 큐에서 내려간다)
+        fields = _check(body, courses, require=False)
+        if not fields:
+            raise Invalid("바꿀 항목이 없습니다")
+        if "course_id" in fields and fields["course_id"] != row["course_id"]:
+            raise Invalid("과목은 바꿀 수 없습니다 — 지우고 새로 추가하세요")
+        # '중간고사 범위도 포함'만 바꿨다 — 날짜·장소를 고친 것이 아니라서 `edited` 를 세우지 않는다
+        # (세우면 공지에서 날짜가 바뀌어도 따라오지 않는다 — 준비 완료 체크와 같은 이유, set_ready).
+        if set(fields) != {"scope_all"}:
+            fields.update(_mark_typed(row, fields))
+    fields["seen_at"] = store.now()
     if "date" in fields and fields["date"] != row["date"]:
         fields["changed"] = ""                          # 사용자가 직접 고친 날짜에는 '바뀜' 배지를 달지 않는다
     store.update_exam(con, exam_id_, fields)
@@ -1151,6 +1427,52 @@ def patch_exam(con: sqlite3.Connection, exam_id_: str, body: dict,
     # 범위·날짜가 바뀌면 이미 등록된 계획의 전제가 달라진다 (F5 8절)
     out["planStale"] = _plan_stale(con, updated, p)
     return out
+
+
+def _mark_typed(row: Any, fields: dict) -> dict:
+    """사용자가 고친 칸을 적어 둔다 → 그 칸만 재수집이 덮어쓰지 않는다 (F5-R03, 2026-12-31).
+
+    화면의 수정 창은 고치지 않은 칸까지 다 보낸다 → 지금 값과 **다른 칸만** 고친 것이다. '맞아요'(status)나 강의실만 넣은 것을
+    줄 전체를 고친 것으로 치면 그 뒤에 올라온 연기 공지를 따라가지 못한다."""
+    changed = {f for f, cols in _TYPED.items() if f != "status" and any(c in fields and fields[c] != row[c] for c in cols)}
+    own, out = _typed(row, []) | changed, {}
+    if row["source"] == "auto":
+        # 날짜·시각을 고쳤다 = 사용자가 일정을 안다 → 직접 넣은 일정(공지가 덮어쓰지 않는다).
+        # 아무것도 고치지 않고 저장한 것도 '이 날짜가 맞다'는 말이다.
+        # 범위·장소만 고쳤으면 날짜는 아직 추측이다 → 임의 일정으로 두어 공지가 날짜를 채울 수 있게 한다.
+        if changed & {"date", "time"} or ("date" in fields and not changed):
+            out.update(source="manual", note="", edited=1)
+    elif changed:
+        out["edited"] = 1
+    if fields.get("status") or row["status"] == "review":
+        out["status"] = fields.get("status") or "confirmed"     # 고쳤다 = 확인했다 (승인 큐에서 내려간다)
+        own = own | {"status"} if out["status"] == "confirmed" else own - {"status"}
+    if "time" in changed:
+        out["time_auto"] = 0                            # 더는 '수업 시간'으로 채운 값이 아니다
+        if not fields.get("time", row["time"]):
+            own.discard("time")                         # 시각을 비웠다 — 수업 시간으로 다시 채운다(defaults)
+    if "date" in changed or "source" in out:
+        out["offer"] = store.jdump({"kept": _known_date(row)})
+    return {**out, "own": store.jdump(sorted(own))}
+
+
+def _answer_offer(row: Any, body: dict) -> dict:
+    """'공지에는 10월 29일로 되어 있습니다' 에 답했다 (2026-12-31).
+    take = 공지의 날짜로 바꾸고 이 뒤로는 공지를 따라간다 · keep = 적은 날짜를 지킨다(공지가 또 바뀌면 다시 묻는다)."""
+    if set(body) != {"offer"} or body["offer"] not in ("take", "keep"):
+        raise Invalid("적은 날짜와 공지의 날짜 가운데 하나를 골라 주세요")
+    o = store.jload(row["offer"], {})
+    if not o.get("date"):
+        raise Conflict("공지의 날짜가 그새 바뀌었습니다 — 화면을 새로 고쳐 주세요")
+    if body["offer"] == "keep":
+        return {"offer": store.jdump({"kept": o["date"]})}
+    own = {f for f in _typed(row, []) & {"place", "scope"} if not _gives(o, f)}       # 공지가 말하지 않은 장소·범위는 적은 대로 둔다
+    said = _columns(o)
+    return {**{c: said[c] for f in ("date", "time", "place", "scope") if f not in own for c in _TYPED[f]},
+            "source": "notice", "status": "confirmed", "note": "", "time_auto": 0, "offer": "",
+            "own": store.jdump(sorted(own | {"status"})), "edited": int(bool(own)),
+            "evidence": store.jdump(_merge_evidence(row, o)), "notice_key": o["noticeKey"], "notice_url": o["noticeUrl"],
+            "posted_at": o["postedAt"]}
 
 
 def _plan_stale(con: sqlite3.Connection, row: Any, plan_row: Optional[Any]) -> Optional[dict]:
@@ -1175,8 +1497,9 @@ def delete_exam(con: sqlite3.Connection, exam_id_: str) -> dict:
     """시험 삭제 (F5-R03). 등록된 계획·학습 블록도 함께 사라진다(완료 기록까지 — 시험 자체를 지웠으므로)."""
     row = _exam(con, exam_id_)
     plans = store.plan_rows(con, exam_id_)
-    if row["source"] == "auto":
-        # 임의로 잡아 둔 시험을 지웠다 = 이 과목은 이 시험을 안 본다 → 과목 설정을 끈다(켜면 다시 잡힌다)
+    if row["source"] == "auto" or (row["source"] == "manual" and _called_off(row)):
+        # 임의로 잡아 둔 시험을 지웠다 = 이 과목은 이 시험을 안 본다 → 과목 설정을 끈다(켜면 다시 잡힌다).
+        # 보지 않는다는 공지를 보고 직접 넣은 시험을 지운 것도 같다 — 끄지 않으면 그 자리에 임의 일정이 곧바로 다시 잡힌다 (2026-12-31)
         store.hard_delete_exam(con, exam_id_)
         store.set_course_setting(con, row["course_id"], **{row["type"]: False})
         store.touch(con)
@@ -1699,13 +2022,18 @@ def study_calendar(con: sqlite3.Connection, start: str, end: str,
         return days.setdefault(d, {"date": d, "blocks": [], "exams": []})
 
     ev = evening(con)
-    for p in store.plan_rows(con):
+    plans = [(p, store.days(con, p["id"])) for p in store.plan_rows(con)]
+    # 계획을 다시 만들면 완료한 날이 새 계획으로 옮겨지고 옛 계획에도 남는다 — 한 번만 그린다 (2026-12-31)
+    carried = {(p["exam_id"], d["date"], d["done_at"]) for p, days_ in plans if p["state"] != "canceled" for d in days_ if d["done"]}
+    for p, days_ in plans:
         row = rows.get(p["exam_id"])
         if row is None:
             continue
         c = _course_of(row, courses)
-        for d in store.days(con, p["id"]):
+        for d in days_:
             if not s <= d["date"] <= e or (p["state"] != "active" and not d["done"]):
+                continue
+            if p["state"] == "canceled" and (p["exam_id"], d["date"], d["done_at"]) in carried:
                 continue
             slot(d["date"])["blocks"].append({
                 "source": "plan", "planId": p["id"], "examId": row["id"], "course": c["short"], "color": c["color"],
@@ -1797,11 +2125,12 @@ def study_targets(con: sqlite3.Connection, get_courses: Optional[CoursesGetter] 
 
 def today_block(con: sqlite3.Connection, today: Optional[date] = None,
                 courses: Optional[dict[str, dict]] = None) -> dict:
-    """'오늘 공부: 운영체제 15쪽 (38분)' + 가장 가까운 시험 (F5-R36 · S09 — C4 브리핑·F9 대화가 읽는다)."""
+    """'오늘 공부: 운영체제 15쪽 (38분)' + 가장 가까운 시험 (F5-R36 · S09 — C4 브리핑·F9 대화가 읽는다).
+    soon = 오늘부터 사흘 안의 시험 **전부** — 시험 주간에는 하루에도 여럿이다 (2026-12-31)."""
     today = today or date.today()
     t = today.isoformat()
     courses = courses if courses is not None else course_map()
-    blocks, next_exam = [], None
+    blocks = []
     rows = {r["id"]: r for r in store.exam_rows(con)}
     for p in store.plan_rows(con, state="active"):
         row = rows.get(p["exam_id"])
@@ -1816,22 +2145,26 @@ def today_block(con: sqlite3.Connection, today: Optional[date] = None,
                        "kindLabel": DAY_KIND_LABEL.get(d["kind"], d["kind"]), "done": bool(d["done"]),
                        "examDate": row["date"], "dday": (date.fromisoformat(row["date"]) - today).days,
                        "text": _block_text(c["short"], d)})
-    upcoming = sorted((r for r in rows.values() if r["date"] >= t), key=lambda r: (r["date"], r["time"]))
-    if upcoming:
-        r = upcoming[0]
-        c = _course_of(r, courses)
-        dd = (date.fromisoformat(r["date"]) - today).days
-        next_exam = {"examId": r["id"], "course": c["short"], "type": r["type"],
-                     "typeLabel": C.type_label(r["type"]), "date": r["date"], "time": r["time"],
-                     "place": r["place"], "dday": dd, "ddayLabel": _dday(dd)}
+    upcoming = [_near(r, courses, today) for r in sorted((r for r in rows.values() if r["date"] >= t), key=lambda r: (r["date"], r["time"]))]
     blocks.sort(key=lambda b: (b["done"], -b["minutes"]))
     return {
         "date": t, "blocks": blocks,
         "totalPages": sum(b["pages"] for b in blocks), "totalMinutes": sum(b["minutes"] for b in blocks),
         "remainingMinutes": sum(b["minutes"] for b in blocks if not b["done"]),
         "text": " · ".join(b["text"] for b in blocks) if blocks else "",
-        "nextExam": next_exam,
+        "nextExam": upcoming[0] if upcoming else None,
+        "soon": [x for x in upcoming if x["dday"] <= C.SOON_DAYS],
     }
+
+
+def _near(r: Any, courses: dict[str, dict], today: date) -> dict:
+    """다가오는 시험 한 줄 — 브리핑·타일. unsure = 날짜가 확정되지 않았다는 말('예상'은 앱이 임의로 잡은 날짜, 2026-12-31)."""
+    dd = (date.fromisoformat(r["date"]) - today).days
+    return {"examId": r["id"], "course": _course_of(r, courses)["short"], "type": r["type"],
+            "typeLabel": C.type_label(r["type"]), "date": r["date"], "time": r["time"],
+            "place": r["place"], "dday": dd, "ddayLabel": _dday(dd),
+            "isAuto": r["source"] == "auto", "needsReview": r["status"] == "review",
+            "unsure": STATUS_LABEL["review"] if r["status"] == "review" else "예상" if r["source"] == "auto" else ""}
 
 
 def _block_text(short: str, d: Any) -> str:
@@ -1848,6 +2181,7 @@ def status_summary(con: sqlite3.Connection, get_courses: Optional[CoursesGetter]
     (따로 도는 스케줄러가 없다 — F1 알림이 그렇게 되어 있다). 알림은 id 에 날짜가 들어가 하루 한 번만 쌓인다."""
     today = today or date.today()
     ensure_sync(con, today, notify, get_courses)
+    send_alerts(con, notify)                                    # 화면이 먼저 읽은 공지의 알림
     made = defaults.ensure(con, today, get_courses)             # 중간고사가 지난 과목은 여기서 기말고사가 생긴다
     _notify_created(made.get("created", []), notify)
     close_past(con, today)
@@ -1871,7 +2205,7 @@ def status_summary(con: sqlite3.Connection, get_courses: Optional[CoursesGetter]
         "review": sum(1 for r in rows if r["status"] == "review"),
         "activePlans": len(plans), "behind": behind,
         "todayPages": block["totalPages"], "todayMinutes": block["totalMinutes"],
-        "todayText": block["text"], "nextExam": block["nextExam"],
+        "todayText": block["text"], "nextExam": block["nextExam"], "soon": len(block["soon"]),
         "eclassAvailable": C.ECLASS_MANIFEST.exists(),
         "materialsAvailable": scope.available(),
         "noticeSyncedAt": store.get_meta(con, "notice_synced_at"),

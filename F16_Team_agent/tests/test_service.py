@@ -41,7 +41,7 @@ def test_first_room_needs_consent(fake, me):
 
     made = service.create(ROOM, me.card(), agree=True)
     assert fake.asked() == ["POST /v1/users", "POST /v1/rooms"]
-    assert made["room"]["isHost"] and made["room"]["members"][0]["name"] == "하람"
+    assert made["room"]["isHost"] and made["room"]["members"][0]["name"] == "유진"
     assert service.view()["consented"] is True
     service.create({**ROOM, "name": "둘째 방"}, me.card())                 # 한 번 동의했으면 다시 묻지 않는다
     assert [r["name"] for r in service.view()["rooms"]] == ["둘째 방", "캡스톤 3조"]
@@ -61,7 +61,7 @@ def test_key_is_kept_only_after_the_server_takes_it(fake, me):
 
     fake.down = False
     made = service.create(ROOM, me.card())                 # 동의는 이미 했다
-    assert made["room"]["isHost"] and vault.get() == "key-of-하람-2" and fake.users == {"key-of-하람-2"}
+    assert made["room"]["isHost"] and vault.get() == "key-of-유진-2" and fake.users == {"key-of-유진-2"}
 
 
 def test_new_consent_text_asks_again(me, monkeypatch):
@@ -80,15 +80,15 @@ def test_name_card(fake, me):
         service.create(ROOM, {"name": "  ", "dept": "인공지능학부"}, agree=True)
     assert e.value.status == 400 and "이름" in e.value.message and fake.calls == []
 
-    service.create(ROOM, {"name": " 김 \n 하람 ", "dept": "인공지능학부", "sid": "220000"}, agree=True)
+    service.create(ROOM, {"name": " 김 \n 유진 ", "dept": "인공지능학부", "sid": "220000"}, agree=True)
     sent = fake.calls[-1][2]["me"]
-    assert sent == {"name": "김 하람", "dept": "인공지능학부", "sid": "220000"} == service.view()["card"]
+    assert sent == {"name": "김 유진", "dept": "인공지능학부", "sid": "220000"} == service.view()["card"]
     me.profile = {"department": "다른 학과", "admissionYear": 2020}
     assert service.view()["card"]["dept"] == "인공지능학부"       # 적어 둔 이름표가 먼저다
 
 
 def test_join_by_code(fake, sit):
-    host = sit("하람")
+    host = sit("유진")
     code = service.create(ROOM, host.card(), agree=True)["room"]["code"]
     guest = sit("민준")
     with pytest.raises(Failed) as e:
@@ -100,7 +100,7 @@ def test_join_by_code(fake, sit):
 
     joined = service.join(f" {code[:4].lower()}-{code[4:]} ", guest.card())
     assert fake.calls[-1][2]["code"] == code
-    assert [m["name"] for m in joined["room"]["members"]] == ["하람", "민준"] and not joined["room"]["isHost"]
+    assert [m["name"] for m in joined["room"]["members"]] == ["유진", "민준"] and not joined["room"]["isHost"]
     assert service.view()["rooms"][0]["members"] == 2 and guest.notes == []
 
 
@@ -144,8 +144,8 @@ def test_fill_from_my_calendar_stays_on_this_pc(fake, pair):
 
 def test_my_card_in_a_room(fake, pair):
     rid, _, _ = pair
-    shown = service.set_card(rid, {"name": "김하람", "dept": "인공지능학부", "sid": "22학번"})
-    assert shown["room"]["members"][0]["name"] == "김하람" and service.view()["card"]["name"] == "김하람"
+    shown = service.set_card(rid, {"name": "김유진", "dept": "인공지능학부", "sid": "22학번"})
+    assert shown["room"]["members"][0]["name"] == "김유진" and service.view()["card"]["name"] == "김유진"
     with pytest.raises(Failed):
         service.set_card(rid, {"name": ""})
 
@@ -168,7 +168,7 @@ def test_confirmed_time_lands_in_everyones_calendar(fake, pair, sit):
     assert guest.notes[0]["href"] == f"/team?room={rid}" and guest.notes[0]["ref"] == rid
     assert service.summary()["next"] == {"id": rid, "name": "캡스톤 3조", "date": DATES[1], "start": 630, "length": 60, "place": "공대 7호관 302호"}
     stamp = service.summary()["calendar"]
-    assert stamp and sit("하람") and service.summary()["calendar"] == stamp       # 같은 확정을 넣은 두 PC 의 도장이 같다
+    assert stamp and sit("유진") and service.summary()["calendar"] == stamp       # 같은 확정을 넣은 두 PC 의 도장이 같다
 
 
 def test_changes_and_cancellation_follow(fake, pair, sit):
@@ -176,18 +176,18 @@ def test_changes_and_cancellation_follow(fake, pair, sit):
     service.confirm(rid, DATES[1], 630, place="302호")
     check("민준", sit)
 
-    sit("하람")
+    sit("유진")
     service.confirm(rid, DATES[0], 600, length=90, place="302호")
     check("민준", sit)
     assert guest.events[f"team:{rid}"]["start"] == S.local(DATES[0], 600).isoformat(timespec="seconds")
     assert guest.events[f"team:{rid}"]["end"] == S.local(DATES[0], 690).isoformat(timespec="seconds")
 
-    sit("하람")
+    sit("유진")
     service.confirm(rid, DATES[0], 600, length=90, place="도서관 스터디룸")
     check("민준", sit)
     assert "도서관 스터디룸" in guest.events[f"team:{rid}"]["memo"]
 
-    sit("하람")
+    sit("유진")
     moved = service.summary()["calendar"]
     service.unconfirm(rid)
     assert host.events == {} and moved and service.summary()["calendar"] is None      # 캘린더가 바뀌면 도장도 바뀐다
@@ -207,7 +207,7 @@ def test_an_event_i_deleted_is_not_put_back(fake, pair, sit):
     service.room(rid)
     assert guest.events == {}
 
-    sit("하람")
+    sit("유진")
     service.rename(rid, name="캡스톤 최종 발표")            # 방 이름이 바뀌면 일정의 제목도 따라간다 — 지운 사람에게는 다시 생긴다
     assert host.events[f"team:{rid}"]["title"] == "캡스톤 최종 발표"
     check("민준", sit)
@@ -228,7 +228,7 @@ def test_calendar_trouble_is_tried_again(fake, pair, sit, capsys):
 
 
 def test_joining_a_room_that_already_has_a_time(fake, sit):
-    host = sit("하람")
+    host = sit("유진")
     room = service.create(ROOM, host.card(), agree=True)["room"]
     service.confirm(room["id"], DATES[0], 600)
     late = sit("서연")
@@ -242,12 +242,12 @@ def test_host_hears_when_people_answer(fake, pair, sit):
     rid, host, _ = pair
     third = sit("서연")
     service.join(fake.rooms[rid]["code"], third.card(), agree=True)
-    check("하람", sit)
+    check("유진", sit)
     assert host.notes == []                                # 들어온 것만으로는 알리지 않는다
 
     sit("민준")
     service.set_slots(rid, {DATES[0]: "1100"})
-    check("하람", sit)
+    check("유진", sit)
     assert host.notes[-1] == {"id": f"team:{rid}:answers", "upsert": True, "ref": rid, "href": f"/team?room={rid}",
                               "title": "‘캡스톤 3조’ 방에서 1명이 되는 시간을 냈습니다", "body": "아직 2명이 남았습니다"}
     service.set_slots(rid, {DATES[0]: "1111"})             # 방장인 내가 낸 것은 알리지 않는다
@@ -255,19 +255,19 @@ def test_host_hears_when_people_answer(fake, pair, sit):
 
     sit("서연")
     service.set_slots(rid, {DATES[0]: "0110"})
-    check("하람", sit)
+    check("유진", sit)
     assert host.notes[-1]["title"] == "‘캡스톤 3조’ 방의 3명이 모두 되는 시간을 냈습니다" and host.notes[-1]["id"] == f"team:{rid}:answers"
     assert sit("민준").notes == [] and sit("서연").notes == []      # 방장이 아니면 받지 않는다
 
-    sit("하람")
+    sit("유진")
     service.confirm(rid, DATES[0], 630)
     sit("민준")
     service.set_slots(rid, {DATES[0]: "0110"})
-    count = len(check("하람", sit).notes)
+    count = len(check("유진", sit).notes)
     sit("서연")
     service.set_slots(rid, None)
     service.set_slots(rid, {DATES[0]: "0110"})
-    assert len(check("하람", sit).notes) == count          # 확정한 뒤에는 조르지 않는다
+    assert len(check("유진", sit).notes) == count          # 확정한 뒤에는 조르지 않는다
 
 
 def test_host_passes_on_when_leaving(fake, pair, sit):
@@ -285,17 +285,17 @@ def test_kicked_or_closed_room_disappears_with_a_note(fake, pair, sit):
     rid, host, guest = pair
     service.confirm(rid, DATES[1], 630)
     check("민준", sit)
-    sit("하람")
+    sit("유진")
     member = next(m for m in service.room(rid)["room"]["members"] if not m["isMe"])
     kicked = service.kick(rid, member["id"])
-    assert [m["name"] for m in kicked["room"]["members"]] == ["하람"]
+    assert [m["name"] for m in kicked["room"]["members"]] == ["유진"]
 
     check("민준", sit)
     assert service.view()["rooms"] == []
     assert guest.notes[-1]["title"] == "‘캡스톤 3조’ 방이 닫혔습니다" and guest.notes[-1]["href"] == "/team"
     assert "캘린더에 넣은 일정은 그대로" in guest.notes[-1]["body"] and f"team:{rid}" in guest.events
 
-    sit("하람")
+    sit("유진")
     assert service.close(rid)["rooms"] == [] and rid not in fake.rooms
     assert host.notes == [] and f"team:{rid}" in host.events      # 내가 닫은 것은 알리지 않고, 일정은 남는다
 
@@ -325,7 +325,7 @@ def test_leaving_keeps_my_calendar(fake, pair, sit):
     service.confirm(rid, DATES[1], 630)
     check("민준", sit)
     assert service.leave(rid)["rooms"] == []
-    assert [m["name"] for m in fake.rooms[rid]["members"]] == ["하람"] and f"team:{rid}" in guest.events
+    assert [m["name"] for m in fake.rooms[rid]["members"]] == ["유진"] and f"team:{rid}" in guest.events
     assert service.leave(rid)["rooms"] == []               # 이미 없는 방에서 나가도 오류가 아니다
 
 
@@ -340,7 +340,7 @@ def test_forget_erases_everything_but_my_calendar(fake, pair, sit):
     fake.down = False
     cleared = service.forget()
     assert cleared["rooms"] == [] and cleared["consented"] is False and cleared["card"]["name"] == ""
-    assert vault.get() is None and not C.STATE.exists() and not any(key.startswith("key-of-하람") for key in fake.users)
+    assert vault.get() is None and not C.STATE.exists() and not any(key.startswith("key-of-유진") for key in fake.users)
     assert f"team:{rid}" in host.events
     check("민준", sit)
     assert service.view()["rooms"][0]["isHost"] is True    # 남은 사람이 방장이 된다
@@ -367,7 +367,7 @@ def test_asks_only_whether_something_changed(fake, pair, sit):
 
     sit("민준")
     service.set_slots(rid, {DATES[0]: "1111"})
-    sit("하람")
+    sit("유진")
     fake.calls.clear()
     service.refresh()
     assert fake.asked() == ["GET /v1/rooms", f"GET /v1/rooms/{rid}"]
@@ -399,17 +399,17 @@ def test_server_forgot_this_pc(fake, pair):
     assert service.view(live=True)["error"] is None and fake.calls == []      # 그 뒤로는 묻지 않는다 — 같은 말을 되풀이해 띄우지 않는다
     assert len(host.notes) == 1
     again = service.join(fake.rooms[rid]["code"], host.card())                # 다시 들어가면 새 열쇠로 등록한다
-    assert fake.asked() == ["POST /v1/users", "POST /v1/rooms/join"] and vault.get() == "key-of-하람-2"
-    assert [m["name"] for m in again["room"]["members"]] == ["하람", "민준", "하람"]      # 서버에는 새 사람이다 — 앞의 줄은 방장이 내보낸다
+    assert fake.asked() == ["POST /v1/users", "POST /v1/rooms/join"] and vault.get() == "key-of-유진-2"
+    assert [m["name"] for m in again["room"]["members"]] == ["유진", "민준", "유진"]      # 서버에는 새 사람이다 — 앞의 줄은 방장이 내보낸다
 
 
 def test_entering_a_room_recovers_when_the_server_forgot_this_pc(fake, pair, sit):
     """서버가 이 PC 를 잊은 줄 모르는 채로 방을 만들거나 들어가도 한 번에 된다 — 까닭을 띄우고 다시 누르게 하지 않는다."""
     rid, host, _ = pair
-    fake.users.discard("key-of-하람-1")
+    fake.users.discard("key-of-유진-1")
     made = service.create({**ROOM, "name": "새 방"}, host.card())
     assert fake.asked() == ["POST /v1/rooms", "POST /v1/users", "POST /v1/rooms"]
-    assert made["room"]["name"] == "새 방" and vault.get() == "key-of-하람-2"
+    assert made["room"]["name"] == "새 방" and vault.get() == "key-of-유진-2"
     assert [r["name"] for r in service.view()["rooms"]] == ["새 방"]          # 앞의 열쇠로 들어 있던 방은 이제 없는 것이다
 
     guest = sit("민준")
@@ -417,6 +417,80 @@ def test_entering_a_room_recovers_when_the_server_forgot_this_pc(fake, pair, sit
     fake.calls.clear()
     assert service.join(made["room"]["code"], guest.card())["room"]["id"] == made["room"]["id"]
     assert fake.asked() == ["POST /v1/rooms/join", "POST /v1/users", "POST /v1/rooms/join"]
+
+
+def locked(monkeypatch):
+    """열쇠는 있는데 읽지 못하는 PC."""
+    def get():
+        raise vault.Unreadable("OSError: [WinError 87]")
+    monkeypatch.setattr(vault, "get", get)
+
+
+def test_a_key_that_cannot_be_read_does_not_lose_the_rooms(fake, pair, monkeypatch, sit):
+    """금고가 잠겼거나 열어 주지 않았다 — 방은 그대로 두고 까닭을 말한다. 지운 척하지 않는다 (2026-12-31)."""
+    rid, host, _ = pair
+    before = C.STATE.read_text(encoding="utf-8")
+    locked(monkeypatch)
+    shown = service.view(live=True)
+    assert len(shown["rooms"]) == 1 and shown["consented"] and "읽지 못했습니다" in shown["error"]
+    assert "읽지 못했습니다" in service.room(rid)["error"] and service.room(rid)["room"]["name"] == "캡스톤 3조"
+    for refused in (service.forget, service.refresh, lambda: service.leave(rid), lambda: service.confirm(rid, DATES[0], 600)):
+        with pytest.raises(Failed) as e:
+            refused()
+        assert e.value.code == "key" and "PC를 다시 켠" in e.value.message and "WinError" not in e.value.message
+    assert C.STATE.read_text(encoding="utf-8") == before and fake.calls == [] and host.notes == []
+    sit("유진")                                            # 다시 읽히면 하던 대로 이어진다
+    assert service.view(live=True)["error"] is None and len(service.view()["rooms"]) == 1
+
+
+def test_forget_with_an_unreadable_key_says_it_was_not_erased(fake, pair, monkeypatch):
+    locked(monkeypatch)
+    with pytest.raises(Failed) as e:
+        service.forget()
+    assert "지우지 못했습니다" in e.value.message and "14일" in e.value.message and len(fake.rooms) == 1
+
+
+def test_entering_again_is_the_way_out_of_a_key_that_stays_unreadable(fake, pair, monkeypatch):
+    """한 번 못 읽은 것만으로 들어 있던 방을 버리지 않지만, 끝내 못 읽어도 새로 시작할 수 있다. 잃은 방은 알림으로 남긴다."""
+    rid, host, _ = pair
+
+    def put(key):
+        monkeypatch.setattr(vault, "get", lambda: key)
+    locked(monkeypatch)
+    monkeypatch.setattr(vault, "put", put)
+    with pytest.raises(Failed) as e:
+        service.create({**ROOM, "name": "새 방"}, host.card())
+    assert e.value.code == "key" and service.view()["error"] == e.value.message and len(service.view()["rooms"]) == 1 and fake.calls == []
+    made = service.create({**ROOM, "name": "새 방"}, host.card())
+    assert vault.get() == "key-of-유진-2" and [r["name"] for r in service.view()["rooms"]] == ["새 방"]
+    assert service.view(live=True)["error"] is None and made["room"]["isHost"]
+    assert [n["title"] for n in host.notes] == ["팀플 방에 다시 들어가야 합니다"]
+
+
+def test_one_failed_read_does_not_throw_the_rooms_away(fake, pair, monkeypatch, sit):
+    rid, host, _ = pair
+    locked(monkeypatch)
+    with pytest.raises(Failed):
+        service.create({**ROOM, "name": "새 방"}, host.card())
+    sit("유진")
+    service.create({**ROOM, "name": "새 방"}, host.card())
+    assert vault.get() == "key-of-유진-1" and len(service.view()["rooms"]) == 2 and host.notes == []
+
+
+def test_a_first_room_does_not_wait_for_a_key_nobody_needs(fake, me, monkeypatch):
+    """들어 있는 방이 없으면 못 읽는 옛 열쇠를 아낄 까닭이 없다 — 한 번에 새로 시작한다."""
+    monkeypatch.setattr(vault, "put", lambda key: monkeypatch.setattr(vault, "get", lambda: key))
+    locked(monkeypatch)
+    assert service.create(ROOM, me.card(), agree=True)["room"]["name"] == "캡스톤 3조"
+
+
+def test_a_key_that_cannot_be_saved_is_told_in_a_sentence(fake, me, monkeypatch):
+    def put(key):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(vault, "put", put)
+    with pytest.raises(Failed) as e:
+        service.create(ROOM, me.card(), agree=True)
+    assert "저장하지 못했습니다" in e.value.message and fake.rooms == {}
 
 
 def test_server_words_for_bad_input_are_replaced(fake, pair, monkeypatch):

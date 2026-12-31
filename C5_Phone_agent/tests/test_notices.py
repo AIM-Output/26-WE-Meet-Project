@@ -1,5 +1,9 @@
-"""무엇을 어떤 글로 올리고 언제 울리나 — 시각은 전부 이 PC 의 시각으로 적는다."""
+"""무엇을 어떤 글로 올리고 언제 울리나 — 마감에서 나온 시각은 한국 시각(kst), 나머지는 이 PC 의 시각(utc)으로 적는다."""
+import os
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from phone import config as C
 from phone.notices import build
@@ -9,8 +13,12 @@ SINCE = datetime(2026, 12, 1, 12, 0)
 ALL = dict.fromkeys(PICKS, SINCE)                     # 전부 골라 둔 것
 
 
-def utc(*when) -> str:
-    return datetime(*when).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def utc(*when, zone=None) -> str:
+    return datetime(*when, tzinfo=zone).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def kst(*when) -> str:
+    return utc(*when, zone=timezone(timedelta(hours=9)))
 
 
 def row(nid, came, fire=None, kind="deadline", title="제목", body="내용", read=None, missed=0):
@@ -33,8 +41,23 @@ def test_deadline_rings_at_its_time_and_stops_at_the_deadline():
     at, due = datetime(2026, 12, 30, 9), datetime(2026, 12, 30, 18)
     assert one(planned=[plan("dl:1:d0:1", at, until=due)]) == {
         "id": "dl:1:d0:1", "pick": "assignments", "kind": "deadline", "title": "제목", "body": "내용",
-        "at": utc(2026, 12, 30, 9), "ring": utc(2026, 12, 30, 9), "until": utc(2026, 12, 30, 18)}
-    assert one(planned=[plan("dl:1:d3:1", at, until=datetime(2027, 1, 2))])["until"] == utc(2026, 12, 30, 21)      # 12시간까지
+        "at": kst(2026, 12, 30, 9), "ring": kst(2026, 12, 30, 9), "until": kst(2026, 12, 30, 18)}
+    assert one(planned=[plan("dl:1:d3:1", at, until=datetime(2027, 1, 2))])["until"] == kst(2026, 12, 30, 21)      # 12시간까지
+
+
+def test_a_pc_on_another_clock_still_rings_at_korean_time():
+    """마감은 한국 시각이다 — 다른 나라에 가 있거나 시간대를 잘못 맞춘 PC 에서도 휴대폰은 그 시각에 울린다. 새 소식은 PC 가 겪은 시각 그대로 (2026-12-31)."""
+    here = Path(__file__).resolve().parent
+    code = ("from test_notices import *\n"
+            "nine = datetime(2026, 12, 30, 9)\n"
+            "for nid in ('dl:1:d0:1', 'rem:ac:1:d3:1', 'sch:dl:www:1:d3', 'opp:dl:www:2:d3'):\n"
+            "    early, came = one(planned=[plan(nid, nine, until=nine + timedelta(hours=9))]), one([row(nid, nine, nine)])\n"
+            "    print(early['ring'], early['until'], came['at'], came['ring'])\n"
+            "print(one([row('ec-post:1', datetime(2026, 12, 30, 14), kind='eclass')])['ring'])\n")
+    out = subprocess.run([sys.executable, "-c", code], cwd=here, capture_output=True, text=True, timeout=60,
+                         env={**os.environ, "TZ": "PST8", "PYTHONPATH": f"{here.parent}{os.pathsep}{here}"})
+    nine, six = kst(2026, 12, 30, 9), kst(2026, 12, 30, 18)
+    assert out.stdout.splitlines() == [f"{nine} {six} {nine} {nine}"] * 4 + ["2026-12-30T22:00:00Z"], out.stderr
 
 
 def test_same_ring_before_and_after_the_pc_wakes_up():
@@ -43,7 +66,7 @@ def test_same_ring_before_and_after_the_pc_wakes_up():
     late = datetime(2026, 12, 30, 15, 24, 7)
     for nid in ("dl:1:d1:202612300900", "rem:ac:1:d3:202612300900", "sch:dl:www:1:2027-01-02:d3", "opp:dl:www:2:2027-01-02:d3"):
         fire = late if nid.startswith(("sch", "opp")) else nine
-        assert one([row(nid, late, fire, missed=1)])["ring"] == one(planned=[plan(nid, nine)])["ring"] == utc(2026, 12, 30, 9), nid
+        assert one([row(nid, late, fire, missed=1)])["ring"] == one(planned=[plan(nid, nine)])["ring"] == kst(2026, 12, 30, 9), nid
     # 브리핑 — 미리 만든 것은 예정보다 10분 뒤. 8시 40분에 켜서 새로 만들었으면 이미 울린 것이다
     eight = datetime(2026, 12, 30, 8)
     early = one(planned=[plan("briefing:2026-12-30", eight, "briefing")])

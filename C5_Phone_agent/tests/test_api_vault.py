@@ -42,6 +42,16 @@ def test_errors_are_sentences(client, fake):
     assert answer.status_code == 503 and "인터넷" in answer.json()["detail"]
 
 
+def test_unreadable_key_is_not_reported_as_erased(client, connected, monkeypatch):
+    def get():
+        raise vault.Unreadable("OSError: [WinError 87]")
+    monkeypatch.setattr(vault, "get", get)
+    answer = client.delete("/api/phone")
+    assert answer.status_code == 503 and "휴대폰에서 연결을 끊고" in answer.json()["detail"] and "WinError" not in answer.text
+    seen = client.get("/api/phone?live=1").json()
+    assert seen["phones"] == [PHONE] and seen["consented"] and seen["error"] == answer.json()["detail"]
+
+
 def test_status_block_does_not_call_the_server(fake):
     assert api.status_summary(lambda now, since: ([], [], {})) == {"available": True, "phones": 0} and fake.calls == []
 
@@ -56,7 +66,9 @@ def test_key_is_locked_on_disk(monkeypatch):
         assert len(key) == 43 and real.get() == key
         assert key.encode() not in real._file().read_bytes()
         real._file().write_bytes(b"broken")
-        assert real.get() is None                         # 못 읽으면 없는 것과 같다
+        with pytest.raises(real.Unreadable):              # 못 읽는 것과 없는 것은 다르다 — 없는 것으로 보면 연결을 잊는다 (2026-12-31)
+            real.get()
+        assert real.create() == real.get() != key         # 새로 연결할 때는 새 열쇠로 덮는다
         real.delete()
         assert real.get() is None and not real._file().exists()
     finally:

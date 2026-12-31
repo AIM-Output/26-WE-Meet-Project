@@ -86,9 +86,32 @@ def linked() -> bool:
     return _consented(state) and bool(state.get("phones"))
 
 
-def _call(method: str, path: str, body: Optional[dict] = None) -> dict:
+def _key(anew: bool = False) -> Optional[str]:
+    """이 PC 의 열쇠 (만든 적이 없으면 None). 있는데 못 읽으면 까닭을 말하고 멈춘다 — 연결은 그대로 둔다 (2026-12-31).
+    anew 는 연결 창에서 누른 것: 끝내 못 읽어도 새로 연결할 길은 남긴다. 한 번 못 읽은 것만으로 쓰던 연결을 버리지 않게, 두 번째부터 None 이다."""
+    try:
+        return vault.get()
+    except vault.Unreadable as e:
+        said = "이 PC에 저장한 휴대폰 연결 정보를 읽지 못했습니다. PC를 다시 켠 뒤에도 그러면 휴대폰에서 연결을 끊고 새로 연결해 주세요"
+        with _lock:
+            state = _load()
+            if anew and (not state.get("phones") or state.get("error") == said):
+                return None
+            if anew:
+                _save({**state, "error": said})
+        raise Failed("key", said) from e
+
+
+def _new_key() -> str:
+    try:
+        return vault.create()
+    except Exception as e:                                # noqa: BLE001 — 금고가 잠겼거나 거절했거나, 디스크에 쓰지 못한다
+        raise Failed("key", "휴대폰 연결 정보를 이 PC에 저장하지 못했습니다. PC를 다시 켠 뒤에 다시 해 주세요") from e
+
+
+def _call(method: str, path: str, body: Optional[dict] = None, anew: bool = False) -> dict:
     """연결한 뒤의 요청. 서버가 이 PC 를 모르면(서버에서 지워졌거나 열쇠를 잃었다) 연결이 없어진 것으로 적는다."""
-    key = vault.get()
+    key = _key(anew)
     try:
         if key is None:
             raise Failed("unknown_user", "")
@@ -112,10 +135,11 @@ def view(live: bool = False) -> dict:
     """설정 화면. live 면 서버에 물어 지금 연결된 휴대폰과, 코드를 넣고 기다리는 휴대폰까지 — 동의하기 전에는 묻지 않는다.
     서버에 닿지 못하면 마지막으로 아는 것을 까닭과 함께 준다."""
     state, code, trouble = _load(), None, None
-    if live and _consented(state) and vault.get():
+    if live and _consented(state):
         try:
-            answer = _call("GET", "/v1/phones")
-            state, code = _set_phones(answer["phones"]), answer["code"]
+            if _key():
+                answer = _call("GET", "/v1/phones")
+                state, code = _set_phones(answer["phones"]), answer["code"]
         except Failed as e:
             state, trouble = _load(), None if e.code == "unlinked" else e.message
     return {"consented": _consented(state), "picks": list(state.get("picks") or {}), "phones": state.get("phones") or [], "code": code,
@@ -129,7 +153,7 @@ def set_picks(picks: list[str], agree: bool = False) -> dict:
         raise Failed("consent", "먼저 무엇을 보내는지 읽고 동의해 주세요", 409)
     with _sending:
         if _load().get("phones"):
-            _set_phones(_call("PUT", "/v1/phones/sync", {"picks": picks})["phones"])
+            _set_phones(_call("PUT", "/v1/phones/sync", {"picks": picks}, anew=agree)["phones"])
         with _lock:
             state = _load()
             old, now = state.get("picks") or {}, _stamp()
@@ -150,7 +174,7 @@ def new_code() -> dict:
         raise Failed("consent", "먼저 무엇을 보내는지 읽고 동의해 주세요", 409)
     if not state.get("picks"):
         raise Failed("picks", "휴대폰에서 볼 것을 하나 이상 골라 주세요", 409)
-    key = vault.get() or vault.create()
+    key = _key(anew=True) or _new_key()                   # 못 읽는 열쇠를 새것으로 바꿨으면 앞의 연결은 서버의 다음 답으로 없어진다
     server.call("POST", "/v1/users", key)                 # 처음이면 등록하고, 이미 있으면 아무 일도 없다
     code = server.call("POST", "/v1/phones/code", key)
     return {**code, "url": f"{C.SERVER}/m/#c={code['code']}"}
@@ -174,8 +198,9 @@ def disconnect(phone_id: str) -> dict:
 
 
 def forget() -> dict:
-    """모두 끊고 서버에서 지운다 — 열쇠 · 동의 · 고른 것까지 지워 처음으로 돌아간다. 서버에 닿지 못하면 아무것도 바꾸지 않는다."""
-    if vault.get():
+    """모두 끊고 서버에서 지운다 — 열쇠 · 동의 · 고른 것까지 지워 처음으로 돌아간다.
+    서버에 닿지 못하거나 열쇠를 읽지 못하면 아무것도 바꾸지 않는다 — 지운 척하지 않는다."""
+    if _key():
         try:
             _call("DELETE", "/v1/phones")
         except Failed as e:

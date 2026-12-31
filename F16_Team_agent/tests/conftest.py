@@ -18,6 +18,9 @@ from team import server, service, slots, vault  # noqa: E402
 from team.server import Failed  # noqa: E402
 
 
+REAL_CALL = server.call                                    # 아래에서 흉내로 바꾸기 전의 것 (test_server.py)
+
+
 def day(n: int) -> str:
     """방의 날짜(한국 시각) — 오늘에서 n 일 뒤."""
     return (datetime.now(slots.KST) + timedelta(days=n)).date().isoformat()
@@ -217,17 +220,17 @@ def sit(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def me(sit):
     """새 PC — 적어 둔 것도 열쇠도 없다."""
-    return sit("하람")
+    return sit("유진")
 
 
 @pytest.fixture
 def pair(sit, fake):
-    """하람이 방을 만들고 민준이 들어왔다 — (방 id, 하람의 PC, 민준의 PC). 하람의 자리에 앉은 채로 돌려준다."""
-    host = sit("하람")
+    """유진이 방을 만들고 민준이 들어왔다 — (방 id, 유진의 PC, 민준의 PC). 유진의 자리에 앉은 채로 돌려준다."""
+    host = sit("유진")
     room = service.create(ROOM, host.card(), agree=True)["room"]
     guest = sit("민준")
     service.join(room["code"], guest.card(), agree=True)
-    sit("하람")
+    sit("유진")
     service.refresh()
     fake.calls.clear()
     host.notes.clear()

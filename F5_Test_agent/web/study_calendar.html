@@ -179,8 +179,8 @@
   .cell:focus-visible { outline-offset: -4px; }
   .cell .d { display: flex; align-items: center; justify-content: space-between; min-height: 26px; padding: 0 2px 0 4px; }
   .cell .d .n { margin-left: auto; min-width: 24px; padding: 0 4px; border-radius: 999px; color: var(--muted); font-size: 13px; font-weight: 600; line-height: 24px; text-align: center; }
-  .cell.out .d .n { color: var(--faint); opacity: 0.6; }
-  .cell.today .d .n { background: var(--primary); color: var(--on-primary); opacity: 1; }
+  .cell.out .d .n { color: var(--faint); font-weight: 400; }   /* 다른 달의 날 — 흐리게(투명하게) 하면 읽히지 않아 가늘게만 */
+  .cell.today .d .n { background: var(--primary); color: var(--on-primary); }
   .cell .tot { color: var(--study); font-size: 11px; font-weight: 700; }
 
   .ln { --tone: var(--study); display: block; min-width: 0; padding: 3px 6px 4px; border-radius: 6px; background: color-mix(in oklab, var(--tone) 14%, var(--surface)); font-size: 12px; line-height: 16px; }

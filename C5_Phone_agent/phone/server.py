@@ -1,8 +1,10 @@
 """유니버스 서버에 보내는 요청 하나. 답이 오류면 화면에 그대로 보일 문장을 담아 Failed 를 낸다."""
 from __future__ import annotations
 
+import http.client
 import json
 import ssl
+import sys
 import urllib.error
 import urllib.request
 from typing import Optional
@@ -11,7 +13,7 @@ from . import config as C
 
 
 class Failed(Exception):
-    """code 는 서버가 준 것(unknown_user · too_many_phones …)이거나 offline · server."""
+    """code 는 서버가 준 것(unknown_user · too_many_phones …)이거나 offline · server · key(이 PC 의 열쇠를 못 쓴다)."""
 
     def __init__(self, code: str, message: str, status: int = 503) -> None:
         super().__init__(message)
@@ -38,8 +40,13 @@ def call(method: str, path: str, key: str, body: Optional[dict] = None) -> dict:
     except urllib.error.HTTPError as e:
         try:
             error = json.loads(e.read())["error"]
-            raise Failed(str(error["code"]), str(error["message"]), e.code) from None
-        except (ValueError, KeyError, TypeError):         # 서버의 답이 아니다 — 점검 중이거나 하루 한도를 넘었거나, 중간에서 막았다
+            code, message = str(error["code"]), str(error["message"])
+        except (ValueError, KeyError, TypeError, OSError, http.client.HTTPException):     # 서버의 답이 아니다 — 점검 중이거나 하루 한도를 넘었거나, 중간에서 막았다
             raise Failed("server", "서버가 답하지 않습니다. 잠시 뒤에 다시 해 주세요", 503) from None
-    except (OSError, ValueError) as e:                    # URLError · 시간 초과 · 끊김 · JSON 이 아닌 답(와이파이 로그인 화면)
+        if e.code < 500 and e.code not in (409, 429) and code != "unknown_user":
+            # 사람이 아니라 앱에게 하는 말('data.schedule: 너무 큽니다') — 원문은 기록에만 남긴다 (2026-12-31)
+            print(f"휴대폰: 서버가 받지 않음 — {e.code} {code}: {message}", file=sys.stderr, flush=True)
+            message = "서버가 요청을 받지 않았습니다. 유니버스가 최신 버전인지 확인해 주세요"
+        raise Failed(code, message, e.code) from None
+    except (OSError, ValueError, http.client.HTTPException) as e:      # URLError · 시간 초과 · 받다가 끊김 · JSON 이 아닌 답(와이파이 로그인 화면)
         raise Failed("offline", "서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요") from e

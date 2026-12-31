@@ -35,7 +35,7 @@ class Sources:
     events: Optional[Callable[[str, str], list[dict]]] = None     # C1 합친 캘린더 (start, end)
     priority: Optional[Callable[[], dict]] = None                 # F7 먼저 할 것 3건
     academic: Optional[Callable[[], list[dict]]] = None           # F1 D-3 이내 학사 일정
-    study: Optional[Callable[[], dict]] = None                    # F5 오늘 공부 분량 + 가장 가까운 시험
+    study: Optional[Callable[[], dict]] = None                    # F5 오늘 공부 분량 + 사흘 안의 시험
     blocks: Optional[Callable[[], dict]] = None                   # F8 오늘 학습 블록
     scholarships: Optional[Callable[[], list[dict]]] = None       # F11 마감 임박 장학
     activities: Optional[Callable[[], list[dict]]] = None         # F12 담아 둔 것의 마감
@@ -107,6 +107,7 @@ _OLD_CODE = re.compile(r"^[CF]\d{1,2} ")
 
 def view(row: sqlite3.Row) -> dict:
     counts, sections = store.loads(row["counts"], {}), store.loads(row["sections"], [])
+    gaps = [_OLD_CODE.sub("", g) for g in store.loads(row["gaps"], [])]
     empty = not counts.get("total")
     return {
         "id": f"br:{row['date']}", "date": row["date"],
@@ -114,8 +115,8 @@ def view(row: sqlite3.Row) -> dict:
         "source": row["source"], "firstSource": row["first_source"], "firstGeneratedAt": row["first_generated_at"],
         "missed": row["first_source"] == "catchup",
         "headline": row["headline"], "summary": row["summary"],
-        "sections": sections, "counts": counts, "gaps": [_OLD_CODE.sub("", g) for g in store.loads(row["gaps"], [])],
-        "empty": empty, "emptyText": compose.empty_text(sections) if empty else None,
+        "sections": sections, "counts": counts, "gaps": gaps,
+        "empty": empty, "emptyText": compose.empty_text(sections, gaps) if empty else None,
         "model": row["model"], "promptVersion": row["prompt_version"],
     }
 
@@ -137,7 +138,7 @@ def prune(con: sqlite3.Connection, settings: dict, today: date) -> int:
 def _make(con: sqlite3.Connection, src: Sources, now: datetime, source: str, settings: dict) -> dict:
     day = now.date()
     ing, gaps = gather(src, now)
-    built = compose.build(ing, now, _alerts_since(con, now))
+    built = compose.build(ing, now, _alerts_since(con, now), gaps)
     line, model = headline.make(compose.facts(built), src.headline_chat) if not built["empty"] else (None, None)
     first = store.get(con, day.isoformat()) is None
     b = {

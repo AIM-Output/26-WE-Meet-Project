@@ -75,6 +75,7 @@ SECTIONS = {
 }
 SECTION_ORDER = ("attention", "classes", "events", "deadlines", "priority", "alerts")
 ALL_EMPTY_TEXT = "오늘은 일정이 없습니다"   # C4-R16
+UNREAD_TEXT = "오늘 일정을 다 읽지 못했습니다"  # 적을 것은 없는데 못 읽은 재료가 있다 — 없다고 하지 않는다
 SHOW_LINES = 5                         # 섹션당 최대 5줄 — 넘으면 화면이 '+N건 더' (10절 분량)
 KEEP_LINES = 30                        # 스냅샷에 남기는 최대 줄 수 (그 이상은 건수만)
 SOON_DAYS = 3                          # 마감 임박 = D-3 이내 (C4-R12)
@@ -82,8 +83,8 @@ TOP_N = 3                              # 먼저 할 것 = F7 상위 3건 (C4-R13
 
 # 재료 이름 → 화면에 보일 기능 이름 (못 읽은 재료는 gaps 로 남긴다 — '있는 섹션만 보여 준다', 9절)
 SOURCE_NAMES = {
-    "classes": "출결(수업)", "events": "캘린더", "deadlines": "과제 마감", "priority": "과제 우선순위",
-    "academic": "학사일정", "study": "시험 공부", "blocks": "학습 블록", "scholarships": "장학",
+    "classes": "출결(수업)", "events": "캘린더", "deadlines": "과제 마감", "priority": "과제",
+    "academic": "학사일정", "study": "시험·발표", "blocks": "학습 블록", "scholarships": "장학",
     "activities": "대외활동", "alerts": "알림", "term": "학기",
 }
 

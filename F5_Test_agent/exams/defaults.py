@@ -213,12 +213,15 @@ def _fill(con: sqlite3.Connection, today: date, courses: dict[str, dict], sid: s
                             out["hints"].append(hint)
                     continue
                 stamp_now = store.now()
+                # 이 시험을 보지 않는다는 공지가 이미 있다 — 없는 셈 치지 않고 '확인 필요'로 잡아 사용자가 정하게 한다 (2026-12-31)
+                gone = store.jload(store.get_meta(con, "notice_gone"), {}).get(eid)
                 store.upsert_exam(con, {
                     "id": eid, "course_id": cid, "course": c["name"], "type": kind, "title": C.type_label(kind),
                     "date": spot["date"], "time": spot["time"], "end_time": spot["endTime"], "place": "",
                     "scope_weeks": "[]", "scope_ids": "[]", "scope_note": "", "source": "auto",
-                    "evidence": "[]", "confidence": C.AUTO_EXAM_CONFIDENCE, "status": "confirmed",
-                    "notice_key": "", "notice_url": "", "posted_at": "", "edited": 0, "changed": "",
+                    "evidence": store.jdump(gone["evidence"] if gone else []), "confidence": C.AUTO_EXAM_CONFIDENCE,
+                    "status": "review" if gone else "confirmed",
+                    "notice_key": "", "notice_url": gone["url"] if gone else "", "posted_at": "", "edited": 0, "changed": "",
                     "removed_at": None, "note": spot["note"], "added_at": stamp_now, "seen_at": stamp_now,
                 })
                 out["created"].append({"examId": eid, "course": c["short"], "type": kind, "label": label,
