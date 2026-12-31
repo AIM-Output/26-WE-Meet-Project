@@ -139,7 +139,14 @@ function FeedDetail({ id, items, onRead, load }: { id: string; items: FeedItem[]
         (it.body === undefined ? (
           <p className="text-[13px] text-muted">본문 불러오는 중…</p>
         ) : (
-          <div className="thin-scroll max-h-[50vh] overflow-auto rounded-xl bg-surface-2 p-3 text-[14px] leading-relaxed whitespace-pre-wrap">{it.body || "(본문 없음)"}</div>
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="본문"
+            className="thin-scroll max-h-[50vh] overflow-auto rounded-xl bg-surface-2 p-3 text-[14px] leading-relaxed whitespace-pre-wrap"
+          >
+            {it.body || "(본문 없음)"}
+          </div>
         ))}
       <p className="text-[12px] text-faint">
         {it.kind === "material" ? "파일은 이 PC 에만" : it.attachments.length ? "글과 첨부는 이 PC 에" : "글은 이 PC 에"} 받아 두었습니다 (공유 금지). 파일은 강의자료 화면에서 열 수 있습니다.

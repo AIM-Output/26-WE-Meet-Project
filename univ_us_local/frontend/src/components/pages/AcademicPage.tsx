@@ -27,8 +27,8 @@ import { api } from "@/lib/api";
 import { useAcademic } from "@/lib/useAcademic";
 import { useProfile } from "@/lib/useProfile";
 import { navigateQuery, useQueryParam } from "@/lib/useQueryState";
-import { academicPeriod, byMonth, isConfirmed, lastDay, semesterLabel, splitByToday, toInputs, type AcademicEvent } from "@/lib/academic";
-import { fmtDateTime, fmtRelative, parseLocal, startOfDay, toDateStr } from "@/lib/dates";
+import { academicPeriod, byMonth, comingSemester, isConfirmed, lastDay, semesterLabel, splitByToday, toInputs, type AcademicEvent } from "@/lib/academic";
+import { fmtDateTime, fmtRelative, parseLocal, quietDays, startOfDay, toDateStr } from "@/lib/dates";
 
 // /academic — 학기 전체 일정표 (Frontend-Route 6-3). 목록이고, 일정을 그리는 곳은 `/` 캘린더뿐이다.
 // 데이터: GET /api/academic/events 한 번 → 탭·학기 전환은 화면에서 거른다(재요청 없음, 6-9).
@@ -108,6 +108,11 @@ export default function AcademicPage() {
     ...byMonth(next).map(([m, items]) => ({ key: m, title: monthTitle(m), note: "", items })),
   ];
   const nextSemester = [...semesters].sort().find((s) => s > sem);
+  // 30일 안에 시작하는 다음 학기 일정 — 이 학기 목록에는 없으므로 건수와 가는 길을 목록 위에 둔다
+  const coming = useMemo(
+    () => (tab === "all" || tab === "mine" ? comingSemester(list.filter((e) => isConfirmed(e) && (tab === "all" || mineOf(e))), sem, todayKey) : null),
+    [list, tab, sem, todayKey],
+  );
 
   // 헤더 메타: 원천 중 가장 최근 성공 시각 · 이 학기 건수 (F1-S04)
   const sources = (status?.sources ?? []).filter((s) => s.enabled);
@@ -115,6 +120,7 @@ export default function AcademicPage() {
   const failed = sources.filter((s) => s.state === "failed" || s.state === "format_changed");
   const never = status?.available && !lastOk;
   const allOff = (status?.sources ?? []).length > 0 && sources.length === 0;
+  const quiet = syncing || failed.length > 0 ? null : quietDays(lastOk);
 
   return (
     <Page>
@@ -167,6 +173,18 @@ export default function AcademicPage() {
             {failed.map((s) => `${s.name}: ${s.error ?? "실패"}`).join(" / ")} — 다른 원천의 일정은 그대로 보입니다
           </Banner>
         )}
+        {quiet && (
+          <Banner
+            tone="warn"
+            action={
+              <Link href="/settings/sources" className="btn btn-sm">
+                예약 수집 확인
+              </Link>
+            }
+          >
+            학사일정을 {quiet}일째 새로 가져오지 않았습니다 — 그사이 올라온 공지와 바뀐 날짜가 빠져 있을 수 있습니다
+          </Banner>
+        )}
         {profileDoc && (!complete || data?.profileMissing || !profileDoc.profile.grade) && (
           <Banner
             tone="info"
@@ -193,6 +211,20 @@ export default function AcademicPage() {
           { key: "hidden", label: "숨김", count: counts.hidden || undefined },
         ]}
       />
+
+      {coming && (
+        <Banner
+          tone="primary"
+          className="mb-5"
+          action={
+            <button type="button" className="btn btn-sm" onClick={() => setSemester(coming.semester)}>
+              {semesterLabel(coming.semester)} 보기
+            </button>
+          }
+        >
+          {semesterLabel(coming.semester)} 일정{tab === "mine" ? " 가운데 나에게 해당하는 것" : ""} <b className="num">{coming.count}건</b>이 30일 안에 있습니다
+        </Banner>
+      )}
 
       {error && !data ? (
         <ErrorPanel message="학사일정을 불러오지 못했습니다" onRetry={() => void refresh()} />
@@ -257,7 +289,7 @@ export default function AcademicPage() {
               icon={<CategoryIcon of="feature.academic" />}
               title={tab === "hidden" ? "숨긴 일정은 모두 지났습니다" : tab === "mine" ? "이 학기에 나에게 해당하는 남은 일정이 없습니다" : "이 학기에 남은 일정이 없습니다"}
               action={
-                nextSemester && (
+                nextSemester && !coming && (
                   <button type="button" className="btn btn-sm" onClick={() => setSemester(nextSemester)}>
                     {semesterLabel(nextSemester)} 보기
                   </button>
@@ -396,17 +428,17 @@ function NewSection({ items, inMine, sem, lastRunAt }: { items: AcademicEvent[];
 
 function ListSkeleton() {
   return (
-    <ul className="overflow-hidden rounded-xl border border-border bg-surface" aria-busy="true" aria-label="불러오는 중">
+    <div className="overflow-hidden rounded-xl border border-border bg-surface" role="status" aria-label="불러오는 중">
       {Array.from({ length: 6 }, (_, i) => (
-        <li key={i} className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0">
+        <div key={i} className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0">
           <span className="size-8 flex-none animate-pulse rounded-lg bg-surface-3" />
           <span className="flex-1 space-y-2">
             <span className="block h-3.5 w-1/2 animate-pulse rounded bg-surface-3" />
             <span className="block h-3 w-1/4 animate-pulse rounded bg-surface-3" />
           </span>
-        </li>
+        </div>
       ))}
-    </ul>
+    </div>
   );
 }
 
@@ -427,7 +459,7 @@ function ReviewList({ items, past, update }: { items: AcademicEvent[]; past: Aca
         <CaretDownIcon className={`transition-transform ${pastOpen ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {pastOpen && (
-        <div className="mt-2 space-y-3 opacity-80">
+        <div className="mt-2 space-y-3">
           <AnimatePresence initial={false}>
             {pastSorted.map((e) => (
               <ReviewCard key={e.id} e={e} update={update} />
@@ -501,9 +533,9 @@ function ReviewCard({ e, update }: { e: AcademicEvent; update: Update }) {
         <AcademicIcon type={e.type} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 id={`rv-${e.id}`} className="text-[16px] font-bold">
+            <h2 id={`rv-${e.id}`} className="text-[16px] font-bold">
               {e.title}
-            </h3>
+            </h2>
             <Chip tone={e.weak ? "danger" : "warn"} square>
               신뢰도 <span className="num">{Math.round(e.confidence * 100)}%</span>
             </Chip>

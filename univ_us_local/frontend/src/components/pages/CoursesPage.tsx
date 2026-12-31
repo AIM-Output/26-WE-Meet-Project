@@ -465,7 +465,7 @@ function SourceViewer() {
           </div>
         </div>
       ) : !m ? (
-        <div className="skeleton h-[60vh] w-full rounded-lg" aria-busy="true" />
+        <div className="skeleton h-[60vh] w-full rounded-lg" role="status" aria-label="자료 여는 중" />
       ) : m.viewable ? (
         <iframe src={m.fileUrl} title={m.title} className="h-[70vh] max-h-[70vh] w-full rounded-lg border border-border bg-surface-2" />
       ) : (

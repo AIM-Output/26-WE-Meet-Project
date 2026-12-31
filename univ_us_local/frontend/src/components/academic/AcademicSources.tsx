@@ -135,7 +135,7 @@ export function AcademicSourcesSection() {
       {src.data && src.data.log.length > 0 && (
         <details className="mt-3">
           <summary className="cursor-pointer text-[13px] font-semibold text-muted">자세히 — 실행 기록 끝부분</summary>
-          <pre className="thin-scroll mt-2 max-h-48 overflow-auto rounded-lg bg-surface-2 p-3 text-[12px] leading-relaxed whitespace-pre-wrap">{src.data.log.map(plainLog).join("\n")}</pre>
+          <pre tabIndex={0} className="thin-scroll mt-2 max-h-48 overflow-auto rounded-lg bg-surface-2 p-3 text-[12px] leading-relaxed whitespace-pre-wrap">{src.data.log.map(plainLog).join("\n")}</pre>
         </details>
       )}
       <BoardModal r={editing} src={src} />
@@ -459,7 +459,7 @@ export function AcademicSourceStrip() {
           >
             {running(r.key) ? <ArrowsClockwiseIcon className="animate-spin" aria-hidden /> : problem || failed ? <WarningIcon className="text-warn-text" aria-hidden /> : <CategoryIcon of={m.mark} look="line" />}
             <span className={`truncate ${r.enabled ? "" : "line-through decoration-1"}`}>{label}</span>
-            {r.enabled && <span className="num text-[12px] font-medium opacity-75">{r.items}</span>}
+            {r.enabled && <span className="num text-[12px] font-medium">{r.items}</span>}
           </button>
         );
       })}

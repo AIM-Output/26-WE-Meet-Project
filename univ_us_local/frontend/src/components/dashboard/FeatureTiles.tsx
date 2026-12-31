@@ -24,6 +24,9 @@ interface TileData {
 
 const VALUE_TONE: Record<Tone, string> = { default: "text-text", warn: "text-warn-text", danger: "text-danger-text", ok: "text-ok-text" };
 
+/** 새 버전으로 바꾼 뒤 처음 켠 몇 초 — 건수를 아직 모른다 */
+const REREADING: TileData = { value: "정리 중", sub: "모아 둔 공지를 새로 읽는 중…" };
+
 export default function FeatureTiles() {
   const { current } = useAssignments();
   const why = useTerm()?.reason; // 이번 학기 과목이 없는 까닭 — 과목에 딸린 타일이 같은 말을 쓴다 (G8)
@@ -109,10 +112,14 @@ export default function FeatureTiles() {
                   sub: exams.todayText || `오늘 공부 ${hm(exams.todayMinutes)}`,
                 }
               : exams.nextExam
-                ? { value: exams.nextExam.ddayLabel, sub: `${exams.nextExam.course} ${exams.nextExam.typeLabel}` }
+                ? {
+                    // 임의로 잡은 날짜를 시험일로 읽지 않게 '예상'을 숫자 옆에 붙인다 — 아래 줄은 길면 잘린다 (2026-12-31)
+                    value: [exams.nextExam.ddayLabel, exams.nextExam.unsure].filter(Boolean).join(" "),
+                    sub: `${exams.nextExam.course} ${exams.nextExam.typeLabel}${(exams.soon ?? 0) > 1 ? ` 외 ${exams.soon! - 1}건` : ""}`,
+                  }
                 : { value: "없음", sub: why?.short ?? (exams.eclassAvailable ? "다가오는 시험이 없습니다" : "e클래스 동기화가 먼저입니다") },
       // F11-S02 — 해당이 먼저, 그다음 확인 필요. 마감 임박(D-3)이 있으면 주황
-      scholarships: !sch?.available
+      scholarships: sch?.rereading ? REREADING : !sch?.available
         ? { value: "—", sub: "장학 기능을 불러오지 못했습니다" }
         : !sch.lastOkAt
           ? { value: "수집 전", sub: sch.sync?.running ? "장학 공지를 모으는 중…" : "학교·부서·사업단·내 학과 장학 공지" }
@@ -122,7 +129,7 @@ export default function FeatureTiles() {
               ? { value: `확인 필요 ${sch.review}건`, sub: sch.next ? `가장 가까운 마감 D-${sch.next.daysLeft} · ${sch.next.title}` : "조건을 하나씩 확인하세요", tone: sch.soon ? "warn" : "default" }
               : { value: "없음", sub: sch.profileExists ? "지금 신청할 수 있는 장학이 없습니다" : "프로필을 넣으면 맞는 장학을 고릅니다" },
       // F12-S02 — 내 관심사가 먼저, 담은 것의 마감 임박(D-3)이 있으면 주황. 관심사를 안 골랐으면 모집 중 건수
-      opportunities: !act?.available
+      opportunities: act?.rereading ? REREADING : !act?.available
         ? { value: "—", sub: "대외활동 기능을 불러오지 못했습니다" }
         : !act.lastOkAt
           ? { value: "수집 전", sub: act.sync?.running ? "대외활동 공지를 모으는 중…" : "프로그램 · 공모전 · 취업 · 기자재 대여" }

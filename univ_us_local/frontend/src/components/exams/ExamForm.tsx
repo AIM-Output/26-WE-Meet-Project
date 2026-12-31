@@ -78,17 +78,22 @@ export function ExamForm(props: {
   open: boolean;
   /** 있으면 수정, 없으면 추가 */
   exam?: Exam | null;
+  /** 추가할 때 미리 골라 둘 과목·유형 — 날짜를 찾지 못한 공지에서 열었을 때 (2026-12-31). 모르는 값이면 첫 과목·중간고사 */
+  course?: string | null;
+  type?: string | null;
   busy?: boolean;
   onClose: () => void;
   onSubmit: (body: ExamInput, id?: string) => Promise<boolean>;
 }) {
-  const first = useCourseGroups()[0]?.courses[0]?.id ?? "";
+  const all = useCourseGroups().flatMap((g) => g.courses);
   const { exam, open, onClose } = props;
+  const first = (all.find((c) => c.id === props.course) ?? all[0])?.id ?? "";
+  const type = TYPES.find((t) => t.key === props.type)?.key ?? "midterm";
   return (
     <Modal open={open} onClose={onClose} title={exam ? `${exam.course} 시험 수정` : "시험 추가"}>
       {/* key 로 열릴 때마다 입력값을 새로 잡는다 (EventForm 과 같은 방식) — 효과 안에서 setState 하지 않는다.
           과목 목록은 나중에 도착할 수 있어 key 에 넣는다 — 그래야 첫 과목이 기본값으로 들어간다. */}
-      <FormBody key={exam?.id ?? `new:${first}`} {...props} initial={exam ? fromExam(exam) : empty(first)} />
+      <FormBody key={exam?.id ?? `new:${first}:${type}`} {...props} initial={exam ? fromExam(exam) : { ...empty(first), type }} />
     </Modal>
   );
 }
@@ -141,7 +146,7 @@ function FormBody({
     >
         {error && <Banner tone="danger">{error}</Banner>}
         {editing && exam!.source === "notice" && (
-          <Banner tone="info">공지에서 찾은 시험입니다 — 여기서 고치면 다음 수집이 덮어쓰지 않습니다.</Banner>
+          <Banner tone="info">공지에서 찾은 시험입니다. 여기서 고친 칸은 공지를 다시 읽어도 그대로 두고, 날짜가 공지와 달라지면 알려 드립니다.</Banner>
         )}
         <div className="grid grid-cols-2 gap-3">
           <div>

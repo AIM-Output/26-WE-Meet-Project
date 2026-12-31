@@ -33,7 +33,7 @@ import { addDays, parseLocal, toDateStr, toLocalIso, WEEKDAY_KO } from "@/lib/da
 
 function CalendarSkeleton() {
   return (
-    <div aria-busy="true" aria-label="캘린더 불러오는 중">
+    <div role="status" aria-label="캘린더 불러오는 중">
       <div className="mb-3 flex items-center gap-2">
         <div className="skeleton h-8 w-40" />
         <div className="skeleton ml-auto h-8 w-52" />

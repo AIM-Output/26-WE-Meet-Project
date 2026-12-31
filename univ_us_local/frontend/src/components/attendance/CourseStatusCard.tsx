@@ -47,7 +47,7 @@ export function CourseStatusCard({
     >
       <div className="p-4 md:p-5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <h3 className="flex min-w-[160px] flex-1 items-center gap-2 text-[16px] font-bold">
+          <h2 className="flex min-w-[160px] flex-1 items-center gap-2 text-[16px] font-bold">
             <span className="size-2.5 flex-none rounded-full" style={{ background: c.color ?? "var(--faint)" }} aria-hidden />
             <span className="min-w-0 truncate">{c.short}</span>
             {c.section && <span className="text-[13px] font-medium text-faint">[{c.section}]</span>}
@@ -57,7 +57,7 @@ export function CourseStatusCard({
               </Chip>
             )}
             {c.excluded && <Chip tone="neutral">계산 제외</Chip>}
-          </h3>
+          </h2>
           {noTable ? (
             <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
               <span className="num">—</span>
@@ -125,6 +125,15 @@ export function CourseStatusCard({
           </div>
         )}
         {!noTable && <EarlyEndLine course={c} att={att} onPick={openEnd} />}
+        {!c.excluded && att.data?.notListed?.includes(c.id) && (
+          <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] text-warn-text">
+            <WarningIcon className="size-3.5 flex-none" aria-hidden />
+            e클래스 과목 목록에서 빠졌습니다 — 수강을 취소했으면
+            <button type="button" className="btn btn-ghost btn-sm h-7 px-2" onClick={() => void att.patchCourse(c.id, { excluded: true })}>
+              계산에서 빼기
+            </button>
+          </p>
+        )}
         {c.noticeHints.length > 0 && (
           <ul className="mt-2 space-y-1">
             {c.noticeHints.map((h) => (

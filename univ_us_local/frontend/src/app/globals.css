@@ -452,7 +452,7 @@ p {
 .fc-weekend { background: color-mix(in oklab, var(--sand) 9%, var(--surface)); }
 .fc-top-right { justify-content: flex-end; }
 .fc-daynum { padding: 4px 6px 0 0; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
-.fc-daynum-other { color: var(--faint); opacity: 0.6; }
+.fc-daynum-other { color: var(--faint); font-weight: 400; }
 /* 오늘 — 동그라미는 테마가 그린다. 우리는 크기와 자리만 맞춘다 */
 .fc-today { width: auto; min-width: 24px; height: 24px; margin: 2px 4px 1px 0; padding: 0 4px; }
 .fc-today .fc-daynum { padding: 0; color: inherit; }

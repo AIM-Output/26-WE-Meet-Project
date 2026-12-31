@@ -106,7 +106,8 @@ export default function OnboardingPage() {
                       onChange={(e) => void update({ admissionYear: e.target.value ? Number(e.target.value) : null })}
                     >
                       <option value="">선택</option>
-                      {Array.from({ length: 10 }, (_, i) => year - i).map((y) => (
+                      {/* 졸업요건 표가 있는 2007학년도까지 — 재입학·오래 쉰 학생도 고를 수 있게 (2026-12-31) */}
+                      {Array.from({ length: year - 2006 }, (_, i) => year - i).map((y) => (
                         <option key={y} value={y}>
                           {y}학년도
                         </option>

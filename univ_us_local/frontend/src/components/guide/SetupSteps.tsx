@@ -15,7 +15,7 @@ export default function SetupSteps({ eclass, academic, read }: Automation) {
   const steps = setupSteps({ profile, status, eclassTask: eclass?.task ?? null, academicTask: academic });
   const left = setupLeft(steps);
 
-  if (left === null && !error && !(read && status && profile)) return <div className="skeleton h-14 rounded-xl" aria-busy="true" aria-label="어디까지 했는지 보는 중" />;
+  if (left === null && !error && !(read && status && profile)) return <div className="skeleton h-14 rounded-xl" role="status" aria-label="어디까지 했는지 보는 중" />;
   const waiting = steps.find((s) => !s.done && s.wait);
   if (left === 0 && !again)
     return (

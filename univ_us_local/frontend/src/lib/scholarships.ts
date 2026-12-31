@@ -120,6 +120,14 @@ export interface SchSync {
   already_running?: boolean;
 }
 
+/** 잇달아 못 읽고 있는 게시판 — since 부터 (장학 · 대외활동 공통) */
+export interface BrokenBoard {
+  key: string;
+  name: string;
+  since: string | null;
+  error: string | null;
+}
+
 export interface SchOverview {
   items: SchItem[];
   counts: {
@@ -139,6 +147,7 @@ export interface SchOverview {
   lastOkAt: string | null;
   catalogAt: string | null;
   baselineAt: string | null;
+  broken: BrokenBoard[];
   sync: SchSync;
   log: string[];
 }
@@ -185,6 +194,7 @@ export interface SchHistory {
 /** /api/status 의 scholarship 칸 — 기능 타일 */
 export interface ScholarshipStatus {
   available: boolean;
+  rereading?: boolean; // 새 버전으로 바꾼 뒤 처음 — 모아 둔 공지를 다시 읽는 몇 초 동안은 건수가 없다
   error?: string;
   updatedAt?: string | null;
   lastOkAt?: string | null;

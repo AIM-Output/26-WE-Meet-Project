@@ -29,6 +29,10 @@ export interface UseExams {
   setReady: (id: string, ready: boolean) => Promise<boolean>;
   /** 확인 필요 카드의 '맞아요' — 승인만 한다 (F5-S02) */
   confirmExam: (id: string) => Promise<boolean>;
+  /** 직접 적은 날짜와 공지의 날짜가 다를 때 — 공지대로 바꾸기 · 그대로 두기 (F5-R03, 2026-12-31) */
+  answerOffer: (id: string, offer: "take" | "keep") => Promise<boolean>;
+  /** 날짜를 잡지 못한 공지 쪽지 닫기 (F5-R02, 2026-12-31) */
+  dismissNote: (key: string) => Promise<boolean>;
   deleteExam: (id: string) => Promise<boolean>;
   /** 과목별 시험 유무 — 끄면 임의 일정을 치우고(공지의 그 시험 날짜는 발표로 옮긴다), 켜면 바로 다시 잡는다 */
   setCourseExams: (courseId: string, body: { midterm?: boolean; final?: boolean }) => Promise<boolean>;
@@ -112,8 +116,10 @@ export function useExams(semester: string | null = null): UseExams {
       { tone: found ? "success" : undefined },
     );
     for (const p of out.postponed) {
-      toast(`${p.course} ${p.typeLabel} 날짜가 ${p.from} → ${p.to} 로 바뀌었습니다 — 계획을 다시 만드세요`, { tone: "error" });
+      toast(`${p.course} ${p.typeLabel} 날짜가 ${p.from} → ${p.to} 로 바뀌었습니다 — ${p.review ? "맞는지 확인하고 " : ""}계획을 다시 만드세요`, { tone: "error" });
     }
+    for (const p of out.offered ?? []) toast(`${p.course} ${p.typeLabel} — 공지의 날짜가 직접 적은 날짜와 다릅니다. 어느 날짜로 할지 골라 주세요`, { tone: "error" });
+    for (const p of out.dropped ?? []) toast(`${p.course} ${p.typeLabel}를 보지 않을 수도 있습니다 — 공지를 확인하세요`, { tone: "error" });
     for (const p of out.confirmed ?? []) {
       // 임의로 잡아 둔 자리에 진짜 일정이 나왔다 — 연기가 아니다
       const moved = p.from !== p.to;
@@ -158,6 +164,32 @@ export function useExams(semester: string | null = null): UseExams {
       return true;
     },
     [reloadAll, run, toast],
+  );
+
+  const answerOffer = useCallback(
+    async (id: string, offer: "take" | "keep") => {
+      const out = await run(() => api.patchExam(id, { offer }), "저장하지 못했습니다");
+      if (!out) return false;
+      await reloadAll();
+      if (out.exam.planStale) toast(out.exam.planStale.message, { tone: "error" });
+      else if (offer === "take") toast(`${out.exam.course} ${out.exam.typeLabel} 날짜를 공지대로 바꿨습니다`, { tone: "success" });
+      else toast("적은 날짜를 그대로 둡니다. 공지가 또 바뀌면 다시 알려 드립니다");
+      return true;
+    },
+    [reloadAll, run, toast],
+  );
+
+  const dismissNote = useCallback(
+    async (key: string) => {
+      const out = await run(async () => {
+        const res = await fetch("/api/exams/notes/dismiss", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) });
+        if (!res.ok) throw new Error((await res.json().catch(() => null))?.detail ?? res.statusText);
+        return true;
+      }, "닫지 못했습니다");
+      if (out) await load(); // 시험은 그대로다 — 목록만 다시 받는다
+      return !!out;
+    },
+    [load, run],
   );
 
   const setReady = useCallback(
@@ -264,6 +296,8 @@ export function useExams(semester: string | null = null): UseExams {
     addExam,
     patchExam,
     confirmExam,
+    answerOffer,
+    dismissNote,
     setReady,
     deleteExam,
     setCourseExams,

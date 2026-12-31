@@ -255,6 +255,7 @@ export interface AttendanceOverview {
   notices: { available: boolean }; // e클래스 게시판(자동 휴강 원천)을 읽었는지
   defaultPresent: DefaultPresentState;
   eclassCourses: number | null;
+  notListed?: string[]; // 이 학기 e클래스 목록에서 빠진 과목 id — 수강을 취소했을 수 있어 카드에서 '계산에서 빼기'를 권한다
   updatedAt: string | null;
   alerts: AttAlert[];
   now: string;

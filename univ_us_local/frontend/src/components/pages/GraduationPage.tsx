@@ -159,7 +159,8 @@ export default function GraduationPage() {
             학과·입학년도를 입력하면 졸업요건 기준이 자동으로 붙습니다
           </Banner>
         )}
-        {rs.warnings.map((w) => (
+        {/* 학과·입학년도가 비었을 때 서버가 주는 경고는 바로 위의 안내와 같은 말이다 — 두 번 보이지 않게 */}
+        {(d.profileMissing.length > 0 ? [] : rs.warnings).map((w) => (
           <Banner
             key={w}
             tone="warn"
@@ -780,9 +781,9 @@ function CourseTable({ d, g, imp, track }: { d: GraduationStatus; g: G; imp: Ret
       <div className="space-y-5">
         {terms.map(([k, list]) => (
           <section key={k}>
-            <h3 className="num mb-2 text-[13px] font-bold text-muted">
+            <h2 className="num mb-2 text-[13px] font-bold text-muted">
               {termLabel(k)} <span className="font-normal">· {num(list.filter((c) => !c.excluded).reduce((s, c) => s + c.credits, 0))}학점</span>
-            </h3>
+            </h2>
             <div className="overflow-hidden rounded-xl border border-border bg-surface">
               <table className="w-full text-[14px]">
                 <thead className="bg-surface-2 text-left text-[12px] text-muted max-md:hidden">
@@ -791,7 +792,9 @@ function CourseTable({ d, g, imp, track }: { d: GraduationStatus; g: G; imp: Ret
                     <th className="w-16 px-2 py-2 font-semibold">학점</th>
                     <th className="w-14 px-2 py-2 font-semibold">성적</th>
                     <th className="w-48 px-2 py-2 font-semibold">구분 → 영역</th>
-                    <th className="w-24" />
+                    <th className="w-24">
+                      <span className="sr-only">제외 · 삭제</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1181,7 +1184,9 @@ function WhatIf({ d, track }: { d: GraduationStatus; track: Track }) {
           <table className="w-full text-[14px]">
             <thead className="text-left text-[12px] text-muted">
               <tr>
-                <th className="py-1 font-semibold" />
+                <th className="py-1 font-semibold">
+                  <span className="sr-only">항목</span>
+                </th>
                 <th className="py-1 font-semibold">현재</th>
                 <th className="py-1 font-semibold">가정 후</th>
               </tr>

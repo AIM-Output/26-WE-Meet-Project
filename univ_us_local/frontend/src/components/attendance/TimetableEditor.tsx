@@ -472,7 +472,7 @@ function SemesterPanel({ data, att }: { data: AttendanceOverview; att: Attendanc
                     {h.source === "user" && (
                       <button
                         type="button"
-                        className="ml-0.5"
+                        className="-my-1 -mr-1.5 grid size-6 place-items-center rounded hover:bg-surface-3"
                         aria-label={`${h.name} 빼기`}
                         onClick={() => void att.setSemester({ holidays: sem.userHolidays.filter((x) => x.date !== h.date) })}
                       >

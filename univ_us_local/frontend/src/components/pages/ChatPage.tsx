@@ -517,6 +517,7 @@ function ModelSetup({ m, onDownload, onStop }: { m: ChatLocalModel; onDownload: 
       }
     >
       대화는 이 PC 안에서 도는 모델이 답합니다. 처음 한 번 모델 파일을 내려받아야 합니다.
+      <span className="mt-1 block font-normal">답하는 동안 메모리를 4GB쯤 씁니다. 메모리가 8GB인 PC 라면 다른 프로그램을 닫고 쓰는 것이 좋습니다.</span>
       <span className="mt-1 block font-normal">내려받지 않고 쓰려면 아래에서 &apos;외부 AI&apos;를 고르세요 — 내 API 키가 필요합니다.</span>
       {m.error && <span className="mt-1 block font-normal">{m.error}</span>}
     </Banner>
@@ -532,7 +533,7 @@ function PiiHold({ text, warn, onBack, onSend }: { text: string; warn: string; o
         보내기 전에 확인해 주세요
       </p>
       <p className="text-warn-text">{warn}</p>
-      <p className="mt-2 max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-surface px-3 py-2 text-[13px] text-muted">{text}</p>
+      <p tabIndex={0} className="mt-2 max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-surface px-3 py-2 text-[13px] text-muted">{text}</p>
       <p className="mt-2 text-[12px] text-warn-text">아직 저장하지도 보내지도 않았습니다.</p>
       <div className="mt-3 flex flex-wrap justify-end gap-2">
         <button type="button" className="btn btn-sm" onClick={onSend}>
@@ -722,7 +723,7 @@ function PreviewCard({
   };
 
   return (
-    <div className={`w-full max-w-[460px] rounded-2xl border-2 bg-surface p-4 ${done ? "border-border opacity-70" : "border-primary"}`}>
+    <div className={`w-full max-w-[460px] rounded-2xl border-2 p-4 ${done ? "border-border bg-surface-2" : "border-primary bg-surface"}`}>
       <p className="mb-3 flex flex-wrap items-center gap-2 text-[14px] font-bold">
         {CARD_TITLE[m.kind]}
         {m.state === "confirmed" && <Chip tone="ok">{DONE_LABEL[m.kind]}</Chip>}

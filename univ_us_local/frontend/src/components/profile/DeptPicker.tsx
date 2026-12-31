@@ -64,14 +64,15 @@ export function DeptPicker({ value, onChange }: { value: string | null; onChange
     const on = d.code === value;
     const isOld = d.status === "old";
     return (
-      <li key={d.code} role="option" aria-selected={on} className="border-b border-border last:border-b-0">
+      <li key={d.code} className="border-b border-border last:border-b-0">
         <button
           type="button"
+          aria-pressed={on}
           onClick={() => onChange(d)}
           className={`flex w-full items-center gap-3 px-4 py-2.5 text-left text-[14px] transition-colors ${on ? "bg-primary-soft" : "hover:bg-surface-2"}`}
         >
           <span className="min-w-0 flex-1">
-            <span className={isOld ? "opacity-60" : ""}>
+            <span className={isOld ? "text-muted" : ""}>
               <span className="text-faint">{d.college} › </span>
               <span className="font-semibold">{d.department}</span>
               {d.major && <span className="text-muted"> › {d.major}</span>}
@@ -102,17 +103,13 @@ export function DeptPicker({ value, onChange }: { value: string | null; onChange
           placeholder="예) 인공지능, 컴퓨터, 경영"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          role="combobox"
-          aria-expanded
           aria-controls="dept-list"
-          aria-autocomplete="list"
         />
       </div>
-      {/* 후보가 있을 때만 listbox — 안내·불러오는 중 줄만 있을 때는 그냥 목록이다(listbox 안에는 option 만 둔다) */}
+      {/* 후보는 누르는 버튼의 목록이다 — listbox 로 두면 그 안의 버튼을 화면 읽기 프로그램이 읽지 못한다 */}
       <ul
         id="dept-list"
         ref={listRef}
-        role={data && shownCount > 0 ? "listbox" : undefined}
         aria-label="학과 후보"
         className="thin-scroll mt-2 max-h-[300px] overflow-y-auto rounded-xl border border-border"
       >
@@ -154,10 +151,8 @@ export function DeptPicker({ value, onChange }: { value: string | null; onChange
             {shownTop.map(row)}
             {shownOld.length > 0 && (
               // 묶음 머리 — 고르는 줄이 아니다. 내려 보는 동안 위에 붙어 있어 '지금 보는 줄은 예전 것'임을 알린다
-              // (z-10: 예전 줄의 흐린 글자(opacity)는 따로 쌓여 그려져서, 순서를 올려 두지 않으면 머리 위로 비친다)
               <li
                 ref={oldHeadRef}
-                role="presentation"
                 className="sticky top-0 z-10 border-b border-border bg-surface-2 px-4 py-1.5 text-[12px] font-semibold text-muted"
               >
                 예전 학과·조직 {oldHits}곳{oldHits > MAX_SHOWN ? ` 중 ${MAX_SHOWN}곳` : ""}
@@ -168,7 +163,7 @@ export function DeptPicker({ value, onChange }: { value: string | null; onChange
         )}
       </ul>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13px] text-faint">
+        <p className="text-[13px] text-faint" role="status">
           {data
             ? `${data.year ?? "?"}학년도 교육과정검색 기준 · 고를 수 있는 곳 ${data.count}곳${total > shownCount ? ` · ${total}곳 중 ${shownCount}곳 표시 — 검색어를 더 적어 주세요` : ""} · ${data.source === "local" ? `${fmtShortStamp(data.updatedAt)} 갱신` : "기본 목록"}`
             : "학과 목록을 불러오는 중…"}

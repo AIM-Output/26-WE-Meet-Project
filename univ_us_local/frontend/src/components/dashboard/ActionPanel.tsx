@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/icons";
 import { CategoryIcon, type MarkPath } from "@/components/ui/CategoryIcon";
 import { useAppData } from "@/components/app/AppData";
-import { fmtRelative } from "@/lib/dates";
+import { fmtRelative, quietDays } from "@/lib/dates";
 import type { AcademicStatus, Status } from "@/lib/types";
 import { CHAT_EXAMPLES } from "@/lib/chat";
 import { navigateQuery } from "@/lib/useQueryState";
@@ -73,6 +73,21 @@ function SyncRow({
   );
 }
 
+/** 자동 수집이 며칠째 조용할 때 — 켜져 있는지 볼 곳을 알려 준다 */
+function QuietNote({ days }: { days: number }) {
+  return (
+    <>
+      <WarningIcon className="mt-px size-3.5 flex-none" aria-hidden />
+      <span>
+        {days}일째 새로 가져오지 않았습니다 ·{" "}
+        <Link href="/settings/sources" className="underline">
+          예약 수집 확인
+        </Link>
+      </span>
+    </>
+  );
+}
+
 /** 학사 원천(학사일정 표·학사공지·학과) 중 가장 최근 성공 시각과 일정 수 — '3분 전 · 160건' (F1-S02) */
 function academicMeta(a: AcademicStatus | undefined): string {
   if (!a) return "상태 확인 중";
@@ -101,6 +116,9 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
   const acFailed = (academic?.sources ?? []).filter((s) => s.enabled && (s.state === "failed" || s.state === "format_changed"));
   // 마지막 학사일정 수집에서 새로 찾아 바로 등록된 일정 (수집 중에는 셈이 바뀌므로 끝난 뒤에 보인다)
   const newCount = academicSyncing ? 0 : (academic?.newCount ?? 0);
+  // 실패도 없는데 나흘 넘게 조용하면 예약이 꺼졌거나 지워진 것이다
+  const ecQuiet = status && !syncing && !failed && !partial ? quietDays(syncGlance(status).at) : null;
+  const acQuiet = academicSyncing || acFailed.length > 0 ? null : quietDays((academic?.sources ?? []).filter((s) => s.enabled).map((s) => s.lastOkAt).filter(Boolean).sort().at(-1));
 
   return (
     <div className="flex flex-col gap-4">
@@ -125,9 +143,11 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
             meta={eclassMeta(status)}
             disabled={!!error}
             onClick={startSync}
-            errorTone={partial ? "warn" : "danger"}
+            errorTone={partial || ecQuiet ? "warn" : "danger"}
             error={
-              failed || partial ? (
+              ecQuiet ? (
+                <QuietNote days={ecQuiet} />
+              ) : failed || partial ? (
                 <>
                   <WarningIcon className="mt-px size-3.5 flex-none" aria-hidden />
                   <span>
@@ -159,8 +179,11 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
             meta={academicMeta(academic)}
             disabled={!!error || academic?.available === false}
             onClick={() => void startAcademicSync()}
+            errorTone={acQuiet ? "warn" : "danger"}
             error={
-              acFailed.length > 0 && !academicSyncing ? (
+              acQuiet ? (
+                <QuietNote days={acQuiet} />
+              ) : acFailed.length > 0 && !academicSyncing ? (
                 <>
                   <WarningIcon className="mt-px size-3.5 flex-none" aria-hidden />
                   <span>
@@ -211,7 +234,7 @@ export default function ActionPanel({ reviewCount, onNew }: { reviewCount: numbe
                 </Link>
               )}
             </span>
-            <span className="block truncate text-[12px] opacity-80">
+            <span className="block truncate text-[12px]">
               {newCount > 0 && academic?.lastRunAt ? `${fmtRelative(academic.lastRunAt)} 수집에서 새로 찾은 학사일정` : "공지에서 찾은 학사일정 — 등록 전 확인"}
             </span>
           </span>

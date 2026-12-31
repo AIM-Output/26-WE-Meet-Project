@@ -63,18 +63,18 @@ test('끌어서 네모로 칠하고 지운다', () => {
 });
 
 test('그 시간에 되는 사람 · 안 되는 사람 · 아직 모르는 사람을 가른다', () => {
-  const room = {...ROOM, members: [member('하람', {...T.emptySlots(ROOM), '2027-01-05': '111100'}, {isMe: true}), member('지욱', {...T.emptySlots(ROOM), '2027-01-05': '011000'}), member('수빈', null)]};
+  const room = {...ROOM, members: [member('유진', {...T.emptySlots(ROOM), '2027-01-05': '111100'}, {isMe: true}), member('도윤', {...T.emptySlots(ROOM), '2027-01-05': '011000'}), member('지훈', null)]};
   const who = (start, length) => {
     const w = T.whoCan(room, '2027-01-05', start, length);
     return [w.can.map((m) => m.id), w.cannot.map((m) => m.id), w.unknown.map((m) => m.id), w.outside];
   };
-  assert.deepEqual(who(9 * 60 + 30), [['하람', '지욱'], [], ['수빈'], false]);
-  assert.deepEqual(who(9 * 60 + 30, 60), [['하람', '지욱'], [], ['수빈'], false], '한 시간 내내 되는 사람');
-  assert.deepEqual(who(9 * 60 + 30, 90), [['하람'], ['지욱'], ['수빈'], false]);
-  assert.deepEqual(who(11 * 60, 90), [[], ['하람', '지욱'], ['수빈'], true], '방의 시간대를 넘는다');
+  assert.deepEqual(who(9 * 60 + 30), [['유진', '도윤'], [], ['지훈'], false]);
+  assert.deepEqual(who(9 * 60 + 30, 60), [['유진', '도윤'], [], ['지훈'], false], '한 시간 내내 되는 사람');
+  assert.deepEqual(who(9 * 60 + 30, 90), [['유진'], ['도윤'], ['지훈'], false]);
+  assert.deepEqual(who(11 * 60, 90), [[], ['유진', '도윤'], ['지훈'], true], '방의 시간대를 넘는다');
   assert.equal(T.whoCan(room, '2027-01-06', 9 * 60).outside, true, '방에 없는 날');
-  assert.deepEqual(T.answered(room).map((m) => m.id), ['하람', '지욱']);
-  assert.equal(T.names(room.members), '나, 지욱, 수빈');
+  assert.deepEqual(T.answered(room).map((m) => m.id), ['유진', '도윤']);
+  assert.equal(T.names(room.members), '나, 도윤, 지훈');
   assert.equal(T.cardLine({dept: '인공지능학부', sid: '22학번'}), '인공지능학부 · 22학번');
   assert.equal(T.cardLine({dept: '', sid: '22학번'}), '22학번');
 });

@@ -107,7 +107,7 @@ export default function AttendancePage() {
       <div className="mb-5 space-y-3">
         {over.length > 0 && (
           <Banner tone="danger">
-            출석 미달 — {over.map((c) => `${c.short}(결석 ${c.summary.effectiveAbsent}회 / 허용 ${num(c.summary.allowed)}회)`).join(", ")}. 결석이 1/4 을 넘었습니다 — 학과·교수님께 확인하세요.
+            출석 미달 — {over.map((c) => `${c.short}(결석 ${c.summary.effectiveAbsent}회 / 허용 ${num(c.summary.allowed)}회)`).join(", ")}. 결석이 한도를 넘었습니다 — 학과·교수님께 확인하세요.
           </Banner>
         )}
         <Banner tone="neutral">학교 공식 출결 기록이 아닙니다 — 내가 입력한 값 기준입니다.</Banner>

@@ -199,7 +199,8 @@ export function RequirementsEditor() {
               프로필에 학과·입학년도가 없어 기준을 고를 수 없습니다
             </Banner>
           )}
-          {view.warnings.map((w) => (
+          {/* 학과·입학년도가 비었을 때의 경고는 바로 위의 안내와 같은 말이다 */}
+          {(noProfile ? [] : view.warnings).map((w) => (
             <Banner key={w} tone="warn">
               {w}
             </Banner>
@@ -520,7 +521,7 @@ function CourseListEditor({ area, list, onChange, year }: { area: RulesetArea; l
           <li key={c.code ?? c.name} className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-0.5 text-[12px]">
             {c.name}
             <span className="text-faint">{num(c.credits)}</span>
-            <button type="button" className="text-faint hover:text-danger" aria-label={`${c.name} 빼기`} onClick={() => onChange(list.filter((_, j) => j !== i))}>
+            <button type="button" className="-my-1 -mr-1.5 grid size-6 place-items-center rounded text-faint hover:bg-surface-3 hover:text-danger" aria-label={`${c.name} 빼기`} onClick={() => onChange(list.filter((_, j) => j !== i))}>
               <XIcon className="size-3" aria-hidden />
             </button>
           </li>

@@ -83,6 +83,17 @@ export function fmtRelative(s: string | Date | null | undefined, now = new Date(
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
+/** 자동 수집이 이만큼 조용하면 화면이 알린다. 예약이 살아 있으면 PC 를 켤 때 놓친 것을 따라잡으므로, 나흘이 지났으면 예약이 꺼졌거나
+ *  지워진 것이다(사흘은 주말 동안 PC 를 꺼 둔 것일 수 있다). */
+export const QUIET_DAYS = 4;
+
+/** 마지막으로 성공한 수집이 나흘 넘게 지났으면 그 날수, 아니면 null. 한 번도 없었으면 null — '아직 수집하지 않았습니다'가 따로 말한다 */
+export function quietDays(at: string | null | undefined, now = new Date()): number | null {
+  if (!at) return null;
+  const n = daysUntil(now, parseLocal(at.replace(" ", "T")));
+  return n >= QUIET_DAYS ? n : null;
+}
+
 /** 마감 표시: '오늘 23:59' · '내일 18:00' · '9/28(월) 23:59' */
 export function fmtDue(d: Date, now = new Date()): string {
   const n = daysUntil(d, now);

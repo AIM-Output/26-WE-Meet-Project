@@ -147,6 +147,7 @@ export function ProfileSettings() {
   const toast = useToast();
   const { doc, profile: p, error, update, refresh, source } = useProfile();
   const imp = useProfileImport();
+  const hasCourses = !!useAppData().status?.graduation?.hasData; // 프로필 없이 이수 내역만 남아 있어도 지울 수 있게
   const picker = useQueryValue("picker") === "dept";
   const [sensOpen, setSensOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -225,7 +226,8 @@ export function ProfileSettings() {
             }}
           >
             <option value="">선택</option>
-            {Array.from({ length: 10 }, (_, i) => year - i).map((y) => (
+            {/* 졸업요건 표가 있는 2007학년도까지 — 재입학·오래 쉰 학생도 고를 수 있게 (2026-12-31) */}
+            {Array.from({ length: year - 2006 }, (_, i) => year - i).map((y) => (
               <option key={y} value={y}>
                 {y}학년도
               </option>
@@ -324,18 +326,18 @@ export function ProfileSettings() {
           </label>
           {(
             [
-              ["earnedCredits", "취득학점", "학점", ["graduation", "scholarships"], 400],
-              ["semestersCompleted", "이수학기", "학기", ["scholarships"], 20],
-              ["lastSemesterCredits", "직전 학기 학점", "학점", ["scholarships"], 40],
+              ["earnedCredits", "취득학점", "학점", ["graduation", "scholarships"], 400, 0.5],
+              ["semestersCompleted", "이수학기", "학기", ["scholarships"], 20, 1],
+              ["lastSemesterCredits", "직전 학기 학점", "학점", ["scholarships"], 40, 0.5],
             ] as const
-          ).map(([k, l, u, f, max]) => (
+          ).map(([k, l, u, f, max, step]) => (
             <label key={k} className="rounded-xl bg-surface-2 p-3">
               <span className="flex items-center gap-2 text-[13px] font-semibold text-muted">
                 {l} <UsedBy small f={f} />
                 <SourceChip s={source(k)} />
               </span>
               <span className="mt-1 flex items-baseline gap-1">
-                <NumField label={l} max={max} value={p[k]} onCommit={(v) => void update({ [k]: v })} />
+                <NumField label={l} max={max} step={step} value={p[k]} onCommit={(v) => void update({ [k]: v })} />
                 <span className="text-[13px] text-faint">{u}</span>
               </span>
             </label>
@@ -426,7 +428,7 @@ export function ProfileSettings() {
       </section>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button type="button" className="btn btn-ghost text-danger-text" disabled={!doc.exists} onClick={() => setConfirmClear(true)}>
+        <button type="button" className="btn btn-ghost text-danger-text" disabled={!doc.exists && !hasCourses} onClick={() => setConfirmClear(true)}>
           내 정보 전부 지우기
         </button>
         <button
@@ -470,7 +472,7 @@ export function ProfileSettings() {
                 try {
                   await api.deleteProfile();
                   await refresh();
-                  toast("프로필을 지웠습니다");
+                  toast("내 정보를 지웠습니다");
                 } catch (e) {
                   toast(`지우지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, { tone: "error" });
                 }
@@ -481,7 +483,18 @@ export function ProfileSettings() {
           </>
         }
       >
-        <p className="text-[14px] text-muted">소속·입학년도·학년·성적·장학용 정보가 이 PC 에서 바로 지워집니다. 학사일정 &lsquo;내 해당&rsquo; 판정과 졸업요건 기준도 비워집니다.</p>
+        <div className="space-y-2 text-[14px] text-muted">
+          <p>아래 정보가 이 PC 에서 바로 지워지고, 되돌릴 수 없습니다.</p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>
+              <b>프로필</b> — 소속 · 입학년도 · 이수유형 · 학년 · 학적 · 평점 · 학점 · 관심사 · 장학용 정보
+            </li>
+            <li>
+              <b>졸업요건</b> — 가져온 이수 과목과 성적, 직접 넣은 과목, 고쳐 둔 과목 구분, 졸업인증 표시, 기준 수정본, 내 계획
+            </li>
+          </ul>
+          <p>일정 · 출결 · 과제 같은 다른 기록과 학교 로그인 정보는 그대로 남습니다. 과목은 학사정보시스템에서 다시 가져올 수 있습니다.</p>
+        </div>
       </Modal>
     </SettingsShell>
   );

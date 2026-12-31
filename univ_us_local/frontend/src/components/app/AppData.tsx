@@ -152,6 +152,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const running = !!status?.sync.running;
   const academicRunning = !!status?.academic?.sync?.running;
   const loginRunning = !!status?.eclass?.login?.running;
+  const rereading = !!(status?.scholarship?.rereading || status?.activity?.rereading); // 몇 초 뒤면 건수가 나온다
   const prev = useRef({ running, academicRunning, loginRunning });
   useEffect(() => {
     const id = window.setInterval(
@@ -195,10 +196,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           setError(e instanceof Error ? e.message : String(e));
         }
       },
-      running || academicRunning || loginRunning ? 3000 : 60_000,
+      running || academicRunning || loginRunning || rereading ? 3000 : 60_000,
     );
     return () => window.clearInterval(id);
-  }, [running, academicRunning, loginRunning, refresh, refreshAcademic, toast]);
+  }, [running, academicRunning, loginRunning, rereading, refresh, refreshAcademic, toast]);
 
   // 내가 체크함·소요시간 — 화면을 먼저 바꾸고(낙관적) 실패하면 되돌린다 (Frontend-Route 11-4)
   const patchAssignment = useCallback(

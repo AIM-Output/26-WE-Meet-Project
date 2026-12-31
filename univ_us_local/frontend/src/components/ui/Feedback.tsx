@@ -44,7 +44,7 @@ export function Banner({
   );
 }
 
-export type SyncTone = "ok" | "running" | "retry" | "login" | "partial" | "failed";
+export type SyncTone = "ok" | "running" | "retry" | "login" | "partial" | "quiet" | "failed";
 
 /** 동기화 상태 띠 — 정상(숨김) / 진행 중 / 로그인·일부 확인(노랑) / 실패(빨강) */
 export function SyncBanner({ state, children, action }: { state: SyncTone; children: ReactNode; action?: ReactNode }) {
@@ -56,24 +56,46 @@ export function SyncBanner({ state, children, action }: { state: SyncTone; child
       </Banner>
     );
   return (
-    <Banner tone={state === "login" || state === "partial" ? "warn" : "danger"} action={action}>
+    <Banner tone={state === "failed" ? "danger" : "warn"} action={action}>
       {children}
     </Banner>
   );
 }
 
+/** 다른 게시판은 되는데 잇달아 못 읽는 게시판 — '새 공지 없음'과 가른다 (장학 · 대외활동 목록 위) */
+export function BrokenBoards({ boards, onShow }: { boards: { name: string }[] | undefined; onShow: () => void }) {
+  if (!boards?.length) return null;
+  const rest = boards.length - 2;
+  return (
+    <Banner
+      tone="warn"
+      action={
+        <button type="button" className="btn btn-sm" onClick={onShow}>
+          원천 보기
+        </button>
+      }
+    >
+      읽지 못하고 있는 게시판이 있습니다: {boards.slice(0, 2).map((b) => b.name).join(", ")}
+      {rest > 0 ? ` 외 ${rest}곳` : ""}. 새 공지가 올라와도 여기에 나오지 않으니 그 게시판에서 직접 확인하세요.
+    </Banner>
+  );
+}
+
+/** `as="h1"` 은 화면 전체가 빈 화면일 때(없는 주소) — 그 화면의 제목이 된다 */
 export function EmptyState({
   icon,
   title,
   children,
   action,
   compact,
+  as: Title = "p",
 }: {
   icon?: ReactNode;
   title: ReactNode;
   children?: ReactNode;
   action?: ReactNode;
   compact?: boolean;
+  as?: "p" | "h1";
 }) {
   return (
     <div
@@ -82,7 +104,7 @@ export function EmptyState({
       }`}
     >
       {icon && <span className={`text-faint ${compact ? "[&>svg]:size-7" : "[&>svg]:size-10"}`}>{icon}</span>}
-      <p className={`font-semibold text-text ${compact ? "text-[14px]" : "text-[15px]"}`}>{title}</p>
+      <Title className={`font-semibold text-text ${compact ? "text-[14px]" : "text-[15px]"}`}>{title}</Title>
       {children && <p className="max-w-md text-[13px] text-muted">{children}</p>}
       {action && <div className="mt-1 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
@@ -107,7 +129,7 @@ export function ErrorPanel({ message = "불러오지 못했습니다", onRetry }
 
 export function SkeletonList({ rows = 6 }: { rows?: number }) {
   return (
-    <div className="space-y-2" aria-busy="true" aria-label="불러오는 중">
+    <div className="space-y-2" role="status" aria-label="불러오는 중">
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="flex items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3">
           <div className="skeleton size-8 rounded-full" />
@@ -124,7 +146,7 @@ export function SkeletonList({ rows = 6 }: { rows?: number }) {
 
 export function SkeletonCards({ count = 3, className = "" }: { count?: number; className?: string }) {
   return (
-    <div className={`grid gap-3 ${className}`} aria-busy="true" aria-label="불러오는 중">
+    <div className={`grid gap-3 ${className}`} role="status" aria-label="불러오는 중">
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="card space-y-3 p-4">
           <div className="skeleton h-4 w-2/5" />
