@@ -164,7 +164,7 @@ _SCHEDULE_WORDS = re.compile(
 _CONDITION_AFTER = re.compile(r"^\s*(?:까지|이전|이후|부터)?\s*(?:인|의|에|이)?\s*(?:자|학생|분)(?:\b|[\s,.)])")
 _CONDITION_SENT = re.compile(
     r"^\s*(?:까지|이전|이후|부터|기준|현재)?\s*[^.|]{0,14}?(?:만료|해당|재학|재적|이수|취득|입학|졸업|경과|출생)[^.|]{0,6}?"
-    r"(?:인|한|된|하는|중인)?\s*(?:자|학생|사람|분|경우)(?![가-힣])")
+    r"(?:인|한|된|하는|중인)?\s*(?:자|학생|사람|분|경우)(?:까지|부터|만|는|은|이|에|의)?(?![가-힣])")   # '2027. 3. 21. 휴학 만료인 자까지'
 # 일정이 아닌 날짜의 이름표 — 기준일·작성일·만료일, 그리고 '관련: 한국장학재단 국가장학실-4991(2026.11.17.)' 같은 근거 문서
 _NOT_SCHEDULE_LABEL = re.compile(r"(?:기준일?|현재|작성일|게시일|공고일|수정일|개정일?|제정일?|생년월일|입학일|전역일|만료일?)\s*$"
                                  r"|^(?:관련|근거|관련\s*근거|참조|출처)\s*[:：]|-\s*\d{3,}$")
@@ -836,7 +836,7 @@ def from_post(post, cfg: dict, extra: Optional[list[tuple[str, str]]] = None, to
         for piece in _line_pieces(seg, ctx):
             emit(piece, seg)
 
-    out = _dedupe(found)
+    out = _dedupe(found, head)
     if not out and post.image_only:
         ocr_texts = [t for o, t in extra if o == "ocr"]
         read = any(len(re.sub(r"\s", "", t)) >= 40 for t in ocr_texts)
@@ -851,7 +851,10 @@ def from_post(post, cfg: dict, extra: Optional[list[tuple[str, str]]] = None, to
     return out
 
 
-def _dedupe(found: list[_Found]) -> list[Candidate]:
+_ONLY_PAREN = re.compile(r"\([^()]{1,20}\)")
+
+
+def _dedupe(found: list[_Found], head: str = "") -> list[Candidate]:
     def better(a: _Found, b: _Found) -> _Found:
         ka = (_ORIGIN_RANK.get(a.origin, 9), -a.cand.confidence, a.order)
         kb = (_ORIGIN_RANK.get(b.origin, 9), -b.cand.confidence, b.order)
@@ -900,6 +903,16 @@ def _dedupe(found: list[_Found]) -> list[Candidate]:
         if f.kind == "topic" and f.cand.start in lab_start:
             continue
         out.append(f.cand)
+    # 5) 제 이름이 없는 일정(이름 = 공지 제목, 또는 '(미등록)' 뿐)이 제 이름이 있는 일정과 기간·시각까지 같으면 같은 일정이다 —
+    #    남기면 같은 알림이 두 번 온다. 혼자 남은 '(미등록)' 에는 공지 제목을 붙인다
+    def nameless(c: Candidate) -> bool:
+        return bool(_ONLY_PAREN.fullmatch(c.title)) or (bool(head) and normalize_title(c.title) == normalize_title(head))
+
+    named_when = {when(c) for c in out if not nameless(c)}
+    out = [c for c in out if not (nameless(c) and when(c) in named_when)]
+    for c in out:
+        if head and _ONLY_PAREN.fullmatch(c.title):
+            c.title = f"{head} {c.title}"[:80]
     return _collapse_floods(out)
 
 

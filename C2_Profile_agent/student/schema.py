@@ -29,11 +29,23 @@ class Invalid(ValueError):
 
 def _int(lo: int, hi: int) -> Callable[[Any], int]:
     def f(v: Any) -> int:
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or int(v) != v:
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
             raise Invalid(f"정수여야 합니다: {v!r}")
-        if not lo <= int(v) <= hi:
+        if not lo <= v <= hi:                       # 범위부터 — NaN·무한대는 int() 가 오류를 낸다
             raise Invalid(f"{lo}~{hi} 사이여야 합니다: {v}")
+        if int(v) != v:
+            raise Invalid(f"정수여야 합니다: {v!r}")
         return int(v)
+    return f
+
+
+def _credits(hi: int) -> Callable[[Any], Any]:
+    """학점 — 0.5학점 과목이 있어 반 학점까지 받는다 (2026-12-31). 딱 떨어지면 정수로 둔다(98.0 → 98)."""
+    def f(v: Any) -> Any:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= hi:
+            raise Invalid(f"0~{hi} 사이의 숫자여야 합니다: {v!r}")
+        n = round(float(v), 1)
+        return int(n) if n == int(n) else n
     return f
 
 
@@ -48,13 +60,12 @@ def _choice(options: tuple) -> Callable[[Any], Any]:
 def _gpa(v: Any) -> dict:
     if not isinstance(v, dict):
         raise Invalid("평점은 {value, scale, basis} 입니다")
-    scale = float(v.get("scale") or 4.5)
-    if scale not in GPA_SCALES:
-        raise Invalid(f"평점 만점은 {', '.join(map(str, GPA_SCALES))} 중 하나입니다")
     try:
-        value = float(v["value"])
+        scale, value = float(v.get("scale") or 4.5), float(v["value"])
     except (KeyError, TypeError, ValueError) as e:
         raise Invalid("평점 값이 없습니다") from e
+    if scale not in GPA_SCALES:
+        raise Invalid(f"평점 만점은 {', '.join(map(str, GPA_SCALES))} 중 하나입니다")
     if not 0 <= value <= scale:
         raise Invalid(f"평점은 0~{scale} 사이여야 합니다")
     basis = str(v.get("basis") or "전체")[:20]
@@ -120,8 +131,8 @@ FIELDS: dict[str, tuple[str, Callable[[Any], Any], tuple[str, ...], str, str]] =
     "semestersCompleted": ("academic", _int(0, 20), ("F11",), "이수 학기", ""),
     "gpa": ("academic", _gpa, ("F2", "F11"), "평점", ""),
     "lastSemesterGpa": ("academic", _gpa, ("F3", "F11"), "직전 학기 평점", ""),
-    "earnedCredits": ("academic", _int(0, 400), ("F2", "F11"), "취득 학점", ""),
-    "lastSemesterCredits": ("academic", _int(0, 40), ("F11",), "직전 학기 학점", ""),
+    "earnedCredits": ("academic", _credits(400), ("F2", "F11"), "취득 학점", ""),
+    "lastSemesterCredits": ("academic", _credits(40), ("F11",), "직전 학기 학점", ""),
     "incomeBracket": ("sensitive", _int(0, 10), ("F11",), "학자금 지원구간",
                       "국가장학금·소득 연계 장학의 자격 판정에만 씁니다"),
     "residenceRegion": ("sensitive", _choice(REGIONS), ("F11",), "거주 지역", "지자체 장학(주소지 요건) 판정에만 씁니다"),

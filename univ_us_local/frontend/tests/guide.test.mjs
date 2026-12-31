@@ -26,6 +26,8 @@ const SCREEN = new Set([
   // 공부 캘린더는 백엔드가 주는 따로 만든 화면, 트레이 메뉴는 데스크톱 껍데기에 있다
   ...[...root('F5_Test_agent/web/study_calendar.html').matchAll(/>([^<>{}]+)</g)].map((m) => tidy(m[1])),
   ...[...root('desktop/src-tauri/src/main.rs').matchAll(/"([^"\n]*)"/g)].map((m) => tidy(m[1])),
+  // 휴대폰에서 여는 화면은 서버가 준다
+  ...[...root('server/public/m/index.html').matchAll(/>([^<>{}]+)</g)].map((m) => tidy(m[1])),
 ]);
 
 /** 주제 안의 모든 글 — [자리, 글] */
@@ -159,6 +161,13 @@ test('학생이 칠 법한 말로 찾는다', () => {
   within('휴강', 'attendance#canceled');
   within('F', 'attendance#read', 8);
   within('앱 삭제', 'data#uninstall');
+  within('휴대폰 연결', 'phone#connect', 1);
+  within('아이폰 알림', 'phone#iphone', 1);
+  within('핸드폰으로 알림 받기', 'phone#connect');
+  within('휴대폰 분실', 'phone#cut', 1);
+  within('휴대폰에서 일정 보기', 'phone#see', 1);
+  within('휴대폰에 과제만 올리기', 'phone#pick');
+  within('개인정보 서버', 'phone#pick');
   assert.equal(places('출결')[0], 'attendance');
   assert.deepEqual(places(''), []);
   assert.deepEqual(places('   '), []);
@@ -190,6 +199,9 @@ test('처음 설정이 어디까지 됐는지 실제 상태로 센다', () => {
   const done = setupSteps(ready);
   assert.equal(setupLeft(done), 0, '대화 모델은 선택이라 세지 않는다');
   assert.equal(done.find((s) => s.key === 'model').done, false);
+  assert.equal(done.find((s) => s.key === 'phone').done, false, '휴대폰도 선택이다');
+  const linked = setupSteps({...ready, status: {...ready.status, phone: {available: true, phones: 1}}});
+  assert.equal(linked.find((s) => s.key === 'phone').done, true);
   const half = setupSteps({...ready, academicTask: {available: true, registered: false}});
   assert.equal(half.find((s) => s.key === 'schedule').done, false, '두 예약을 모두 켜야 끝');
   const expired = setupSteps({...ready, status: {...ready.status, eclass: {...ready.status.eclass, needLogin: true}}});

@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import sys
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -121,12 +122,11 @@ def build_router(get_courses: Optional[CoursesGetter] = None) -> APIRouter:
             if written == 0:
                 raise HTTPException(422, "빈 파일입니다")
             tmp.replace(dest)
-        except HTTPException:
-            tmp.unlink(missing_ok=True)
-            raise
         except OSError as e:
-            tmp.unlink(missing_ok=True)
-            raise HTTPException(500, f"파일을 저장하지 못했습니다: {e}")
+            print(f"textbook: 직접 추가한 파일을 저장하지 못함 — {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            raise HTTPException(500, "파일을 저장하지 못했습니다 — 저장 공간이 남아 있는지 확인하고 다시 추가해 주세요") from e
+        finally:
+            tmp.unlink(missing_ok=True)      # 올리는 도중에 창을 닫아도 받다 만 파일을 남기지 않는다 — 자료 목록에 '….pdf.part' 로 남았다 (2026-12-31)
         material = await run_in_threadpool(finish)
         return {"material": material, "updatedAt": material["addedAt"]}
 

@@ -59,6 +59,8 @@ import type { SchDetail, SchHistory, SchOverview, SchProgress, SchSource, SchSou
 import type { ActDetail, ActGrade, ActHistory, ActOverview, ActProgress, ActSources, ActSync } from "./activities";
 import type { DeptEntry, ImportState, JobState, MasterSummary, ProfileDoc, ProfilePatch } from "./profile";
 import type { AcademicSchedule, AcademicSync, CalEvent, Course, NotificationList, SourceRowApi, SourcesResponse, Status, SyncState, UserEventInput } from "./types";
+import type { PhoneCode, PhonePick, PhoneView } from "./phone";
+import type { Autofill, RoomInput, RoomView, Slots, TeamCard, TeamView } from "./team";
 import type { ChatEngine, ChatExternal, ChatLocalModel, ChatMsg, ChatProbe, ChatStatus, ChatTurn, PreviewEdits } from "./chat";
 
 // 개발 모드(npm run dev)에서는 next.config.ts 의 rewrites 가 /api → 127.0.0.1:8020 으로 넘기고,
@@ -79,11 +81,14 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* ignore */
     }
-    throw new Error(typeof detail === "string" ? detail : `${res.status} ${JSON.stringify(detail)}`);
+    throw Object.assign(new Error(typeof detail === "string" ? detail : `${res.status} ${JSON.stringify(detail)}`), { status: res.status });
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
+
+/** 실패한 요청의 HTTP 상태 — 요청이 아예 닿지 못했으면 null */
+export const statusOf = (e: unknown): number | null => (e instanceof Error && typeof (e as { status?: unknown }).status === "number" ? (e as unknown as { status: number }).status : null);
 
 const enc = encodeURIComponent;
 /** 빈 값을 뺀 쿼리 문자열. semester 는 어디서나 같은 뜻이다 — 비우면 지금 학기, 'all' 은 전부, 학기 id 면 그 학기 (G8) */
@@ -132,6 +137,40 @@ export const api = {
   readFeed: (body: { ids?: string[]; read?: boolean; all?: boolean; semester?: string | null }) => req<FeedSummary & { updated: number }>("/eclass/feed/read", json("POST", body)),
   feedSettings: () => req<FeedSettings>("/eclass/feed/settings"),
   putFeedSettings: (body: Partial<FeedSettings>) => req<FeedSettings>("/eclass/feed/settings", json("PUT", body)),
+
+  // C5 휴대폰 (Frontend-Route 21절) — 서버에 물어 지금 연결된 휴대폰과, 코드를 넣고 기다리는 휴대폰까지 받는다
+  phone: () => req<PhoneView>("/phone?live=1"),
+  /** 휴대폰에서 볼 것 바꾸기 — 처음에는 동의(agree)가 함께 가야 한다. 끈 것은 서버에서 바로 지워진다 */
+  putPhonePicks: (picks: PhonePick[], agree = false) => req<PhoneView>("/phone/picks", json("PUT", { picks, agree })),
+  newPhoneCode: () => req<PhoneCode>("/phone/code", { method: "POST" }),
+  cancelPhoneCode: () => req<{ ok: boolean }>("/phone/code", { method: "DELETE" }),
+  allowPhone: (check: string) => req<PhoneView>("/phone/allow", json("POST", { check })),
+  testPhone: () => req<{ sent: number; failed: number }>("/phone/test", { method: "POST" }),
+  disconnectPhone: (id: string) => req<PhoneView>(`/phone/${enc(id)}`, { method: "DELETE" }),
+  /** 모두 끊고 서버에서 지우기 — 동의도 지운다 */
+  forgetPhones: () => req<PhoneView>("/phone", { method: "DELETE" }),
+
+  // F16 팀플 (Frontend-Route 18절) — 방과 되는 시간은 유니버스 서버에 있다. 방에 들어가기 전에는 서버에 묻지 않는다
+  team: () => req<TeamView>("/team?live=1"),
+  /** 처음 방을 만들거나 들어갈 때는 동의(agree)가 함께 가야 한다 */
+  createTeamRoom: (body: RoomInput & { me: TeamCard; agree: boolean }) => req<RoomView>("/team/rooms", json("POST", body)),
+  joinTeamRoom: (body: { code: string; me: TeamCard; agree: boolean }) => req<RoomView>("/team/join", json("POST", body)),
+  teamRoom: (id: string) => req<RoomView>(`/team/rooms/${enc(id)}`),
+  /** 내 되는 시간 내기 — null 이면 낸 것을 거둔다 */
+  putTeamSlots: (id: string, slots: Slots | null) => req<RoomView>(`/team/rooms/${enc(id)}/slots`, json("PUT", { slots })),
+  /** 내 일정에서 비어 있는 칸 — 이 PC 안에서 계산하고 서버에 보내지 않는다 */
+  teamAutofill: (id: string) => req<Autofill>(`/team/rooms/${enc(id)}/autofill`, { method: "POST" }),
+  putTeamCard: (id: string, card: TeamCard) => req<RoomView>(`/team/rooms/${enc(id)}/me`, json("PUT", card)),
+  leaveTeamRoom: (id: string) => req<TeamView>(`/team/rooms/${enc(id)}/me`, { method: "DELETE" }),
+  confirmTeamTime: (id: string, body: { date: string; start: number; length: number; place: string; note: string }) =>
+    req<RoomView>(`/team/rooms/${enc(id)}/confirmed`, json("PUT", body)),
+  unconfirmTeamTime: (id: string) => req<RoomView>(`/team/rooms/${enc(id)}/confirmed`, { method: "DELETE" }),
+  patchTeamRoom: (id: string, body: { name?: string; length?: number }) => req<RoomView>(`/team/rooms/${enc(id)}`, json("PATCH", body)),
+  newTeamCode: (id: string) => req<RoomView>(`/team/rooms/${enc(id)}/code`, { method: "POST" }),
+  kickTeamMember: (id: string, memberId: string) => req<RoomView>(`/team/rooms/${enc(id)}/members/${enc(memberId)}`, { method: "DELETE" }),
+  closeTeamRoom: (id: string) => req<TeamView>(`/team/rooms/${enc(id)}`, { method: "DELETE" }),
+  /** 모든 방에서 나가고 서버에서 내 것을 지운다 — 동의와 이름표도 지운다 */
+  forgetTeam: () => req<TeamView>("/team", { method: "DELETE" }),
 
   // F1 학사일정 (Frontend-Route 6-9)
   academic: () => req<AcademicOverview>("/academic/events"),

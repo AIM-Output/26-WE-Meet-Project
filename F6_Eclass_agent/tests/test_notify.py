@@ -3,7 +3,9 @@ from datetime import datetime
 
 from conftest import NOW, FakePush, assign, write_data
 
+from eclass import config as C
 from eclass import notify, reconcile, service
+from eclass import runs as R
 
 
 def test_fire_times_rules():
@@ -46,6 +48,25 @@ def test_no_flood_for_items_seen_late(db):
     assert notify._deliver_reminders(db, p, datetime(2026, 9, 30, 9, 5)) == 1
     assert list(p.rows) == ["dl:1:d1:202609300900"]
     assert p.rows["dl:1:d1:202609300900"]["missed"] is False
+
+
+def test_planned_notices_are_exactly_what_will_be_delivered(db):
+    """휴대폰에 미리 맡기는 알림(C5) — 나중에 배달될 줄과 id · 글 · 시각이 같아야 PC 를 켰을 때 두 번 울리지 않는다."""
+    _setup(db, assign(1, "2026-10-01 23:59"), assign(2, "2026-10-02 23:59", submitted="제출 완료"), assign(3, "2026-10-05 07:30"))
+    plan = {p["id"]: p for p in notify.planned_notices(db, NOW, datetime(2026, 11, 1))}
+    assert {nid.split(":")[1] for nid in plan} == {"1", "3"}    # 제출한 것은 없다
+    first = plan["dl:1:d1:202609300900"]
+    assert first["until"] == datetime(2026, 10, 1, 23, 59) and first["title"] == "D-1 · 과제1"
+    assert notify.planned_notices(db, NOW, datetime(2026, 9, 29)) == []
+    p = FakePush()
+    notify._deliver_reminders(db, p, NOW)
+    before = set(p.rows)
+    assert before and not before & plan.keys()
+    for t in sorted(x["at"] for x in plan.values()):
+        notify._deliver_reminders(db, p, t)
+    assert p.rows.keys() - before == plan.keys()
+    for nid, x in plan.items():
+        assert (p.rows[nid]["title"], p.rows[nid]["body"]) == (x["title"], x["body"])
 
 
 def test_past_due_gets_nothing(db):
@@ -118,3 +139,21 @@ def test_new_bundle_skips_items_already_done_or_past(db):
 def test_when_text_midnight():
     assert notify._when(datetime(2026, 10, 5, 0, 0)) == "10/4(일) 24:00"
     assert notify._when(datetime(2026, 10, 4, 23, 59)) == "10/4(일) 23:59"
+
+
+def test_long_outage_is_told_once(db, state, monkeypatch):
+    """실행 이력은 최근 것만 남는다 — 오래 실패하면 '첫 실패'가 계속 뒤로 밀려, 수집할 때마다 같은 알림이 새 알림으로 울렸다 (2026-12-31)."""
+    monkeypatch.setattr(C, "RUNS_KEEP", 40)
+    p = FakePush()
+
+    def fail(n, first=0):
+        for i in range(first, first + n):
+            R.append_run(_run(f"2026-10-{1 + i // 6:02d}T{i % 6 * 4:02d}:00:00", 2, error="로그인이 풀렸습니다"))
+            notify.deliver(db, p, NOW)
+    R.append_run(_run("2026-09-30T20:00:00", 0))
+    fail(100)
+    assert sorted(k.split(":")[1] for k in p.rows) == ["login", "streak"]
+    R.append_run(_run("2026-10-17T16:00:00", 0))
+    notify.deliver(db, p, NOW)
+    fail(1, first=101)
+    assert len(p.rows) == 3                                      # 다시 되다가 또 풀리면 새로 알린다

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import json
+import sys
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
@@ -147,6 +148,11 @@ def exams(deps: Deps) -> dict:
     return got if isinstance(got, dict) else {}
 
 
+def exam_unsure(e: dict) -> str:
+    """날짜가 확정되지 않은 시험 — '확인 필요'(공지에서 읽었지만 확실하지 않음) · '예상'(앱이 잡아 둔 날짜). 확정이면 빈 글 (F9-R25, 2026-12-31)."""
+    return "확인 필요" if e.get("needsReview") else "예상" if e.get("isAuto") else ""
+
+
 def graduation(deps: Deps) -> dict:
     got = safe(deps.graduation, {})
     return got if isinstance(got, dict) else {}
@@ -158,7 +164,8 @@ def start_sync(deps: Deps) -> Optional[dict]:
     try:
         return deps.start_sync() or {}
     except Exception as e:                              # noqa: BLE001
-        return {"running": False, "error": f"{type(e).__name__}: {e}"}
+        print(f"[대화] e클래스 수집을 띄우지 못함 — {e!r}", file=sys.stderr, flush=True)
+        return {"running": False, "error": "앱을 껐다 켠 뒤 다시 해 보세요"}
 
 
 def route_of(route: Any) -> Optional[tuple[str, str]]:

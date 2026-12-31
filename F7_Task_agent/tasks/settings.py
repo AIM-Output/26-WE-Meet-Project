@@ -101,7 +101,8 @@ def load() -> dict:
             out["safetyFactor"] = _num(raw["safetyFactor"], "안전계수", *C.SAFETY_RANGE)
     except Invalid:
         pass
-    for k, v in (raw.get("defaultHours") or {}).items():
+    hours = raw.get("defaultHours")
+    for k, v in (hours if isinstance(hours, dict) else {}).items():
         if k in C.KINDS:
             try:
                 out["defaultHours"][k] = _num(v, f"{C.KINDS[k]['label']} 기본 시간", *C.DEFAULT_HOURS_RANGE)

@@ -1,9 +1,11 @@
 """API — 라우터를 작은 FastAPI 앱에 붙여 부른다 (대시보드와 같은 방식)."""
+import threading
+
 from conftest import PROFILE, add_notice
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from scholarship import api, store
+from scholarship import api, service, store
 
 FULL = ("1. 지원자격: 본교 2학년 이상 재학생\n2. 성적기준: 직전학기 평점 3.0/4.5 이상\n"
         "3. 신청기간: 2026. 10. 1.(수) ~ 2099. 10. 20.(월) 18:00\n4. 제출서류: 장학금 신청서 1부\n")
@@ -50,6 +52,22 @@ def test_sources_endpoint():
     r = c.patch("/api/scholarships/sources/greenbio", json={"enabled": True}).json()
     assert r["enabled"] and r["userSet"]
     assert c.patch("/api/scholarships/sources/nope", json={"enabled": True}).status_code == 404
+
+
+def test_first_status_after_an_update_does_not_wait(monkeypatch):
+    """새 버전으로 바꾼 뒤 처음 — 모아 둔 공지를 다시 읽는 동안에도 첫 화면은 바로 답을 받는다 (2026-12-31)."""
+    with store.connect() as con:
+        add_notice(con, "www:1", "[장학안내] [(재)좋은장학재단] 장학생 선발", FULL)
+        con.execute("UPDATE notices SET extract_ver = 0")
+    gate, real = threading.Event(), service._build
+    monkeypatch.setattr(service, "_build", lambda row: gate.wait(10) and real(row))
+    monkeypatch.setattr(api, "_reread", store.Rereader(store.connect, service.stale, service.refresh))
+    st = api.status_summary(lambda: dict(PROFILE))
+    assert st["available"] and st["rereading"] and "eligible" not in st and "sync" in st and api.rereading()
+    gate.set()
+    api._reread._thread.join(10)
+    st = api.status_summary(lambda: dict(PROFILE))
+    assert st["eligible"] == 1 and "rereading" not in st and not api.rereading()
 
 
 def test_status_summary_with_push():

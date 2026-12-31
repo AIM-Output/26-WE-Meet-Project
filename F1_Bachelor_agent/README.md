@@ -19,7 +19,7 @@ F1_Bachelor_agent/
 │   ├── register.py           병합·중복·날짜 변경 감지·원문 삭제
 │   ├── service.py            화면이 받는 모양(AcademicEvent)·상태·사용자 조작(승인·숨김·메모·알림)
 │   ├── audience.py           '내 해당' 판정 (프로필 비교)
-│   ├── notify.py             알림 시점 계산·배달·놓친 알림 · push()(다른 기능이 알림 센터에 바로 넣기 — F3 출결 경고)
+│   ├── notify.py             알림 시점 계산·배달·놓친 알림 · push()(다른 기능이 알림 센터에 바로 넣기 — F3 출결 경고) · planned()·since()(휴대폰에 맡길 것, C5)
 │   ├── store.py              SQLite (표준 라이브러리만)
 │   ├── pipeline.py           수집 한 번 (잠금·원천별 기록)
 │   ├── runner.py             대시보드 버튼 → `-m bachelor sync` 백그라운드 실행 · 예약 수집 등록

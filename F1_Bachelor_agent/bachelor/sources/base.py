@@ -35,6 +35,12 @@ class FormatChanged(SourceError):
     reason = "형식 변경 의심"
 
 
+class NotOpen(SourceError):
+    """서버가 답은 했는데 그 글(목록)을 주지 않음 — 지웠거나 막힌 글(4xx) · 제목도 본문도 없는 '점검 중' 화면.
+    글 하나가 이러면 그 글만 건너뛴다(예전에 읽은 일정은 그대로 둔다). 접속 자체가 안 되는 것과는 다르다."""
+    reason = "글을 열지 못했습니다"
+
+
 class NeedsProfile(SourceError):
     """내 소속 원천(③·④)인데 프로필에 단과대학·학과가 없음 — 실패가 아니라 '대기'."""
     reason = "프로필에 소속이 없습니다"
@@ -64,6 +70,7 @@ class Http:
         self.retry_waits = retry_waits
         self._last = 0.0
         self.count = 0
+        self.lost = 0                 # 접속 문제로 끝내 못 받은 첨부·이미지 수 — 늘었으면 그 글은 다 읽은 것이 아니다(pipeline.run_board)
 
     def _throttle(self) -> None:
         wait = self.interval - (time.monotonic() - self._last)
@@ -88,7 +95,7 @@ class Http:
                 return r
             except requests.HTTPError as e:
                 if e.response is not None and 400 <= e.response.status_code < 500:
-                    raise SourceError(f"HTTP {e.response.status_code}: {url}") from e
+                    raise NotOpen(f"HTTP {e.response.status_code}: {url}") from e
                 last = e
             except requests.RequestException as e:
                 last = e
@@ -98,22 +105,52 @@ class Http:
         return BeautifulSoup(self.get(url).text, "lxml")
 
     def download(self, url: str, max_mb: int = C.MAX_ATTACH_MB) -> Optional[bytes]:
-        """첨부 파일 내용. HTML 응답(로그인 페이지 등)·용량 초과면 None."""
-        self._throttle()
-        try:
-            with self.s.get(url, timeout=C.HTTP_TIMEOUT, stream=True) as r:
-                r.raise_for_status()
-                if r.headers.get("content-type", "").startswith("text/html"):
-                    return None
-                limit = max_mb * 1024 * 1024
-                buf = bytearray()
-                for chunk in r.iter_content(64 * 1024):
-                    buf.extend(chunk)
-                    if len(buf) > limit:
+        """첨부 파일 내용. HTML 응답(로그인 페이지 등)·용량 초과·없는 파일(4xx)이면 None — 다시 받아도 같다.
+        접속이 끊긴 것이면 한 번 더 받아 보고, 그래도 안 되면 None 과 함께 lost 를 올린다 — 다음 수집에서 그 글을 다시 읽는다."""
+        for attempt in range(2):
+            if attempt:
+                time.sleep(self.retry_waits[0] if self.retry_waits else 0)
+            self._throttle()
+            try:
+                with self.s.get(url, timeout=C.HTTP_TIMEOUT, stream=True) as r:
+                    if 400 <= r.status_code < 500 or r.headers.get("content-type", "").startswith("text/html"):
                         return None
-                return bytes(buf)
-        except requests.RequestException:
-            return None
+                    r.raise_for_status()
+                    limit = max_mb * 1024 * 1024
+                    buf = bytearray()
+                    for chunk in r.iter_content(64 * 1024):
+                        buf.extend(chunk)
+                        if len(buf) > limit:
+                            return None
+                    return bytes(buf)
+            except requests.RequestException:
+                continue
+        self.lost += 1
+        return None
+
+
+def list_page(http: Http, url: str, page: int) -> Optional[BeautifulSoup]:
+    """목록 한 쪽. 둘째 쪽부터는 못 받아도(None) 앞쪽에서 읽은 글로 계속한다 — 첫 쪽까지 버리지 않게."""
+    try:
+        return http.soup(url)
+    except SourceError:
+        if page == 1:
+            raise
+        return None
+
+
+def check_rows(rows: list, found: int, page: int) -> None:
+    """목록 표는 있는데 글을 하나도 못 읽었다 — 줄 모양이 바뀐 것이다(그냥 두면 '글 0건'으로 조용히 넘어간다).
+    칸이 하나뿐인 '등록된 글이 없습니다' 줄은 빈 게시판이라 괜찮다."""
+    if page == 1 and not found and any(len(tr.find_all("td")) >= 3 for tr in rows):
+        raise FormatChanged("게시판 목록은 열렸는데 글을 하나도 읽지 못했습니다")
+
+
+def check_opened(*parts) -> None:
+    """상세 화면의 제목·본문 자리가 하나도 없으면 글이 아니다 — '점검 중' 안내를 정상 응답(200)으로 주는 때가 있다.
+    그대로 읽으면 내용이 빈 글이 되어 그 글에서 뽑아 둔 일정이 지워진다."""
+    if all(p is None for p in parts):
+        raise NotOpen("글 내용이 없습니다 (점검 중이거나 홈페이지 모양이 바뀌었습니다)")
 
 
 _WS = re.compile(r"[ \t 　]+")

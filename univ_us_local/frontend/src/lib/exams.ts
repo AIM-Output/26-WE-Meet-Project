@@ -176,6 +176,10 @@ export interface Exam extends TermMark {
   edited: boolean;
   /** 공지에서 날짜가 바뀌었다 — kind=confirmed 면 임의 일정 자리에 진짜 일정이 처음 나온 것(연기가 아니다) */
   changed: { field: string; from: string; to: string; at: string; kind?: "confirmed" } | null;
+  /** 직접 적은 날짜와 공지의 날짜가 다르다 — 카드가 어느 쪽으로 할지 묻는다 (F5-R03, 2026-12-31). 옛 서버면 없다 */
+  offer?: { date: string; time: string; place: string; noticeTitle: string; noticeUrl: string; text: string } | null;
+  /** 보지 않는다는 공지가 올라왔다 — '맞아요' 대신 그대로 볼지 · 지울지를 묻는다 (2026-12-31) */
+  calledOff?: boolean;
   canDelete: boolean;
   addedAt: string;
   plan: StudyPlan | null;
@@ -283,6 +287,8 @@ export interface ExamInput {
   scopeNote?: string;
   /** 기말고사 범위에 중간고사 범위도 넣는다 (전 범위 시험) — 기본은 중간고사 뒤에 올라온 자료만. 2026-11-28 */
   includeMidterm?: boolean;
+  /** 공지의 다른 날짜에 답한다 — take 공지대로 바꾸기 · keep 적은 날짜 그대로. 이것만 따로 보낸다 (2026-12-31) */
+  offer?: "take" | "keep";
 }
 
 export interface PlanWarning {
@@ -397,6 +403,8 @@ export interface TodayBlock {
   remainingMinutes: number;
   text: string;
   nextExam: NextExam | null;
+  /** 오늘부터 사흘 안의 시험 전부 (2026-12-31) */
+  soon?: NextExam[];
 }
 
 export interface NextExam {
@@ -409,6 +417,26 @@ export interface NextExam {
   place: string;
   dday: number;
   ddayLabel: string;
+  isAuto?: boolean;
+  needsReview?: boolean;
+  /** 날짜가 확정되지 않았다 — '예상'(앱이 임의로 잡았다) · '확인 필요' · 확정이면 '' (2026-12-31). 옛 서버면 없다 */
+  unsure?: string;
+}
+
+/** 시험을 말하는데 날짜를 잡지 못한 공지 · 아는 날짜와 다른 날짜가 나오는 공지 (F5-R02, 2026-12-31) */
+export interface ExamNote {
+  key: string;
+  courseId: string;
+  course: string;
+  color: string;
+  type: ExamType;
+  typeLabel: string;
+  /** 이미 아는 시험의 날짜가 의심스러우면 그 시험 · 새로 넣을 시험이면 '' */
+  examId: string;
+  title: string;
+  url: string;
+  postedAt: string;
+  why: string;
 }
 
 /** 과목별 시험 유무 (2026-10-01) — 모든 과목은 중간·기말을 본다고 두고, 안 보는 과목은 끈다 */
@@ -472,6 +500,8 @@ export interface ExamsOverview {
   review: Exam[]; // 확인 필요 (공지에서 찾았지만 신뢰도가 낮다)
   counts: { total: number; upcoming: number; past: number; review: number; planned: number; behind: number };
   today: TodayBlock;
+  /** 최근 글부터 — 닫거나 그 시험을 넣으면 빠진다. 옛 서버면 없다 */
+  notes?: ExamNote[];
   source: {
     eclass: { available: boolean; manifest: string; stamp: string | null; syncedAt: string | null; note: string };
     materials: { available: boolean; error: string | null; note: string };
@@ -505,9 +535,13 @@ export interface SyncNotices {
   posts: number;
   new: number;
   updated: number;
-  postponed: { examId: string; courseId: string; course: string; type: ExamType; typeLabel: string; from: string; to: string }[];
+  /** review = 확실하지 않은 말로 옮겼다 — 카드가 '확인 필요'다 */
+  postponed: { examId: string; courseId: string; course: string; type: ExamType; typeLabel: string; from: string; to: string; review?: boolean }[];
   /** 임의 일정 자리에 공지의 진짜 일정이 들어왔다 */
-  confirmed?: { examId: string; course: string; type: ExamType; typeLabel: string; from: string; to: string; time: string; planned: boolean }[];
+  confirmed?: { examId: string; course: string; type: ExamType; typeLabel: string; from: string; to: string; time: string; planned: boolean; review?: boolean }[];
+  /** 직접 적은 날짜(from)와 공지의 날짜(to)가 다르다 · 보지 않는다는 공지가 올라왔다 (2026-12-31) */
+  offered?: { examId: string; course: string; typeLabel: string; from: string; to: string }[];
+  dropped?: { examId: string; course: string; typeLabel: string; date: string; quote: string }[];
   hints: { courseId: string; course: string; noticeTitle: string; noticeUrl: string; postedAt: string; why: string }[];
   /** 과목 설정(시험 없음)에 맞춰 발표로 옮기거나 되돌린 줄 */
   moved?: MovedExam[];
@@ -542,6 +576,8 @@ export interface ExamsStatus {
   todayMinutes?: number;
   todayText?: string;
   nextExam?: NextExam | null;
+  /** 오늘부터 사흘 안의 시험 수 (2026-12-31) */
+  soon?: number;
   eclassAvailable?: boolean;
   materialsAvailable?: boolean;
   noticeSyncedAt?: string | null;

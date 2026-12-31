@@ -12,12 +12,13 @@ Tauri 껍데기(`desktop/`)가 로컬 서버 사이드카(`univ_us_local/backend
 ├── DEVELOPMENT.md            ← 지금 보는 문서
 ├── desktop/                  데스크톱 앱 (Tauri 껍데기 + 사이드카 빌드) · 개발 모드 · cli.py — desktop/README.md
 ├── univ_us_local/            앱 안의 대시보드 — backend(FastAPI, 사이드카가 된다) + frontend(Next.js)
-├── server/                   얇은 서버 (Cloudflare Workers + D1, TypeScript) — 남의 데이터가 필요한 기능(F16 팀플부터) · 앱과 따로 배포 — server/README.md
+├── server/                   얇은 서버 (Cloudflare Workers + D1, TypeScript) — 휴대폰(C5) · 팀플 방(F16) · 앱과 따로 배포 — server/README.md
 ├── C0_Platform_agent/        C0 OS 공통 계층(osenv) — Windows·macOS 차이 · 앱 데이터 폴더 · 자식 프로세스 명령
 ├── C1_Calendar_agent/        C1 서비스 캘린더 — 내 일정·할 일 저장 + /api/events (모든 기능이 일정을 여기로 모은다)
 ├── C2_Profile_agent/         C2 내 프로필·학과 목록 (F1·F2·F11·F12 가 같이 씀)
 ├── C3_Login_agent/           C3 학교(SSO) 자동 로그인 — F6·C2·F2 가 같이 씀 · 자동 로그인 정보(DPAPI/키체인)
 ├── C4_Briefing_agent/        C4 브리핑 (요구사항정의서 C4 절) — 모든 기능의 오늘 할 것·임박 마감·새 알림을 모아 하루 한 번 스냅샷
+├── C5_Phone_agent/           C5 휴대폰 (요구사항정의서 C5 절) — 휴대폰 연결 · 고른 종류의 자료와 알림만 추려 서버에 올린다
 ├── F1_Bachelor_agent/        F1 학사일정 자동 등록·알림 (학교 공개 페이지 수집 — 로그인 불필요)
 ├── F2_Graduation_agent/      F2 졸업요건·학점 트래커
 ├── F3_Attendance_agent/      F3 출결·학사경고 예방
@@ -29,11 +30,12 @@ Tauri 껍데기(`desktop/`)가 로컬 서버 사이드카(`univ_us_local/backend
 ├── F9_Chat_agent/            F9 자연어 대화 (Function Calling) — 말로 일정 조회·등록(미리보기 → 확인)·화면 이동·수집 실행
 ├── F11_Scholarship_agent/    F11 장학 공지 매칭 — 학교·부서·사업단·내 학과 장학 게시판 + 상시 장학 안내 (신청서 초안은 2026-11-19 폐기 — 코드에서도 걷어냄)
 ├── F12_Activity_agent/       F12 대외활동 — F11 과 같은 원천에서 장학 외 공지(프로그램·공모전·취업·기자재 대여 …)를 관심사로 가른다 (신청서 초안은 2026-11-19 폐기)
+├── F16_Team_agent/           F16 팀플 일정 조율 (요구사항정의서 F16 절) — 팀플 방 · 되는 시간 · 추천 시간 · 확정된 시간을 캘린더와 알림으로 (방은 서버에 있다)
 ├── 요구사항정의서.md          기능별 요구사항 — 기능 개발 전 먼저 볼 문서
 ├── Frontend-Route.md         화면·라우트·흐름 정의
 ├── WE-Meet_데스크톱앱_맥지원_계획.md   데스크톱 앱 · macOS · 얇은 서버로 가는 단계별 계획과 진행 기록
 ├── Frontend-Figma.md · Frontend-Screens.md   디자인 팀 가이드 · 그릴 화면 목록
-└── .github/workflows/        macos.yml(맥에서 테스트 + 사이드카 빌드) · release.yml(태그 → 설치 파일 → Releases 초안)
+└── .github/workflows/        checks.yml(PR 마다 — 서버 · 화면 · Windows 파이썬 테스트) · macos.yml(맥에서 테스트 + 사이드카 빌드) · release.yml(태그 → 설치 파일 → Releases 초안)
 ```
 
 ---
@@ -86,7 +88,7 @@ desktop/sidecar/.venv/bin/python -m pip install -r desktop/sidecar/requirements.
 (cd univ_us_local/frontend && npm ci) && (cd desktop && npm install)
 ```
 
-`git pull` 뒤 `requirements.txt`·`package-lock.json` 이 바뀌었으면 위 명령을 다시 실행합니다.
+`git pull` 뒤 `requirements.txt`·`constraints.txt`·`package-lock.json` 이 바뀌었으면 위 명령을 다시 실행합니다.
 
 ---
 
@@ -111,6 +113,7 @@ npm run dev
 | 테스트 | 기능 폴더에서 개발 venv 로 `python -m pytest tests -q` (C0 는 `python -m pytest C0_Platform_agent/tests -q`) |
 | 화면 타입 검사·린트 | `univ_us_local/frontend` 에서 `npx tsc --noEmit -p .` · `npx eslint src` |
 | 화면 테스트 | `univ_us_local/frontend` 에서 `node --test tests/` — 버튼 이름·주소를 바꾸면 사용 설명서(`src/lib/guide/topics`)도 함께 고쳐야 통과한다. 화면·서버 글에 기능 번호(`F6` 등)를 쓰면 걸린다 |
+| 서버 테스트 | `server` 에서 `npm test`(실제 실행 환경과 같은 workerd 안에서, 로컬 D1 로) · `npm run typecheck` |
 
 자세한 동작(세션 쿠키·포트·데이터 폴더·앱 창 함정)은 [desktop/README.md](desktop/README.md).
 
@@ -149,6 +152,12 @@ desktop/sidecar/.venv/Scripts/python.exe -X utf8 desktop/check_screens.py --app 
    이미 쓰는 사람에게는 늦어도 다음 날 앱 대시보드에 **새 버전이 나왔습니다** 가 뜹니다(초안과 pre-release 는 알리지 않습니다). 앱은 태그에서 버전을 읽으므로 태그는 `v` + 숫자 셋이어야 합니다 — [어떻게 확인하는지](desktop/README.md#동작).
 
 `desktop/sidecar/requirements.txt` 의 `playwright` 는 판을 **고정**해 둡니다. Playwright 는 판마다 정해진 Chromium 만 띄우므로, 판이 바뀐 릴리스로 올린 사용자는 앱을 켤 때 브라우저를 다시 받습니다. 올릴 때는 그 줄을 일부러 바꾸고, 개발 모드에서 로그인·수집이 되는지 본 뒤 릴리스합니다.
+
+나머지 파이썬 패키지는 `desktop/sidecar/constraints.txt` 에 **시험한 판 그대로** 적혀 있습니다. 릴리스는 GitHub 이 그날 새로 설치해 묶으므로, 적어 두지 않으면 아무도 시험하지 않은 판이 앱에 들어갑니다. 석 달에 한 번쯤, 그리고 쓰는 패키지에 보안 문제가 알려지면 올립니다:
+
+1. 빈 가상환경을 만들고 `requirements.txt` 에서 `-c constraints.txt` 줄을 뺀 사본으로 설치합니다.
+2. 그 가상환경으로 모든 폴더의 테스트를 돌립니다.
+3. 통과하면 `pip freeze` 결과로 `constraints.txt` 를 바꿉니다(맥에만 설치되는 것은 적지 않습니다). 다음 `build.py` 가 바뀐 것을 알아보고 개발 venv 도 맞춥니다.
 
 이미 있는 태그로 다시 만들려면 Actions → Release → **Run workflow** 에 태그를 넣습니다.
 아직 없는 것: 코드 서명([고를 수 있는 길과 고칠 곳](desktop/README.md#코드-서명--설치할-때-나오는-보안-경고-2026-12-27-조사)), 자동 업데이트(새 버전이 나왔다고 알리기만 합니다), 인텔 맥용.
@@ -198,6 +207,7 @@ desktop/sidecar/.venv/Scripts/python.exe -X utf8 desktop/check_screens.py --app 
 | [C2_Profile_agent/README.md](C2_Profile_agent/README.md) | 내 프로필 저장 규칙·학과 목록(교육과정검색)·학사정보시스템 가져오기·API |
 | [C3_Login_agent/README.md](C3_Login_agent/README.md) | 학교 SSO 자동 로그인 — 신뢰 기기·재인증 순서·자동 로그인 정보·다른 기능이 빌려 쓰는 법 |
 | [C4_Briefing_agent/README.md](C4_Briefing_agent/README.md) | 브리핑 — 섹션별로 무엇을 어떤 규칙으로 모으는지·정시/놓친 브리핑·수집 기다리기·API |
+| [C5_Phone_agent/README.md](C5_Phone_agent/README.md) | 휴대폰 — 고를 수 있는 종류와 올리는 칸·언제 울리는지·연결 순서·맞추는 때·API |
 | [F1_Bachelor_agent/README.md](F1_Bachelor_agent/README.md) | 학사일정 수집 원천·규칙·매일 08:00 자동 수집 |
 | [F2_Graduation_agent/README.md](F2_Graduation_agent/README.md) | 졸업요건 계산 규칙·기본 룰셋과 근거·기이수성적 가져오기·API |
 | [F3_Attendance_agent/README.md](F3_Attendance_agent/README.md) | 출결 계산 규칙·시간표 자동 가져오기·자동 휴강·종강·기본값 출석·전 학과 점검·API |
@@ -208,6 +218,7 @@ desktop/sidecar/.venv/Scripts/python.exe -X utf8 desktop/check_screens.py --app 
 | [F8_Plan_agent/README.md](F8_Plan_agent/README.md) | 공강 배치 규칙·미배치 이유·고정·충돌·API |
 | [F11_Scholarship_agent/README.md](F11_Scholarship_agent/README.md) | 장학 원천 목록(학교·부서·사업단·내 학과, 2026-10-09 실측)·판정 규칙·API (신청서 초안 폐기 2026-11-19 — 요구사항정의서 F11 1절) |
 | [F12_Activity_agent/README.md](F12_Activity_agent/README.md) | 대외활동 — F11 원천 위의 덮어쓰기·거르는 규칙·분류·관심사 등급·알림 상한·API (신청서 초안 폐기 2026-11-19) |
+| [F16_Team_agent/README.md](F16_Team_agent/README.md) | 팀플 — 서버에 올리는 것과 올리지 않는 것·내 일정으로 채우는 규칙·추천 시간 규칙·캘린더와 알림·서버와 맞추는 때·API |
 | [WE-Meet_F9_LLM_학습_가이드.md](WE-Meet_F9_LLM_학습_가이드.md) | F9 대화 모델 — **로컬 LLM(앱 내장)** 으로 이어서 학습하는 방법·사람별 할 일 (2026-11-18 결정 — 사용자 정보는 외부 AI 로 보내지 않는다, 요구사항정의서 G6) |
 | [WE-Meet_데스크톱앱_맥지원_계획.md](WE-Meet_데스크톱앱_맥지원_계획.md) | macOS 지원 → 데스크톱 앱 → 얇은 서버로 가는 단계별 계획과 진행 기록 |
 | [WE-Meet_서버_플랫폼_검토.md](WE-Meet_서버_플랫폼_검토.md) | 왜 "내 PC 안에서만" 구조인지 (설계 배경) |

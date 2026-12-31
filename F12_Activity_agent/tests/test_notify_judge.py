@@ -73,6 +73,22 @@ def test_deadline_d3_saved_only(profile):
     assert [p["ref"] for p in push] == ["www:1"] and push[0]["title"].startswith("신청 마감 D-3")
 
 
+def test_planned_deadline_is_exactly_what_will_be_delivered(profile):
+    """휴대폰에 미리 맡기는 알림(C5) — 나중에 배달될 줄과 id · 글이 같아야 PC 를 켰을 때 두 번 울리지 않는다."""
+    push = Pushes()
+    with store.connect() as con:
+        add_notice(con, "www:1", "[공모전] AI 경진대회", OPEN)
+        add_notice(con, "www:2", "[공모전] SW 경진대회", OPEN)
+        store.set_meta(con, "baseline_at", "2999-01-01T00:00:00")
+        assert notify.planned(con, profile, NOW, datetime(2026, 12, 1)) == []             # 담아 둔 것이 없다
+        service.patch(con, "www:1", {"saved": True})
+        plan, = notify.planned(con, profile, NOW, datetime(2026, 12, 1))
+        assert plan["id"] == "opp:dl:www:1:2026-10-30:d3" and plan["at"] == datetime(2026, 10, 27, 9)
+        assert notify.planned(con, profile, NOW, datetime(2026, 10, 20)) == []
+        notify.deliver(con, profile, push, plan["at"])
+    assert [(p["nid"], p["title"], p["body"]) for p in push] == [(plan["id"], plan["title"], plan["body"])]
+
+
 def test_llm_judges_only_unhit_open_items(profile):
     asked = []
 

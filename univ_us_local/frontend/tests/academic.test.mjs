@@ -12,7 +12,8 @@ const load = (name) => {
   runInNewContext(output, {exports, require: (path) => load(path.replace('./', ''))});
   return exports;
 };
-const {splitByToday, byMonth} = load('academic');
+const {splitByToday, byMonth, comingSemester} = load('academic');
+const {quietDays} = load('dates');
 
 const TODAY = '2026-12-26';
 /** 종일 일정의 end 는 다음 날(exclusive) — 서버가 주는 모양 그대로 */
@@ -55,4 +56,30 @@ test('날짜를 못 읽은 일정은 지난 것으로 치지 않는다 — 앞�
 test('끝이 시작보다 앞인 잘못된 일정도 한 곳에만 들어간다', () => {
   const {past, now, next} = splitByToday([event('뒤집힘', '2027-01-10', '2026-12-01')], TODAY);
   assert.equal(past.length + now.length + next.length, 1);
+});
+
+test('코앞의 다음 학기 일정은 학기와 건수를 알려 준다 — 1월의 전과 · 재입학 신청은 다음 학기 일정이다', () => {
+  const of = (semester, ...rest) => ({...event(...rest), semester});
+  const list = [
+    of('2026-2', '성적 공시', '2027-01-04'),
+    of('2027-1', '재입학 신청', '2027-01-04', '2027-01-09'),
+    of('2027-1', '이미 시작한 신청', '2026-12-20', '2027-01-02'),
+    of('2027-1', '이미 끝난 것', '2026-12-01', '2026-12-05'),
+    of('2027-1', '날짜 미확인', null),
+    of('2027-1', '개강', '2027-03-02'),
+    of('2027-2', '다다음 학기', '2027-01-10'),
+  ];
+  assert.deepEqual({...comingSemester(list, '2026-2', '2026-12-31')}, {semester: '2027-1', count: 2});
+  assert.equal(comingSemester(list, '2027-2', '2026-12-31'), null);
+  assert.equal(comingSemester(list.slice(0, 1), '2026-2', '2026-12-31'), null);
+  assert.equal(comingSemester([of('2027-1', '31일 뒤', '2027-01-31')], '2026-2', '2026-12-31'), null);
+  assert.deepEqual({...comingSemester([of('2027-1', '30일 뒤', '2027-01-30')], '2026-2', '2026-12-31')}, {semester: '2027-1', count: 1});
+});
+
+test('자동 수집이 나흘 넘게 조용할 때만 날수를 준다 — 주말 동안 PC 를 꺼 둔 것은 알리지 않는다', () => {
+  const now = new Date(2026, 11, 28, 9, 0);                       // 월요일 아침
+  assert.equal(quietDays('2026-12-25T08:00:10', now), null);      // 금요일
+  assert.equal(quietDays('2026-12-24 23:59:00', now), 4);         // 목요일 밤
+  assert.equal(quietDays('2026-12-01T08:00:00', now), 27);
+  for (const none of [null, undefined, '']) assert.equal(quietDays(none, now), null);
 });

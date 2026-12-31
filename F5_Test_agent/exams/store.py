@@ -1,18 +1,24 @@
 """저장소 — SQLite 한 파일 (data/exams.db). 표준 라이브러리만.
 
   exams      시험 한 줄 — id `ex:<과목>:<해시8>` · 유형 · 일시·장소 · 범위 · 원천(공지/수기) ·
-             근거 원문·신뢰도 · 승인 상태 · 사용자가 손댔는지(edited) · 지웠는지(removed_at) ·
+             근거 원문·신뢰도 · 승인 상태 · 사용자가 손댔는지(edited) · 어느 칸을 적었는지(own) ·
+             적은 날짜와 다른 공지의 날짜(offer) · 지웠는지(removed_at) ·
              기말 범위에 중간 범위도 넣는지(scope_all) · 공지가 말한 원래 유형(said_type — 발표로 잡은 것만)
+  notice_posts  시험을 말한 공지 글의 지문과 그 글이 말한 날짜 — 교수가 올린 글을 고쳐 날짜를 바꾼 것을 알아챈다
   plans      학습 계획 — 어떤 시험의 계획인가 · 분량·환산 기준 · 복습일·제외일·상한 · 상태
              (id 는 정수 rowid, 화면에는 `pl:<n>` 으로 나간다 — 학습 블록 id 가 `st:<n>:<날짜>` 로 짧아진다)
   plan_days  날짜별 분량 — (계획, 날짜)가 열쇠다. 쪽·분 · study|review · 완료 · 사용자가 옮겼는지
   course_settings  과목별 시험 유무 — 중간·기말 (기본: 둘 다 본다. 시험이 없는 과목은 사용자가 끈다)
-  meta       updated_at · notice_stamp(마지막으로 반영한 manifest.json) · defaults_stamp(임의 일정 계산) · schema
+  meta       updated_at · notice_stamp(마지막으로 반영한 manifest.json) · defaults_stamp(임의 일정 계산) · schema ·
+             notice_alerts(아직 못 보낸 알림) · notice_notes(날짜를 못 잡은 공지) · notice_dismissed(닫은 쪽지) ·
+             notice_gone(보지 않는다고 한 시험)
 
 **초안(draft)은 저장하지 않는다.** 미리보기는 순수 계산(plan.compute)이고, `등록하기`를 눌렀을 때만 여기
 `active` 로 들어온다 (F5 D3 — 일정이 통째로 밀려 들어오는 것을 막는다).
 
-공지에서 추출한 시험을 사용자가 고치면 `edited=1` 이 되어 **재수집이 덮어쓰지 않는다** (F5-R03).
+공지에서 추출한 시험을 사용자가 고치면 **적은 칸(own)만** 재수집이 덮어쓰지 않는다 (F5-R03). 날짜를 적었으면 그 날짜를
+지키고, 공지의 날짜가 달라지면 덮어쓰는 대신 `offer` 로 보여 준다 (2026-12-31 — 예전에는 '맞아요'만 눌러도 줄 전체가 굳어
+연기 공지가 소리 없이 버려졌다).
 지운 것은 줄을 없애지 않고 `removed_at` 을 적는다 — 없애면 다음 수집 때 되살아난다.
 """
 from __future__ import annotations
@@ -47,7 +53,7 @@ CREATE TABLE IF NOT EXISTS exams (
     notice_key    TEXT NOT NULL DEFAULT '',        -- manifest 의 글 키 — 어느 글에서 왔나
     notice_url    TEXT NOT NULL DEFAULT '',
     posted_at     TEXT NOT NULL DEFAULT '',        -- 공지 작성일
-    edited        INTEGER NOT NULL DEFAULT 0,      -- 사용자가 손댔다 → 재수집이 덮어쓰지 않는다 (F5-R03)
+    edited        INTEGER NOT NULL DEFAULT 0,      -- 사용자가 값을 적었다 — 어느 칸인지는 own (F5-R03)
     changed       TEXT NOT NULL DEFAULT '',        -- JSON {field, from, to, at} — 공지 재추출로 바뀐 것 (F5 8절)
     removed_at    TEXT,                            -- 사용자가 지웠다 (다시 살아나지 않게 줄은 남긴다)
     note          TEXT NOT NULL DEFAULT '',        -- 임의 일정이면 어떻게 잡았는지 ('중간 수업평가 기간 안의 첫 수업 · 화 15:00')
@@ -55,10 +61,18 @@ CREATE TABLE IF NOT EXISTS exams (
     ready_at      TEXT,                            -- 발표 '준비 완료'를 누른 시각 (없으면 아직)
     scope_all     INTEGER NOT NULL DEFAULT 0,      -- 기말고사: 중간고사 범위도 포함 (기본은 중간고사 뒤에 올라온 자료만)
     said_type     TEXT NOT NULL DEFAULT '',        -- 공지는 midterm|final 이라 했지만 그 시험이 없는 과목이라 발표로 잡았다
+    own           TEXT NOT NULL DEFAULT '',        -- JSON [date|time|place|scope|title|type|status] — 사용자가 적은 칸 · 맞다고 함
+    offer         TEXT NOT NULL DEFAULT '',        -- JSON {kept, date, time, …} — 적은 날짜와 다른 공지의 날짜 (kept = 이미 아는 것)
     added_at      TEXT NOT NULL,
     seen_at       TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_exams_date ON exams(date);
+CREATE TABLE IF NOT EXISTS notice_posts (
+    key        TEXT PRIMARY KEY,                   -- manifest 의 글 키
+    digest     TEXT NOT NULL,                      -- 제목+본문 지문 (notices.load 의 read)
+    said       TEXT NOT NULL,                      -- JSON ["midterm:2026-10-22"] — 이 글이 말한 시험 날짜
+    edited_at  TEXT NOT NULL DEFAULT ''            -- 날짜를 고쳐 쓴 것을 알아챈 때 'YYYY-MM-DD HH:MM' (고친 적 없으면 빈 값)
+);
 CREATE TABLE IF NOT EXISTS course_settings (
     course_id   TEXT PRIMARY KEY,                  -- e클래스 과목 id
     midterm     INTEGER NOT NULL DEFAULT 1,        -- 중간고사를 보는가 (기본: 본다)
@@ -121,6 +135,8 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("exams", "ready_at", "TEXT"),                          # 2026-10-06 — 발표 '준비 완료'를 누른 시각 (없으면 아직)
     ("exams", "scope_all", "INTEGER NOT NULL DEFAULT 0"),   # 2026-11-28 — 기말고사 범위에 중간고사 범위도 넣는다 (F5-R16)
     ("exams", "said_type", "TEXT NOT NULL DEFAULT ''"),     # 2026-11-28 — 시험이 없는 과목의 공지 날짜 → 발표 (F5-R07a)
+    ("exams", "own", "TEXT NOT NULL DEFAULT ''"),           # 2026-12-31 — 사용자가 직접 적은 칸 (F5-R03)
+    ("exams", "offer", "TEXT NOT NULL DEFAULT ''"),         # 2026-12-31 — 적은 날짜와 다른 공지의 날짜 (F5-R03)
 )
 
 _initialized: set[str] = set()
@@ -254,6 +270,25 @@ def delete_exam(con: sqlite3.Connection, exam_id: str, hard: bool) -> None:
 def hard_delete_exam(con: sqlite3.Connection, exam_id: str) -> None:
     """임의 일정은 사용자 데이터가 아니다 — 줄째 지운다(계획은 CASCADE 로 함께)."""
     con.execute("DELETE FROM exams WHERE id = ?", (exam_id,))
+
+
+def edited_posts(con: sqlite3.Connection, posts: dict[str, tuple[str, list[str]]], stamp: str) -> dict[str, str]:
+    """{글 key: 날짜를 고쳐 쓴 것을 알아챈 때} — posts = {글 key: (지문, 말한 날짜들)} 를 지난번과 견주고 적어 둔다.
+    지문만 바뀌었거나(오타 고침) 말한 날짜만 바뀌었으면(읽는 규칙이 바뀜) 고쳐 쓴 것이 아니다."""
+    before = {r["key"]: r for r in con.execute("SELECT * FROM notice_posts")}
+    out: dict[str, str] = {}
+    for key, (digest, dates) in posts.items():
+        old, said = before.get(key), jdump(dates)
+        at = old["edited_at"] if old else ""
+        if old and old["digest"] != digest and old["said"] != said:
+            at = stamp[:16].replace("T", " ")
+        if not old or (old["digest"], old["said"]) != (digest, said):
+            con.execute("INSERT INTO notice_posts (key, digest, said, edited_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO "
+                        "UPDATE SET digest = excluded.digest, said = excluded.said, edited_at = excluded.edited_at",
+                        (key, digest, said, at))
+        if at:
+            out[key] = at
+    return out
 
 
 # ---------------------------------------------------------------- 과목별 시험 유무

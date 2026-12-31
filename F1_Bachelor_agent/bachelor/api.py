@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime
 from typing import Callable, Literal, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -110,6 +110,18 @@ def notifications(profile: Optional[dict], unread_only: bool = True, limit: int 
     """알림 센터 목록(배달할 것을 먼저 배달) — C4 브리핑의 '새 알림'이 읽는다 (GET /api/notifications 와 같다)."""
     with store.connect() as con:
         return notify.list_notifications(con, profile, unread_only=unread_only, limit=limit)["items"]
+
+
+def notices_since(profile: Optional[dict], start: datetime) -> list[dict]:
+    """알림 센터의 줄 전부 (어느 기능이 넣은 것이든) — C5 가 휴대폰으로 옮긴다."""
+    with store.connect() as con:
+        return notify.since(con, profile, start)
+
+
+def planned_notices(profile: Optional[dict], start: datetime, end: datetime) -> list[dict]:
+    """앞으로 울릴 학사 알림 — C5 가 휴대폰에 미리 맡긴다."""
+    with store.connect() as con:
+        return notify.planned(con, profile, start, end)
 
 
 def build_router(get_profile: ProfileGetter) -> APIRouter:

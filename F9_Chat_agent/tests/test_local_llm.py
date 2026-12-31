@@ -180,6 +180,7 @@ if os.environ.get("FAKE_FAIL"):
     sys.exit(3)
 port = int(sys.argv[sys.argv.index("--port") + 1])
 key = os.environ.get("LLAMA_API_KEY", "")
+mode = os.environ.get("FAKE_MODE", "")
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -198,6 +199,10 @@ class H(BaseHTTPRequestHandler):
             return self._send(401, {"error": "key"})
         with open(os.environ["FAKE_SEEN"], "w", encoding="utf-8") as f:
             json.dump({"argv": sys.argv[1:], "body": body}, f, ensure_ascii=False)
+        if mode == "err500":
+            return self._send(500, {"error": "failed to decode"})
+        if mode == "hang":
+            __import__("time").sleep(60)
         self._send(200, {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content":
                    '<tool_call>{"name": "navigate", "arguments": {"route": "/academic"}}</tool_call>'}}]})
 ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
@@ -273,6 +278,7 @@ def local(tmp_path, monkeypatch, http_server):
     box.L, box.C, box.srv, box.url, box.manifest, box.write, box.model, box.bundle = L, C, srv, url, manifest, write, model, bundle
     box.dir = tmp_path / "f9data" / "llm"
     yield box
+    L._closing.clear()
     L.cancel_download()
     L.stop()
     L.manifest.cache_clear()
@@ -316,6 +322,18 @@ def test_download_resumes_after_cut(local):
     assert st["state"] == "ready"
     assert ("/model.gguf", "bytes=100000-") in local.srv.seen    # 이어서 받았다
     assert (local.dir / "model" / "test-model.gguf").read_bytes() == local.model
+
+
+def test_download_errors_are_sentences_without_codes(local, monkeypatch, capsys):
+    del local.srv.files["/server.zip"]                               # 받는 곳에 파일이 없다
+    assert _download(local)["error"] == "내려받는 곳이 응답하지 않습니다 — 잠시 뒤 다시 시도하세요"
+    assert "HTTP 404" in capsys.readouterr().err
+
+    def denied(*a, **k):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(local.L, "_get_server", denied)
+    err = _download(local)["error"]
+    assert "Permission" not in err and err.startswith("내려받은 파일을 저장하지 못했습니다")
 
 
 def test_download_rejects_wrong_hash_and_wrong_size(local):
@@ -529,14 +547,70 @@ def test_chat_turn_through_local_server(served, world):
     assert st["llmConfigured"] is True and st["local"]["state"] == "running" and st["model"] == "test-model"
 
 
-def test_start_failure_is_502_with_log_tail(served, world, monkeypatch):
+def test_start_failure_says_what_to_do_and_logs_why(served, world, monkeypatch, capsys):
     monkeypatch.setenv("FAKE_FAIL", "1")
     c = client(world.deps())
     r = c.post("/api/chat", json={"text": "안녕"})
     assert r.status_code == 502
-    assert r.json()["detail"].startswith(served.L.TEXT["start"]) and "failed to load model" in r.json()["detail"]
+    assert r.json()["detail"] == "대화 모델을 시작하지 못했습니다 — 메모리가 모자라면 그렇습니다. 쓰지 않는 프로그램을 닫고 다시 보내 주세요"
+    assert "failed to load model" in capsys.readouterr().err         # 영어 로그(폴더 이름이 들어 있다)는 화면이 아니라 backend.log 로
     assert served.L._srv["proc"] is None
-    assert c.get("/api/chat/model").json()["error"].startswith(served.L.TEXT["start"])
+    assert c.get("/api/chat/model").json()["error"] == r.json()["detail"]
+
+
+@pytest.mark.parametrize("mode", ["err500", "hang"])
+def test_a_stuck_model_server_is_replaced_on_the_next_question(served, world, monkeypatch, mode):
+    """프로세스는 살아 있는데 답을 못 한다 — 예전에는 앱을 다시 켤 때까지 '잠시 뒤 다시 보내 주세요'만 되풀이했다."""
+    monkeypatch.setattr(served.C, "LOCAL_LLM_TIMEOUT", 1.0)
+    monkeypatch.setenv("FAKE_MODE", mode)
+    c = client(world.deps())
+    r = c.post("/api/chat", json={"text": "안녕"})
+    assert r.status_code == 502 and r.json()["detail"] == "대화 모델이 응답하지 않습니다 — 잠시 뒤 다시 보내 주세요"
+    monkeypatch.setenv("FAKE_MODE", "")                              # 새로 뜬 것은 멀쩡하다
+    monkeypatch.setattr(served.C, "LOCAL_LLM_TIMEOUT", 20.0)
+    r = c.post("/api/chat", json={"text": "학사일정 열어줘"})
+    assert r.status_code == 200 and r.json()["messages"][1]["link"]["href"] == "/academic"
+
+
+def test_only_the_server_that_failed_is_stopped(served):
+    L = served.L
+    base, _ = L.ensure_running()
+    L.drop("http://127.0.0.1:1/v1")                                  # 늦게 끝난 예전 요청 — 그 사이 새로 띄운 것은 그대로
+    assert L._srv["proc"] is not None and L._srv["proc"].poll() is None
+    L.drop(base)
+    assert L._srv["proc"] is None
+
+
+def test_quitting_in_the_middle_of_an_answer_ends_the_model_server(served, monkeypatch):
+    from chat import llm
+    L = served.L
+    monkeypatch.setenv("FAKE_MODE", "hang")
+    base, _ = L.ensure_running()
+    proc, got = L._srv["proc"], []
+
+    def ask():
+        try:
+            llm.complete([{"role": "user", "content": "안녕"}], [])
+        except llm.LLMError as e:
+            got.append(e)
+    t = threading.Thread(target=ask, daemon=True)
+    t.start()
+    assert _wait(lambda: served.seen.exists())
+    L.shutdown()
+    t.join(10)
+    assert not t.is_alive() and got and proc.poll() is not None      # 답을 기다리던 요청도 바로 끝난다
+    with pytest.raises(L.LocalError):
+        L.ensure_running()                                           # 끝나는 중에 다시 띄우지 않는다
+
+
+def test_a_system_proxy_does_not_hide_the_model_on_this_pc(served, world, monkeypatch):
+    for k in ("http_proxy", "HTTP_PROXY"):
+        monkeypatch.setenv(k, "http://127.0.0.1:1")                  # 손으로 켠 프록시 — 여기에는 아무도 없다
+    for k in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(served.L, "START_TIMEOUT", 15.0)
+    r = client(world.deps()).post("/api/chat", json={"text": "학사일정 열어줘"})
+    assert r.status_code == 200 and r.json()["messages"][1]["link"]["href"] == "/academic"
 
 
 # ---------------------------------------------------------------- API — 내려받기 전

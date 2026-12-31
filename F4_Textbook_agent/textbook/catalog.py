@@ -14,7 +14,8 @@
   4. 같은 내용(해시)이 여럿이면 먼저 들어온 하나만 남기고 나머지는 `duplicate` 로 표시한다 (F4 8절).
   5. 암호가 걸린 파일은 `locked` 로 적는다 — 열 때 암호를 물을 수 있다 (F4-R04).
   6. 파일이 사라졌으면 지우지 않고 `missing` 으로 둔다 — 목록에서 갑자기 없어지면 사용자가 더 헷갈린다.
-  7. e클래스 목록에서 내려간 자료도 **보관본이 있으면 남긴다**(`detached`). 이때만 사용자가 지울 수 있다.
+  7. manifest.json 에서 빠진 자료도 **보관본이 있으면 남긴다**(`detached`). 이때만 사용자가 지울 수 있다. F6 는 한 번 받은 자료를
+     manifest 에서 빼지 않으므로 F6 data 를 지우고 다시 받은 뒤 같은 때에만 생긴다.
 """
 from __future__ import annotations
 
@@ -35,7 +36,8 @@ from . import docmeta, store
 
 # 스캔 규칙의 판 — 바뀌면 manifest 가 그대로여도 한 번 다시 훑는다(ensure_scan). 예전 DB 의 칸을 새 규칙으로 채우려고.
 #   2 (2026-11-28) e클래스에 올라온 시각(uploaded_at) · 파일 상태를 ok·locked·duplicate 로 (분석 상태 폐기)
-SCAN_VERSION = "2"
+#   3 (2026-12-31) PDF 쪽수를 페이지 트리로 센다(docmeta) — 판이 바뀐 첫 스캔은 파일이 그대로여도 PDF 를 다시 읽는다
+SCAN_VERSION = "3"
 
 
 # ---------------------------------------------------------------- 경로
@@ -73,6 +75,18 @@ def _read_json(path: Path, default):
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
+
+
+def _read_manifest() -> Optional[dict]:
+    """F6 의 자료 목록. 아직 없으면 {}, 있는데 읽지 못하면 None — 수집기가 바꿔 쓰는 순간이거나 깨진 파일이다.
+    그것을 빈 목록으로 읽으면 자료가 모두 'e클래스에서 내려감'이 되고 지우기 버튼까지 생겼다 (2026-12-31)."""
+    try:
+        m = json.loads(C.ECLASS_MANIFEST.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    return m if isinstance(m, dict) else None
 
 
 def manifest_stamp() -> str:
@@ -266,10 +280,15 @@ def week_of(*names: Optional[str]) -> tuple[Optional[int], bool]:
 
 # ---------------------------------------------------------------- 스캔
 
-def _candidates(mods: dict[str, str], names: dict[str, str]) -> list[dict]:
+def _uploads() -> list[Path]:
+    """직접 추가한 파일 — 허용 확장자만. 올리는 중이거나 올리다 만 파일(`….pdf.part`)은 자료가 아니다 (2026-12-31)."""
+    files = sorted(C.UPLOAD_DIR.glob("*/*")) if C.UPLOAD_DIR.exists() else []
+    return [p for p in files if p.suffix.lower() in C.ALLOWED_EXT and p.is_file()]
+
+
+def _candidates(manifest: dict, mods: dict[str, str], names: dict[str, str]) -> list[dict]:
     """이번 스캔에서 목록에 있어야 할 자료들 — e클래스 수집분 + 직접 추가분."""
     out: list[dict] = []
-    manifest = _read_json(C.ECLASS_MANIFEST, {}) or {}
     dates = post_dates(manifest)
     for key, e in (manifest.get("files") or {}).items():
         if not isinstance(e, dict) or not e.get("path"):
@@ -293,9 +312,7 @@ def _candidates(mods: dict[str, str], names: dict[str, str]) -> list[dict]:
             "url": html.unescape(str(e.get("url", ""))), "week": week, "week_guess": int(guess),
             "collected_at": e.get("downloaded_at"), "uploaded_at": uploaded, "uploaded_from": uploaded_from,
         })
-    for p in (sorted(C.UPLOAD_DIR.glob("*/*")) if C.UPLOAD_DIR.exists() else []):
-        if not p.is_file():
-            continue
+    for p in _uploads():
         course_id = p.parent.name
         rel = f"{course_id}/{p.name}"
         week, guess = week_of(p.name)
@@ -348,15 +365,18 @@ def _changed(old: Any, new: dict) -> bool:
 
 
 def scan(con: sqlite3.Connection, force: bool = False) -> dict:
-    """자료 목록을 파일 상태에 맞춘다. 바뀐 것이 없으면 updated_at 을 올리지 않는다(화면이 다시 부르지 않게)."""
+    """자료 목록을 파일 상태에 맞춘다. 바뀐 것이 없으면 updated_at 을 올리지 않는다(화면이 다시 부르지 않게).
+    F6 목록을 지금 읽지 못하면 e클래스 자료는 있던 그대로 두고, 훑었다고 적지 않는다 — 다음에 물을 때 다시 훑는다."""
     t0 = time.perf_counter()
+    stamp, manifest = _files_stamp(), _read_manifest()
+    recount = store.get_meta(con, "scan_version") != SCAN_VERSION        # 앱을 고친 뒤 첫 스캔 — PDF 쪽수를 다시 센다
     mods, names = activity_mods(), course_names()
     before = {r["id"]: r for r in store.all_rows(con)}
     stats = {"files": 0, "new": 0, "changed": 0, "missing": 0, "removed": 0, "reread": 0,
              "placed": 0, "detached": 0}
     seen: set[str] = set()
 
-    for cand in _candidates(mods, names):
+    for cand in _candidates(manifest or {}, mods, names):
         seen.add(cand["id"])
         old = before.get(cand["id"])
         place_error = ""
@@ -379,7 +399,7 @@ def scan(con: sqlite3.Connection, force: bool = False) -> dict:
             path, size, mtime, missing = None, (old["size"] if old else 0), (old["mtime"] if old else None), 1
 
         reread = not missing and (force or old is None or old["missing"] or old["meta_state"] != "done"
-                                  or old["size"] != size or old["mtime"] != mtime)
+                                  or old["size"] != size or old["mtime"] != mtime or (recount and cand["ext"] == ".pdf"))
         if reread and path is not None:
             meta = _read_meta(path, cand["ext"], size)
             stats["reread"] += 1
@@ -412,6 +432,8 @@ def scan(con: sqlite3.Connection, force: bool = False) -> dict:
 
     for mid in set(before) - seen:
         row = before[mid]
+        if manifest is None and row["source"] == "eclass":
+            continue                                     # 목록을 못 읽었을 뿐 — 내려갔는지 알 수 없다
         if row["root"] == "library" and _exists(row):    # e클래스에서 내려갔어도 **보관본은 내 것**이다
             if not row["detached"]:
                 con.execute("UPDATE materials SET detached = 1, seen_at = ? WHERE id = ?", (store.now(), mid))
@@ -424,7 +446,8 @@ def scan(con: sqlite3.Connection, force: bool = False) -> dict:
     stats["duplicates"] = _mark_duplicates(con)
     moved = stats["new"] + stats["changed"] + stats["removed"]
     stats["updatedAt"] = store.touch(con) if moved else store.updated_at(con)
-    store.set_meta(con, scanned_at=store.now(), manifest_stamp=manifest_stamp(), scan_version=SCAN_VERSION)
+    if manifest is not None:
+        store.set_meta(con, scanned_at=store.now(), scan_stamp=stamp, manifest_stamp=manifest_stamp(), scan_version=SCAN_VERSION)
     stats["elapsedMs"] = round((time.perf_counter() - t0) * 1000)
     return stats
 
@@ -454,7 +477,7 @@ def _mark_duplicates(con: sqlite3.Connection) -> int:
 def upload_stamp() -> str:
     """직접 추가 폴더의 상태 — 파일 수 + 가장 최근 수정 시각 (몇 개뿐이라 훑어도 싸다)."""
     try:
-        files = [p.stat() for p in C.UPLOAD_DIR.glob("*/*") if p.is_file()]
+        files = [p.stat() for p in _uploads()]
     except OSError:
         return ""
     return f"{len(files)}:{max((s.st_mtime_ns for s in files), default=0)}"
@@ -492,8 +515,6 @@ def ensure_scan(con: sqlite3.Connection, force: bool = False) -> dict:
     with _scan_lock, store.writing(con):
         if not force and _scanned(con):
             return _unchanged(con)               # 기다리는 사이 다른 요청이 훑었다
-        stamp = _files_stamp()
         stats = scan(con, force=force)
-        store.set_meta(con, scan_stamp=stamp)
     stats["skipped"] = False
     return stats

@@ -13,6 +13,7 @@ import type { ScholarshipStatus } from "./scholarships";
 import type { ActivityStatus } from "./activities";
 import type { BriefingStatus } from "./briefing";
 import type { ChatStatus } from "./chat";
+import type { TeamStatus } from "./team";
 import type { TermMark, TermStatus } from "./term";
 
 export type { ClassProps } from "./attendance";
@@ -188,6 +189,8 @@ export interface Status {
   activity?: ActivityStatus; // F12 — 내 관심사 · 관련 있음 · 담은 것 · 마감 임박 · 수집 상태 · updatedAt
   briefing?: BriefingStatus; // C4 — 오늘 브리핑 상태(ready·before·pending·off) · 한 줄 · 건수 · updatedAt
   chat?: ChatStatus; // F9 — 대화할 수 있는지 · 모델 준비 상태 · 오류
+  phone?: { available: boolean; phones?: number }; // C5 — 연결된 휴대폰 수
+  team?: TeamStatus; // F16 — 들어 있는 방 · 아직 시간을 내지 않은 방 · 다음에 만날 때
   update?: { version: string; url: string } | null; // G10 — 새 버전과 내려받는 곳. 없거나 닫았으면 null
 }
 
@@ -294,7 +297,7 @@ export interface SourcesResponse {
 
 export interface AppNotification {
   id: string;
-  kind: "academic" | "change" | "system" | "deadline" | "briefing" | "opportunity" | "scholarship" | "attendance" | "exam" | "eclass";
+  kind: "academic" | "change" | "system" | "deadline" | "briefing" | "opportunity" | "scholarship" | "attendance" | "exam" | "eclass" | "team";
   refId: string | null;
   title: string;
   body: string;

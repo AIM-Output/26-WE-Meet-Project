@@ -67,11 +67,17 @@ def deliver(push: Optional[notify.Push]) -> int:
         n = notify.deliver(con, push)
     try:
         with store.connect() as con:
-            feed.sync(con)
+            feed.sync(con, complete=False)
             n += feed.deliver(con, push)
     except Exception:                           # noqa: BLE001 — 새 글 알림 문제로 마감 알림이 막히지 않게
         pass
     return n
+
+
+def planned_notices(start: datetime, end: datetime) -> list[dict]:
+    """앞으로 울릴 마감 알림 — C5 가 휴대폰에 미리 맡긴다."""
+    with store.connect() as con:
+        return notify.planned_notices(con, start, end)
 
 
 def sync_state() -> dict:
@@ -93,11 +99,11 @@ def status_block() -> dict:
         s = service.summary(con)
     try:
         with store.connect() as con:
-            feed.sync(con)
+            feed.sync(con, complete=False)
             fs = feed.summary(con)
     except Exception:                           # noqa: BLE001
         fs = None
-    run_list = R.list_runs(30)
+    run_list = R.list_runs()                    # 연속 실패는 이력 전체에서 센다 — 최근 몇 건만 보면 '첫 실패'가 자꾸 뒤로 밀린다
     streak = R.failure_streak(run_list)
     last = next((r for r in run_list if r.get("exit_code") != C.EXIT_BUSY), None)
     interval = R.settings()["intervalHours"]
@@ -116,7 +122,7 @@ def status_block() -> dict:
 
 
 def source_view() -> dict:
-    run_list = R.list_runs(20)
+    run_list = R.list_runs()
     streak = R.failure_streak(run_list)
     interval = R.settings()["intervalHours"]
     now = datetime.now()
@@ -124,7 +130,7 @@ def source_view() -> dict:
         "key": "eclass", "intervalHours": interval, "choices": list(C.INTERVAL_CHOICES),
         "slots": [f"{h:02d}:00" for h in schedule.slot_hours(interval)],
         "nextSlot": schedule.next_slot(now, interval).isoformat(timespec="seconds"),
-        "task": jobs.task_info(), "runs": run_list, "streak": streak, "warnAt": C.FAILURE_STREAK_WARN,
+        "task": jobs.task_info(), "runs": run_list[:20], "streak": streak, "warnAt": C.FAILURE_STREAK_WARN,
         "retry": R.pending_retry(), "sync": jobs.sync_state(), "login": jobs.login_status(),
         "loginJob": jobs.login_state(), "log": jobs.last_log_lines(), "dataDir": str(C.DATA_DIR),
     }
@@ -200,7 +206,7 @@ def build_router(on_change: Optional[Callable[[], None]] = None) -> APIRouter:
                  unread: bool = False, semester: Optional[str] = Query(None, pattern=SEMESTER)) -> dict:
         with store.connect() as con:
             service.ensure_reconciled(con)
-            feed.sync(con)
+            feed.sync(con, complete=False)
             return feed.list_items(con, kind, course, unread, semester=semester)
 
     @r.get("/api/eclass/feed/settings")

@@ -74,8 +74,10 @@ def _run(sid: str, courses: list[dict], grade: int, search: Optional[timetable.T
         if on_change:
             on_change()
     except Exception as e:                              # noqa: BLE001 — 실패해도 직접 입력으로 계속 쓸 수 있다
-        _log(f"실패 {type(e).__name__}: {e}")
-        _finish(ok=False, error=f"시간표를 가져오지 못했습니다 — {str(e)[:200]}")
+        _log(f"실패 {type(e).__name__}: {e.__cause__ or e}")
+        # 오류 글은 기록에만 — 화면에는 무엇을 하면 되는지 (2026-12-31)
+        _finish(ok=False, error=str(e) if isinstance(e, ConnectionError)
+                else "시간표를 가져오지 못했습니다 — 잠시 뒤 다시 시도하거나 요일·교시를 직접 넣어 주세요")
 
 
 def _begin(sid: str) -> Optional[dict]:

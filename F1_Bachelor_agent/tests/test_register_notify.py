@@ -37,7 +37,7 @@ def test_register_merge_change_remove(db):
     service.update_event(db, e["id"], {"status": "hidden", "memo": "메모"})
     # 날짜가 바뀐 재수집 → 변경됨 + 알림 1건 (F1-R23)
     st = register(db, "jnu_calendar", [cand("제2학기 최종 등록", date(2026, 10, 5), date(2026, 10, 6))],
-                  snapshot_since=date(2026, 1, 1))
+                  snapshot_since=date(2026, 1, 1), today=date(2026, 9, 28))
     assert st["changed"] == 1 and st["removed"] == 1                                  # 개강 행이 표에서 사라짐
     e = one(db, "제2학기 최종 등록")
     assert e["status"] == "hidden" and e["memo"] == "메모"
@@ -45,6 +45,42 @@ def test_register_merge_change_remove(db):
     n = db.execute("SELECT * FROM notifications WHERE kind = 'change'").fetchall()
     assert len(n) == 1 and "10/1 ~ 10/2 → 10/5 ~ 10/6" in n[0]["body"]
     assert one(db, "제2학기 개강")["removed"] is True                                 # 지우지 않고 '원문 삭제됨'
+
+
+def test_change_alert_only_when_it_matters(db):
+    """이미 지난 일정 · 나에게 해당하지 않는 일정의 날짜가 고쳐져도 알림은 내지 않는다 — 담아 둔 것은 낸다 (2026-12-31)."""
+    other = Audience(departments=["간호학과"])
+    today = date(2026, 10, 1)
+
+    def moved(title, old, new, aud=None, pin=False):
+        register(db, "jnu_calendar", [cand(title, old, aud=aud)], profile=P3, today=today)
+        if pin:
+            service.update_event(db, one(db, title)["id"], {"pinned": True})
+        db.execute("DELETE FROM notifications")
+        assert register(db, "jnu_calendar", [cand(title, new, aud=aud)], profile=P3, today=today)["changed"] == 1
+        assert one(db, title)["changed"]["before"]["start"] == old.isoformat()           # 화면의 '변경됨' 은 늘 보인다
+        return db.execute("SELECT COUNT(*) FROM notifications WHERE kind = 'change'").fetchone()[0]
+
+    assert moved("수강신청", date(2026, 10, 5), date(2026, 10, 7)) == 1
+    assert moved("지난 등록", date(2026, 9, 1), date(2026, 9, 3)) == 0
+    assert moved("미뤄진 등록", date(2026, 9, 1), date(2026, 10, 9)) == 1                 # 지났던 것이 앞으로 옮겨졌다
+    assert moved("간호 실습 신청", date(2026, 10, 5), date(2026, 10, 7), other) == 0
+    assert moved("담아 둔 실습 신청", date(2026, 10, 5), date(2026, 10, 7), other, pin=True) == 1
+
+
+def test_changing_the_alert_time_does_not_resend(db):
+    """기준 시각을 바꾸면 그때부터의 알림만 — 지난 알림이 '놓친 알림'으로 모두 다시 오지 않는다 (2026-12-31)."""
+    now = datetime.now().replace(microsecond=0)
+    register(db, "jnu_calendar", [cand("수강신청", now.date() + timedelta(days=5), type_="course_reg")])
+    db.execute("UPDATE events SET first_seen = ?", ((now - timedelta(days=9)).isoformat(),))
+    assert notify.deliver_due(db, P3, now) == 1                                          # D-7
+    before = [r["id"] for r in db.execute("SELECT id FROM notifications")]
+    for t in ("08:30", "20:00", "08:30"):
+        service.set_settings(db, t)
+        assert notify.deliver_due(db, P3, now) == 0
+    assert [r["id"] for r in db.execute("SELECT id FROM notifications")] == before
+    ahead = notify.planned(db, P3, now, now + timedelta(days=5))
+    assert {f"{r['at']:%H:%M}" for r in ahead} == {"08:30"} and len(ahead) == 2          # D-3 · D-1 은 새 시각에
 
 
 def test_review_approve_with_edited_dates(db):
@@ -143,6 +179,40 @@ def test_notifications(db):
     notify.mark_read(db, res["items"][0]["id"])
     assert notify.list_notifications(db, P3)["unread"] == 3
     assert notify.mark_all_read(db) == 3
+
+
+def test_planned_is_exactly_what_will_be_delivered(db):
+    """휴대폰에 미리 맡기는 알림(C5) — 나중에 배달될 줄과 id · 글 · 시각이 같아야 PC 를 켰을 때 두 번 울리지 않는다."""
+    s = date(2026, 10, 10)
+    register(db, "jnu_calendar", [cand("등록금 납부", s, s + timedelta(days=2)), cand("수강 정정", s, type_="course_reg", st="10:00")])
+    db.execute("UPDATE events SET first_seen = '2000-01-01T00:00:00'")
+    start, end = datetime(2026, 10, 3, 9), datetime(2026, 10, 31)
+    plan = {p["id"]: p for p in notify.planned(db, P3, start, end)}
+    assert all(start < p["at"] <= end for p in plan.values())
+    half = next(p for p in plan.values() if p["title"].startswith("30분 후 시작"))
+    assert half["at"] == datetime(2026, 10, 10, 9, 30) and half["until"] == datetime(2026, 10, 10, 10)
+    assert notify.planned(db, P3, start, datetime(2026, 10, 3, 10)) == []
+    notify.deliver_due(db, P3, start)                                # 9시 정각의 D-7 은 이미 배달됐다 — 앞으로의 것이 아니다
+    before = {r["id"] for r in db.execute("SELECT id FROM notifications")}
+    assert before and not before & plan.keys()
+    notify.deliver_due(db, P3, end)
+    rows = {r["id"]: r for r in db.execute("SELECT * FROM notifications") if r["id"] not in before}
+    assert rows.keys() == plan.keys()
+    for nid, r in rows.items():
+        assert (r["title"], r["body"], r["fire_at"]) == (plan[nid]["title"], plan[nid]["body"], plan[nid]["at"].isoformat())
+
+
+def test_since_gives_every_line_but_hidden_ones(db):
+    register(db, "jnu_calendar", [cand("등록금 납부", date.today() + timedelta(days=1)), cand("숨길 일정", date.today() + timedelta(days=1))])
+    db.execute("UPDATE events SET first_seen = '2000-01-01T00:00:00'")
+    notify.push(db, "eclass", "m1", "새 글", nid="ec-post:1")
+    yesterday = datetime.now() - timedelta(days=1)
+    assert any("숨길 일정" in r["title"] for r in notify.since(db, P3, yesterday))      # 때가 된 것은 먼저 배달한다
+    service.update_event(db, one(db, "숨길 일정")["id"], {"status": "hidden"})
+    rows = notify.since(db, P3, yesterday)
+    assert not any("숨길 일정" in r["title"] for r in rows) and any("등록금 납부" in r["title"] for r in rows)
+    assert {"id", "kind", "title", "body", "fire_at", "delivered_at", "read_at", "missed"} == rows[0].keys()
+    assert notify.since(db, P3, datetime.now() + timedelta(minutes=1)) == []
 
 
 def test_notifications_not_before_first_seen(db):

@@ -24,6 +24,7 @@ import { CompassIcon as Compass } from "@phosphor-icons/react/dist/ssr/Compass";
 import { ConfettiIcon as Confetti } from "@phosphor-icons/react/dist/ssr/Confetti";
 import { CreditCardIcon as CreditCard } from "@phosphor-icons/react/dist/ssr/CreditCard";
 import { CursorClickIcon as CursorClick } from "@phosphor-icons/react/dist/ssr/CursorClick";
+import { DeviceMobileIcon as DeviceMobile } from "@phosphor-icons/react/dist/ssr/DeviceMobile";
 import { ExamIcon as Exam } from "@phosphor-icons/react/dist/ssr/Exam";
 import { FileIcon as File } from "@phosphor-icons/react/dist/ssr/File";
 import { FileAudioIcon as FileAudio } from "@phosphor-icons/react/dist/ssr/FileAudio";
@@ -105,6 +106,12 @@ const MARKS = {
     requirements: [Ruler, "sand"],
     availability: [ClockUser, "sand"],
     notifications: [BellRinging, "sand"],
+    phone: [DeviceMobile, "sand"],
+  },
+  /** 휴대폰 연결 창에서 별로 이어지는 둘 */
+  device: {
+    phone: [DeviceMobile, "sand"],
+    pc: [Laptop, "sand"],
   },
   /** 사용 설명서 — 설명서 자신과, 기능도 설정도 아닌 주제 (lib/guide) */
   guide: {

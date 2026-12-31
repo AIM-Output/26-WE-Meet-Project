@@ -35,6 +35,14 @@ describe('기본 주소', () => {
     expect(res.json.error.code).toBe('not_found');
   });
 
+  it('코드가 만든 답에는 모두 nosniff 가 붙고, API 의 답은 캐시에 남지 않는다', async () => {
+    for (const path of ['/health', '/download', '/nope', '/v1/users/me', '/v1/nope']) {
+      const { headers } = await api('GET', path);
+      expect(headers.get('X-Content-Type-Options'), path).toBe('nosniff');
+      if (path.startsWith('/v1/')) expect(headers.get('Cache-Control'), path).toBe('no-store');
+    }
+  });
+
   it('64KB 를 넘는 본문은 413', async () => {
     const res = await api('POST', '/v1/users', { rawBody: 'x'.repeat(70 * 1024) });
     expect(res.status).toBe(413);

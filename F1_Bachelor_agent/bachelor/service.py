@@ -414,5 +414,7 @@ def set_settings(con: sqlite3.Connection, alert_time: Optional[str]) -> dict:
             datetime.strptime(alert_time, "%H:%M")
         except ValueError as e:
             raise Invalid("알림 시각은 HH:MM 형식입니다") from e
+        if alert_time != get_meta(con, "alert_time", C.ALERT_TIME):
+            set_meta(con, "alert_time_at", now_iso())      # 이보다 앞선 알림은 다시 만들지 않는다 (notify._reminders)
         set_meta(con, "alert_time", alert_time)
     return get_settings(con)

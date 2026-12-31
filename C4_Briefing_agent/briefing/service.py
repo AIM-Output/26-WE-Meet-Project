@@ -35,7 +35,7 @@ class Sources:
     events: Optional[Callable[[str, str], list[dict]]] = None     # C1 합친 캘린더 (start, end)
     priority: Optional[Callable[[], dict]] = None                 # F7 먼저 할 것 3건
     academic: Optional[Callable[[], list[dict]]] = None           # F1 D-3 이내 학사 일정
-    study: Optional[Callable[[], dict]] = None                    # F5 오늘 공부 분량 + 가장 가까운 시험
+    study: Optional[Callable[[], dict]] = None                    # F5 오늘 공부 분량 + 사흘 안의 시험
     blocks: Optional[Callable[[], dict]] = None                   # F8 오늘 학습 블록
     scholarships: Optional[Callable[[], list[dict]]] = None       # F11 마감 임박 장학
     activities: Optional[Callable[[], list[dict]]] = None         # F12 담아 둔 것의 마감
@@ -107,6 +107,7 @@ _OLD_CODE = re.compile(r"^[CF]\d{1,2} ")
 
 def view(row: sqlite3.Row) -> dict:
     counts, sections = store.loads(row["counts"], {}), store.loads(row["sections"], [])
+    gaps = [_OLD_CODE.sub("", g) for g in store.loads(row["gaps"], [])]
     empty = not counts.get("total")
     return {
         "id": f"br:{row['date']}", "date": row["date"],
@@ -114,8 +115,8 @@ def view(row: sqlite3.Row) -> dict:
         "source": row["source"], "firstSource": row["first_source"], "firstGeneratedAt": row["first_generated_at"],
         "missed": row["first_source"] == "catchup",
         "headline": row["headline"], "summary": row["summary"],
-        "sections": sections, "counts": counts, "gaps": [_OLD_CODE.sub("", g) for g in store.loads(row["gaps"], [])],
-        "empty": empty, "emptyText": compose.empty_text(sections) if empty else None,
+        "sections": sections, "counts": counts, "gaps": gaps,
+        "empty": empty, "emptyText": compose.empty_text(sections, gaps) if empty else None,
         "model": row["model"], "promptVersion": row["prompt_version"],
     }
 
@@ -137,7 +138,7 @@ def prune(con: sqlite3.Connection, settings: dict, today: date) -> int:
 def _make(con: sqlite3.Connection, src: Sources, now: datetime, source: str, settings: dict) -> dict:
     day = now.date()
     ing, gaps = gather(src, now)
-    built = compose.build(ing, now, _alerts_since(con, now))
+    built = compose.build(ing, now, _alerts_since(con, now), gaps)
     line, model = headline.make(compose.facts(built), src.headline_chat) if not built["empty"] else (None, None)
     first = store.get(con, day.isoformat()) is None
     b = {
@@ -203,6 +204,28 @@ def ensure_today(src: Sources, now: Optional[datetime] = None) -> dict:
         return {**base, "state": "ready", "briefing": _make(con, src, now, source, s), "created": True}
 
 
+def preview(src: Sources, start: datetime, end: datetime) -> list[dict]:
+    """start 뒤 end 까지의 아침 브리핑을 미리 한 줄씩 — 그날 아침 PC 가 꺼져 있어도 휴대폰에는 하루치 건수가 간다 (C5).
+    저장하지 않는다. 지금 알 수 있는 것만 센다: 갈 수업 · 일정 · 임박한 마감 (먼저 할 것 · 새 알림은 그날이 되어야 안다). 빈 날은 뺀다."""
+    with store.connect() as con:
+        s = S.load(con)
+        made = store.get(con, start.date().isoformat()) is not None
+    if not s["enabled"] or src.events is None:
+        return []
+    days = [start.date() + timedelta(days=n) for n in range((end.date() - start.date()).days + 1)]
+    days = [d for d in days if start < scheduled_at(s, d) <= end and not (made and d == start.date())]
+    if not days:
+        return []
+    events = src.events(days[0].isoformat(), (days[-1] + timedelta(days=C.SOON_DAYS + 1)).isoformat())
+    out = []
+    for d in days:
+        counts = compose.outlook(events, scheduled_at(s, d))
+        if any(counts.values()):
+            out.append({"id": f"briefing:{d.isoformat()}", "title": "오늘 브리핑 (미리 만든 요약)",
+                        "body": f"{compose.summary_of(counts)}. PC를 켜면 새로 만듭니다", "at": scheduled_at(s, d), "until": None})
+    return out
+
+
 def regenerate(src: Sources, now: Optional[datetime] = None) -> dict:
     """다시 만들기 — 지금 시점 기준으로 오늘 것을 덮어쓴다(C4-R24). 예정 시각 전·꺼짐이어도 사용자가 누르면 만든다."""
     now = (now or datetime.now()).replace(microsecond=0)
@@ -251,5 +274,5 @@ def save_settings(patch: dict, reset: bool = False, today: Optional[date] = None
         return out
 
 
-__all__ = ["Sources", "NotFound", "gather", "ensure_today", "regenerate", "get", "history", "status",
+__all__ = ["Sources", "NotFound", "gather", "ensure_today", "preview", "regenerate", "get", "history", "status",
            "settings_view", "save_settings", "scheduled_at", "view"]

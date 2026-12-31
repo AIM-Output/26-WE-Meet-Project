@@ -1,0 +1,84 @@
+# 빠른 검사 — 맥 검사(macos.yml)는 러너를 오래 기다릴 때가 많고, 아래 셋은 거기서 보지 않는다.
+#   server  : 얇은 서버의 타입과 테스트. 서버는 사람이 `npm run deploy` 로 올리므로, 깨진 것을 올리기 전에 여기서 알아야 한다.
+#             실제 Workers 런타임과 로컬 DB 로 돈다 — Cloudflare 계정이나 비밀값이 필요 없다.
+#   screens : 화면의 타입 · 린트 · 테스트.
+#   windows : 학생 대부분이 쓰는 Windows 에서 파이썬 테스트. 학교 사이트에는 접속하지 않는다(가짜 데이터).
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: univ_us_local/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: univ_us_local/frontend/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      - run: npx eslint src
+      - run: node --test tests/*.test.mjs
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: desktop/sidecar/*.txt
+      - name: 개발·빌드 venv (desktop/sidecar/requirements.txt)
+        run: |
+          python -m venv desktop/sidecar/.venv
+          desktop/sidecar/.venv/Scripts/python.exe -m pip install --disable-pip-version-check -q -r desktop/sidecar/requirements.txt
+      # 폴더 이름을 적지 않고 찾는다 — 기능을 더하면 저절로 들어간다. 하나가 깨져도 나머지를 마저 돌려 한 번에 다 보인다.
+      - name: 파이썬 테스트 (모든 기능 폴더 · 백엔드)
+        run: |
+          PY="$PWD/desktop/sidecar/.venv/Scripts/python.exe"; bad=""
+          for d in . C[1-9]*_agent F*_agent univ_us_local/backend; do
+            t=tests; [ "$d" = . ] && t=C0_Platform_agent/tests
+            [ -d "$d/$t" ] || continue
+            echo "== $d/$t"
+            (cd "$d" && "$PY" -X utf8 -m pytest "$t" -q) || bad="$bad $d"
+          done
+          [ -z "$bad" ] || { echo "::error::깨진 곳:$bad"; exit 1; }

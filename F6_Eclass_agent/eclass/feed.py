@@ -10,7 +10,7 @@
 
 학기 (F6-R60~R64): 과목의 학기로 묶고, 화면의 기본은 지금 학기다. 방금 끝난 학기의 글도 올라온 지 2주 안이면 함께 보인다(성적 공고 등).
 
-처음 들여올 때(표가 비어 있을 때)는 기준선 — 이미 있던 글·자료를 '새 글'로 알리지 않고 읽은 것으로 둔다.
+전체 수집이 한 번 끝날 때까지 들어온 것은 기준선 — 이미 있던 글·자료를 '새 글'로 알리지 않고 읽은 것으로 둔다.
 manifest 가 바뀔 때만(수정 시각·크기) 다시 읽는다. 수집기는 학생 글이 올라오는 게시판(Q&A·팀빌딩)을 모으지 않으므로 여기도 없다.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ import hashlib
 import json
 import re
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
@@ -31,6 +31,7 @@ KINDS = ("notice", "board", "material")
 KIND_LABEL = {"notice": "공지", "board": "자료실 글", "material": "강의자료"}
 POSTED_RE = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?")
 EXCERPT = 160
+OLD_POST_DAYS = 7               # 첫 전체 수집보다 이만큼 전에 올라온 글은 나중에 처음 보여도 '새 글'이 아니다
 DEFAULT_SETTINGS = {"notices": True, "materials": True}
 
 
@@ -63,9 +64,11 @@ def _stamp() -> Optional[str]:
     return f"{st.st_mtime_ns}:{st.st_size}"
 
 
-def incoming() -> dict[str, dict]:
-    """manifest.json + courses.json(+ 함께 본 지난 학기 과목) → {id: 행}."""
-    m = _read(C.MANIFEST_FILE, {}) or {}
+def incoming() -> Optional[dict[str, dict]]:
+    """manifest.json + courses.json(+ 함께 본 지난 학기 과목) → {id: 행}. manifest 를 못 읽으면 None."""
+    m = _read(C.MANIFEST_FILE, None)
+    if not isinstance(m, dict):
+        return None
     courses = [*(_read(C.PAST_COURSES_FILE, []) or []), *(_read(C.COURSES_FILE, []) or [])]
     mods = {str(a.get("cmid")): a.get("mod") for c in courses if isinstance(c, dict) for a in c.get("activities", []) or []}
     out: dict[str, dict] = {}
@@ -104,25 +107,36 @@ def incoming() -> dict[str, dict]:
 FIELDS = ("kind", "course", "course_id", "board", "title", "url", "path", "posted_at", "fetched_at", "size", "attachments")
 
 
-def sync(con: sqlite3.Connection, now: Optional[datetime] = None, force: bool = False) -> dict:
-    """manifest → feed 표. 새로 본 것은 first_seen=지금. 처음이면 기준선(읽음·알림 안 함). 결과 건수."""
+def sync(con: sqlite3.Connection, now: Optional[datetime] = None, force: bool = False, complete: bool = True) -> dict:
+    """manifest → feed 표. 새로 본 것은 first_seen=지금. 결과 건수.
+    전체 수집이 한 번 끝날 때까지는 모두 기준선(읽음·알림 안 함)이다. complete=끝까지 돈 전체 수집 뒤에 부른 것 — 그때만 기준선을 닫는다.
+    앱은 첫 수집이 도는 중에도 1분마다 부른다(complete=False) — 예전에는 그때까지 받은 몇 건만 기준선이 되고 뒤이어 받은 옛 글이 모두
+    '새 글'로 울렸다 (2026-12-31)."""
     stamp = _stamp()
     if stamp is None:
         return {"new": 0, "skipped": True}
-    if not force and store.get_meta(con, "feed_stamp") == stamp:
+
+    def done() -> bool:
+        return (not force and store.get_meta(con, "feed_stamp") == stamp
+                and (not complete or store.get_meta(con, "feed_baselined") is not None))
+
+    if done():
         return {"new": 0, "skipped": True}
     with store.writing(con):
-        if not force and store.get_meta(con, "feed_stamp") == stamp:
+        if done():
             return {"new": 0, "skipped": True}       # 기다리는 사이 다른 요청이 반영했다
-        return _sync(con, stamp, now or datetime.now())
+        return _sync(con, stamp, now or datetime.now(), complete)
 
 
-def _sync(con: sqlite3.Connection, stamp: str, now: datetime) -> dict:
+def _sync(con: sqlite3.Connection, stamp: str, now: datetime, complete: bool) -> dict:
     ts = now.isoformat(timespec="seconds")
     rows = incoming()
+    if rows is None:
+        return {"new": 0, "skipped": True}           # 수집기가 바꿔 쓰는 순간 — 다음에 다시 본다. 빈 목록으로 읽으면 모든 글이 내려간 것이 된다
     existing = {r["id"]: r for r in con.execute("SELECT id, url, removed_at FROM feed")}
-    baseline = not existing and not store.get_meta(con, "feed_baselined")
-    new = 0
+    closed = store.get_meta(con, "feed_baselined")
+    old_before = (datetime.fromisoformat(closed) - timedelta(days=OLD_POST_DAYS)).isoformat(timespec="seconds") if closed else ""
+    new = old = 0
     for iid, r in rows.items():
         if iid in existing and not r["url"]:
             r["url"] = existing[iid]["url"]             # 목록에서 빠진 지난 학기 과목 — 활동 종류를 몰라 주소를 못 만든다. 전에 알던 것을 지킨다
@@ -130,17 +144,20 @@ def _sync(con: sqlite3.Connection, stamp: str, now: datetime) -> dict:
         if iid in existing:
             con.execute(f"UPDATE feed SET {', '.join(f'{k} = ?' for k in FIELDS)}, removed_at = NULL WHERE id = ?", (*vals, iid))
             continue
+        # 첫 수집에서 못 읽은 게시판의 옛 글이 나중에 들어와도 '새 글'이 아니다 (강의자료는 하루 한 줄로 묶여 그대로 둔다)
+        baseline = not closed or (r["kind"] != "material" and (r["posted_at"] or ts) < old_before)
         con.execute(f"INSERT INTO feed (id, {', '.join(FIELDS)}, first_seen, read_at, notified, baseline) "
                     f"VALUES (?, {', '.join('?' for _ in FIELDS)}, ?, ?, ?, ?)",
                     (iid, *vals, ts, ts if baseline else None, int(baseline), int(baseline)))
-        new += 1
+        new, old = new + (not baseline), old + baseline
     gone = [iid for iid, r in existing.items() if iid not in rows and not r["removed_at"]]
     con.executemany("UPDATE feed SET removed_at = ? WHERE id = ?", [(ts, i) for i in gone])
     store.set_meta(con, "feed_stamp", stamp)
-    store.set_meta(con, "feed_baselined", store.get_meta(con, "feed_baselined") or ts)
-    if new or gone:
+    if complete and not closed:
+        store.set_meta(con, "feed_baselined", ts)
+    if new or old or gone:
         store.set_meta(con, "feed_updated_at", datetime.now().isoformat(timespec="milliseconds"))
-    return {"new": 0 if baseline else new, "baseline": new if baseline else 0, "removed": len(gone), "skipped": False}
+    return {"new": new, "baseline": old, "removed": len(gone), "skipped": False}
 
 
 # ---------------------------------------------------------------- 보기

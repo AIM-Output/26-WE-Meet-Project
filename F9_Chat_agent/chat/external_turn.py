@@ -8,7 +8,8 @@
 
 밖으로 나가는 것 — 이것이 전부다 (F9-R47)
     · 이번 질문
-    · 앞선 대화 중 **외부 AI 로 주고받은 턴**의 글과 그 턴에서 만든 미리보기 · 실행 기록 한 줄 (내장 모델로 주고받은 턴은 보내지 않는다)
+    · 앞선 대화 중 **지금과 같은 주소의 외부 AI 로 주고받은 턴**의 글과 그 턴에서 만든 미리보기 · 실행 기록 한 줄
+      (내장 모델로 주고받은 턴도, 다른 주소로 보냈던 턴도 보내지 않는다 — 내 PC 의 모델 서버에 물은 것이 나중에 바깥 회사로 가지 않게)
     · 도구 결과 — 일정(id · 제목 · 종류 · 시각 · 과목 이름) · 과제(제목 · 과목 · 종류 · 마감 · 급한 이유) · 시험(이름 · 과목 · 날짜 · 장소)
       · 출결(과목 · 상태 · 결석/지각/공결 횟수 · 남은 결석) · 졸업요건(남은/이수/필요 학점 · 부족한 영역 한 줄)
 보내지 않는 것
@@ -85,7 +86,7 @@ def system_prompt(now: datetime) -> str:
             f"{C.EXTERNAL_RULES}")
 
 
-# ---------------------------------------------------------------- 앞선 대화 (외부 AI 로 주고받은 턴만)
+# ---------------------------------------------------------------- 앞선 대화 (지금과 같은 주소의 외부 AI 로 주고받은 턴만)
 
 _PREVIEW_KIND = {"create": "등록", "update": "수정", "delete": "삭제"}
 _PREVIEW_STATE = {"pending": "확인 대기", "confirmed": "확인해서 실행됨", "canceled": "취소함", "expired": "만료됨"}
@@ -98,10 +99,10 @@ def _preview_line(m: dict, now: datetime) -> str:
             f"{_PREVIEW_STATE.get(str(m.get('state')), str(m.get('state')))}")
 
 
-def history(con: sqlite3.Connection, now: datetime) -> list[dict]:
-    """[{role: user|assistant, content}] — 외부 AI 로 보낸 질문과 그 턴의 답만, 최근 EXTERNAL_HISTORY_TURNS 턴.
+def history(con: sqlite3.Connection, now: datetime, to: str) -> list[dict]:
+    """[{role: user|assistant, content}] — 주소 to 로 보낸 질문과 그 턴의 답만, 최근 EXTERNAL_HISTORY_TURNS 턴.
     한 턴 = 외부 AI 로 보낸 사용자 메시지 + 다음 사용자 메시지 전까지 나온 것(외부 AI 의 답 · 미리보기 한 줄 · 실행 기록).
-    답이 하나도 없던 턴(실패)은 뺀다. 내장 모델로 보낸 턴은 통째로 건너뛴다."""
+    답이 하나도 없던 턴(실패)은 뺀다. 내장 모델로 보낸 턴과 다른 주소로 보낸 턴(어디로 보냈는지 적혀 있지 않은 예전 것도)은 통째로 건너뛴다."""
     turns: list[tuple[str, list[str]]] = []
     cur: Optional[tuple[str, list[str]]] = None
     for m in store.list_messages(con, None, C.HISTORY_MAX):
@@ -109,7 +110,7 @@ def history(con: sqlite3.Connection, now: datetime) -> list[dict]:
         if role == "user":
             if cur and cur[1]:
                 turns.append(cur)
-            cur = (str(m.get("text") or ""), []) if m.get("engine") == "external" and m.get("text") else None
+            cur = (str(m.get("text") or ""), []) if m.get("engine") == "external" and m.get("to") == to and m.get("text") else None
         elif cur is None:
             continue
         elif role == "assistant" and m.get("engine") == "external" and m.get("text"):
@@ -237,6 +238,10 @@ def _read_assignments(deps: Deps, now: datetime, args: dict) -> tuple[dict, Opti
     return _clip(items, {"순서": label, "count": len(rows)}, "items"), link
 
 
+_UNSURE = {"예상": "예 — 공지 전이라 학사일정의 시험 기간으로 잡아 둔 날짜다",
+           "확인 필요": "예 — 공지에서 읽었지만 확실하지 않아 학생이 아직 확인하지 않은 날짜다"}
+
+
 def _read_exams(deps: Deps, now: datetime, args: dict) -> tuple[dict, Optional[dict]]:
     ov = T.exams(deps)
     upcoming = args.get("upcoming") is not False
@@ -252,7 +257,7 @@ def _read_exams(deps: Deps, now: datetime, args: dict) -> tuple[dict, Optional[d
         items.append(_filled({
             "이름": str(e.get("title") or e.get("typeLabel") or "시험"), "과목": str(e.get("course") or e.get("courseName") or ""),
             "종류": e.get("typeLabel"), "일시": w, "D-day": e.get("ddayLabel"), "장소": e.get("place"),
-            "날짜가 임시인가": "예 — 공지 전이라 학사일정의 시험 기간으로 잡아 둔 날짜다" if e.get("isAuto") else None}))
+            "날짜가 임시인가": _UNSURE.get(T.exam_unsure(e))}))
     return _clip(items, {"범위": noun, "count": len(rows)}, "items"), link
 
 
@@ -282,9 +287,8 @@ def _fit(content: dict) -> str:
 # ---------------------------------------------------------------- 도구 한 번
 
 def _args(tc: dict) -> tuple[str, str, Optional[dict]]:
-    """(호출 id, 이름, 인자 — JSON 객체가 아니면 None)."""
-    fn = (tc or {}).get("function") or {}
-    raw = fn.get("arguments")
+    """service.tool_calls 의 한 줄 → (호출 id, 이름, 인자 — JSON 객체가 아니면 None)."""
+    raw = tc.get("arguments")
     args: Any = None
     if isinstance(raw, dict):
         args = raw
@@ -295,7 +299,7 @@ def _args(tc: dict) -> tuple[str, str, Optional[dict]]:
             args = None
     elif raw is None:
         args = {}
-    return str((tc or {}).get("id") or ""), str(fn.get("name") or ""), args if isinstance(args, dict) else None
+    return str(tc.get("id") or ""), str(tc.get("name") or ""), args if isinstance(args, dict) else None
 
 
 def _write_error(err: Optional[str]) -> dict:
@@ -341,7 +345,7 @@ def _run(con: sqlite3.Connection, deps: Deps, now: datetime, name: str, args: Op
 
 def turn(con: sqlite3.Connection, deps: Deps, text: Any, confirm_pii: bool = False) -> dict:
     """POST /api/chat {engine: "external"} — {reply, messages} 또는 보내기 전 확인이 필요하면 {reply: None, messages: [], warn}."""
-    text = str(text or "").strip()
+    text = llm.whole(str(text or "")).strip()
     if not text:
         raise S.Invalid(C.MSG["empty"])
     if len(text) > C.MAX_TEXT:
@@ -357,9 +361,9 @@ def turn(con: sqlite3.Connection, deps: Deps, text: Any, confirm_pii: bool = Fal
             return {"reply": None, "messages": [], "warn": {"kinds": found, "text": privacy.warning(found)}}
 
     now = S.now_of(deps)
-    past = history(con, now)
+    past = history(con, now, slot.base_url)
     out = [store.add_message(con, {"id": S._new_id(con, "u"), "role": "user", "text": text, "at": S.stamp(now),
-                                   "engine": "external"})]
+                                   "engine": "external", "to": slot.base_url})]
     con.commit()                                        # 외부 AI 가 실패해도 사용자 메시지는 남긴다
     chat = deps.external_chat or (lambda messages, tools: external_llm.chat(messages, tools, slot=slot))
     tool_specs, kinds = specs()
@@ -369,8 +373,8 @@ def turn(con: sqlite3.Connection, deps: Deps, text: Any, confirm_pii: bool = Fal
     used, final = 0, ""
     last = C.EXTERNAL_MAX_STEPS - 1
     for step in range(C.EXTERNAL_MAX_STEPS):
-        reply = chat(msgs, tool_specs) or {}
-        calls = list(reply.get("tool_calls") or [])
+        reply = llm.whole(chat(msgs, tool_specs) or {})
+        calls = S.tool_calls(reply)
         said = str(reply.get("content") or "").strip()
         if not calls:
             final = said

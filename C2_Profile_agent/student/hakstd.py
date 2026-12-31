@@ -11,7 +11,7 @@
     /Home/DashBoard   div.infotext  "이름 | 학번 | N 학년 | 재학 | 성별 | 주전공 : <단과대> / <학부>"   #Score "3.xx / 4.5"
     /web/Sung/Sung010 [조회] → table#…gvData (년도·학기·성적·학점·교과목상태) → 취득학점·이수 학기·직전 학기 학점
 이름·학번 칸은 **읽지 않는다** — 정규식으로 학년·학적·주전공만 꺼낸다 (C2-D5).
-종료 코드: 0 성공 · 1 읽은 항목 없음(형식 변경 의심) · 2 로그인 필요
+종료 코드: 0 성공 · 1 읽은 항목 없음(형식 변경 의심) · 2 로그인 필요 · 3 학교 사이트에 연결하지 못함(인터넷 끊김)
 """
 from __future__ import annotations
 
@@ -30,7 +30,10 @@ from . import config as C
 
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(C.C3_BROWSERS))
 
-FAIL_GRADES = {"F", "NP", "U", "W"}          # 취득학점에 넣지 않는 성적
+# 취득학점은 졸업요건(F2 calc)과 같은 규칙으로 센다 — 다르면 프로필과 졸업요건 화면의 학점이 어긋난다 (2026-12-31)
+FAIL_GRADES = {"F", "NP", "U", "FA", "N"}                    # 들었지만 취득하지 못한 것 — 재수강이면 원래 학점도 무효
+NOT_TAKEN = {"", "W", "I", "IP", "-", "미입력", "보류"}        # 철회했거나 아직 성적이 없는 것 — 들은 것으로 치지 않는다
+DROP_WORDS = ("포기", "취소", "철회", "삭제")
 
 
 class LoginRequired(RuntimeError):
@@ -66,7 +69,18 @@ def parse_dashboard(html: str) -> dict:
     return out
 
 
+def _term_no(term: str) -> int:
+    """한 해 안의 순서 — 1학기 · 하계 계절 · 2학기 · 동계 계절"""
+    return 2 if re.search("하계|여름", term) else 4 if re.search("동계|겨울", term) else 3 if "2" in term else 1
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[\s·ㆍ\-_()\[\]]", "", s).upper()
+
+
 def parse_grades(html: str) -> dict:
+    """기이수성적 표 → 취득학점 · 이수 학기 · 직전 학기 학점. 재수강은 마지막 수강분만 센다 — 같은 과목은 학수번호(없으면 과목명+학점)로,
+    학수번호가 바뀐 재수강은 '재이수' 칸에 적힌 예전 과목으로 알아본다."""
     table = _soup(html).select_one("table[id$=gvData]")
     if table is None:
         return {}
@@ -74,31 +88,43 @@ def parse_grades(html: str) -> dict:
     idx = {h: i for i, h in enumerate(heads)}
     if not all(k in idx for k in ("년도", "학기", "성적", "학점")):
         return {}
-    per_term: dict[tuple[str, str], int] = defaultdict(int)
-    total = 0
-    for tr in table.select("tr"):
+    again = next((h for h in heads if h.startswith(("재이수", "재수강"))), "")
+    per_term: dict[tuple[str, str], float] = defaultdict(float)
+    last: dict = {}                                 # 과목 → (들은 때, 취득 학점, 학수번호, 과목명, '재이수' 칸에 적힌 것)
+    for n, tr in enumerate(table.select("tr")):
         tds = [td.get_text(" ", strip=True) for td in tr.select("td")]
         if len(tds) < len(heads):
             continue
-        year, term = tds[idx["년도"]].strip(), tds[idx["학기"]].strip()
-        if not re.fullmatch(r"\d{4}", year):        # '학기 평점' 합계 행 (이 행 때문에 학점이 2배로 잡힌 적이 있다)
+        year, term, grade, credit, status, name, code, retake = (tds[idx[h]].strip() if h in idx else "" for h in (
+            "년도", "학기", "성적", "학점", "교과목상태", "교과목명", "교과목번호", again))
+        # '학기 평점' 합계 행 (이 행 때문에 학점이 2배로 잡힌 적이 있다). 년도 칸이 빈 줄은 편입·학점인정일 수 있다 — 과목명이 있으면 센다
+        if re.search(r"평점|합계|소계|누계", year + term) or not (name or re.fullmatch(r"\d{4}", year)):
             continue
-        grade, credit = tds[idx["성적"]].strip().upper(), tds[idx["학점"]].strip()
-        status = tds[idx["교과목상태"]] if "교과목상태" in idx else ""
-        if not re.fullmatch(r"\d+(\.\d+)?", credit):
+        grade = grade.upper()
+        if not re.fullmatch(r"\d+(\.\d+)?", credit) or grade in NOT_TAKEN or any(w in status for w in DROP_WORDS):
             continue
-        if grade in FAIL_GRADES or "포기" in status or "취소" in status:
-            continue
-        c = int(float(credit))
-        per_term[(year, term)] += c
-        total += c
+        got = 0.0 if grade in FAIL_GRADES else float(credit)
+        if got and re.fullmatch(r"\d{4}", year):
+            per_term[(year, term)] += got
+        code, name = _norm(code), _norm(name)
+        row = ((year, _term_no(term)), got, code, name, {_norm(x) for x in re.split(r"[/|,·]", retake)} - {""})
+        key = code or ((name, float(credit)) if name else n)
+        last[key] = max(last.get(key, row), row, key=lambda r: r[:2])
     if not per_term:
         return {}
     terms = sorted(per_term)
     regular = [t for t in terms if re.fullmatch(r"[12]\s*(?:학기)?", t[1])]     # 계절학기('하계 계절')는 이수 학기에 넣지 않는다
-    last = regular[-1] if regular else terms[-1]
+    total = sum(r[1] for r in last.values() if not any(o[0] > r[0] and o[4] & {r[2], r[3]} for o in last.values()))
     return {"earned_credits": total, "semesters_completed": len(regular) or len(terms),
-            "last_semester_credits": per_term[last]}
+            "last_semester_credits": per_term[regular[-1] if regular else terms[-1]]}
+
+
+def offline(e: BaseException) -> str:
+    """학교 사이트에 닿지 못해서 난 오류면 그 까닭, 아니면 '' (2026-12-31 — 인터넷이 끊겨도 '형식 변경 의심'이라고 했다)."""
+    m = re.search(r"net::ERR_[A-Z_]+", str(e))
+    if m:
+        return m.group(0)
+    return "시간 초과" if type(e).__name__ == "TimeoutError" and "goto" in str(e) else ""
 
 
 # ── SSO ────────────────────────────────────────────────────
@@ -207,6 +233,15 @@ def _wait_hakstd_page(context, browser, timeout_s: float = 600):
     return None
 
 
+def _saved(path) -> dict | None:
+    """저장해 둔 세션 내용. 없거나 깨졌으면 None — 경로째 넘기면 깨진 파일에서 오류가 나 다시 로그인하는 데까지 가지 못한다 (2026-12-31)."""
+    try:
+        st = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return st if isinstance(st, dict) else None
+
+
 @contextlib.contextmanager
 def hakstd_page(interactive: bool = False):
     from playwright.sync_api import sync_playwright
@@ -214,7 +249,7 @@ def hakstd_page(interactive: bool = False):
     with sync_playwright() as p:
         state = {"browser": None, "ctx": None, "page": None}
 
-        def open_(storage: str | dict | None, headed: bool = False) -> bool:
+        def open_(storage: dict | None, headed: bool = False) -> bool:
             state["browser"] = p.chromium.launch(headless=not headed)
             kw = {"user_agent": C.USER_AGENT}
             if storage:
@@ -237,9 +272,9 @@ def hakstd_page(interactive: bool = False):
             state["browser"] = None
 
         ok = False
-        for st in (C.HAKSTD_STATE, C.C3_STATE):
-            if st.exists():
-                if open_(str(st)):
+        for path in (C.HAKSTD_STATE, C.C3_STATE):
+            if saved := _saved(path):
+                if open_(saved):
                     ok = True
                     break
                 close()
@@ -247,8 +282,8 @@ def hakstd_page(interactive: bool = False):
             lm = _c3_login()
             if lm is not None and hasattr(lm, "reauthenticate"):
                 print("  학교 로그인이 풀려 다시 로그인합니다")
-                if lm.reauthenticate(p) and C.C3_STATE.exists():
-                    ok = open_(str(C.C3_STATE))
+                if lm.reauthenticate(p) and (saved := _saved(C.C3_STATE)):
+                    ok = open_(saved)
                     if not ok:
                         close()
         if not ok and interactive:
@@ -305,6 +340,12 @@ def main(argv=None) -> int:
     except LoginRequired as e:
         print(f"  {e}")
         return 2
+    except Exception as e:                      # noqa: BLE001
+        cause = offline(e)
+        if not cause:
+            raise
+        print(f"  학사정보시스템에 연결하지 못함 — {cause}")
+        return 3
     print(f"  읽은 항목: {', '.join(sorted(data)) or '없음'}")          # 값은 로그에 남기지 않는다
     if not data:
         return 1

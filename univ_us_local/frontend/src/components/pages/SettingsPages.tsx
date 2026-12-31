@@ -19,6 +19,7 @@ import { FEATURE_LABEL, SETTINGS, type FeatureKey } from "@/lib/features";
 import type { SchSource, SchSources } from "@/lib/scholarships";
 import type { ActSources } from "@/lib/activities";
 import { EclassSourceSection } from "@/components/assignments/EclassSource";
+import { PhoneSection } from "@/components/phone/PhoneSection";
 import { RangeNote } from "@/components/term/TermParts";
 import type { FeedSettings, ReminderSettings } from "@/lib/assignments";
 import { RequirementsEditor } from "@/components/graduation/RequirementsEditor";
@@ -31,7 +32,7 @@ import type { AvailabilitySettings as Avail, AvailabilityView } from "@/lib/plac
 import type { ExamSettings } from "@/lib/exams";
 import type { BriefingSettings, BriefingSettingsPatch } from "@/lib/briefing";
 
-// 설정 5개 — 설정 허브 페이지는 만들지 않는다(헤더 ⚙ 드롭다운이 입구). 페이지 사이는 위쪽 링크로 옮겨 다닌다.
+// 설정 6개 — 설정 허브 페이지는 만들지 않는다(헤더 ⚙ 드롭다운이 입구). 페이지 사이는 위쪽 링크로 옮겨 다닌다.
 
 function SettingsShell({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   const path = usePathname()?.replace(/\/$/, "");
@@ -146,6 +147,7 @@ export function ProfileSettings() {
   const toast = useToast();
   const { doc, profile: p, error, update, refresh, source } = useProfile();
   const imp = useProfileImport();
+  const hasCourses = !!useAppData().status?.graduation?.hasData; // 프로필 없이 이수 내역만 남아 있어도 지울 수 있게
   const picker = useQueryValue("picker") === "dept";
   const [sensOpen, setSensOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -224,7 +226,8 @@ export function ProfileSettings() {
             }}
           >
             <option value="">선택</option>
-            {Array.from({ length: 10 }, (_, i) => year - i).map((y) => (
+            {/* 졸업요건 표가 있는 2007학년도까지 — 재입학·오래 쉰 학생도 고를 수 있게 (2026-12-31) */}
+            {Array.from({ length: year - 2006 }, (_, i) => year - i).map((y) => (
               <option key={y} value={y}>
                 {y}학년도
               </option>
@@ -323,18 +326,18 @@ export function ProfileSettings() {
           </label>
           {(
             [
-              ["earnedCredits", "취득학점", "학점", ["graduation", "scholarships"], 400],
-              ["semestersCompleted", "이수학기", "학기", ["scholarships"], 20],
-              ["lastSemesterCredits", "직전 학기 학점", "학점", ["scholarships"], 40],
+              ["earnedCredits", "취득학점", "학점", ["graduation", "scholarships"], 400, 0.5],
+              ["semestersCompleted", "이수학기", "학기", ["scholarships"], 20, 1],
+              ["lastSemesterCredits", "직전 학기 학점", "학점", ["scholarships"], 40, 0.5],
             ] as const
-          ).map(([k, l, u, f, max]) => (
+          ).map(([k, l, u, f, max, step]) => (
             <label key={k} className="rounded-xl bg-surface-2 p-3">
               <span className="flex items-center gap-2 text-[13px] font-semibold text-muted">
                 {l} <UsedBy small f={f} />
                 <SourceChip s={source(k)} />
               </span>
               <span className="mt-1 flex items-baseline gap-1">
-                <NumField label={l} max={max} value={p[k]} onCommit={(v) => void update({ [k]: v })} />
+                <NumField label={l} max={max} step={step} value={p[k]} onCommit={(v) => void update({ [k]: v })} />
                 <span className="text-[13px] text-faint">{u}</span>
               </span>
             </label>
@@ -425,7 +428,7 @@ export function ProfileSettings() {
       </section>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button type="button" className="btn btn-ghost text-danger-text" disabled={!doc.exists} onClick={() => setConfirmClear(true)}>
+        <button type="button" className="btn btn-ghost text-danger-text" disabled={!doc.exists && !hasCourses} onClick={() => setConfirmClear(true)}>
           내 정보 전부 지우기
         </button>
         <button
@@ -469,7 +472,7 @@ export function ProfileSettings() {
                 try {
                   await api.deleteProfile();
                   await refresh();
-                  toast("프로필을 지웠습니다");
+                  toast("내 정보를 지웠습니다");
                 } catch (e) {
                   toast(`지우지 못했습니다: ${e instanceof Error ? e.message : String(e)}`, { tone: "error" });
                 }
@@ -480,7 +483,18 @@ export function ProfileSettings() {
           </>
         }
       >
-        <p className="text-[14px] text-muted">소속·입학년도·학년·성적·장학용 정보가 이 PC 에서 바로 지워집니다. 학사일정 &lsquo;내 해당&rsquo; 판정과 졸업요건 기준도 비워집니다.</p>
+        <div className="space-y-2 text-[14px] text-muted">
+          <p>아래 정보가 이 PC 에서 바로 지워지고, 되돌릴 수 없습니다.</p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>
+              <b>프로필</b> — 소속 · 입학년도 · 이수유형 · 학년 · 학적 · 평점 · 학점 · 관심사 · 장학용 정보
+            </li>
+            <li>
+              <b>졸업요건</b> — 가져온 이수 과목과 성적, 직접 넣은 과목, 고쳐 둔 과목 구분, 졸업인증 표시, 기준 수정본, 내 계획
+            </li>
+          </ul>
+          <p>일정 · 출결 · 과제 같은 다른 기록과 학교 로그인 정보는 그대로 남습니다. 과목은 학사정보시스템에서 다시 가져올 수 있습니다.</p>
+        </div>
       </Modal>
     </SettingsShell>
   );
@@ -1122,8 +1136,9 @@ function DeadlineReminderRow() {
 }
 
 export function NotificationSettings() {
+  const phones = useAppData().status?.phone?.phones ?? 0;
   return (
-    <SettingsShell title="알림·브리핑" subtitle="PC 화면 안에서 끝나는 알림 — 헤더 종 + 놓친 알림 모아보기">
+    <SettingsShell title="알림·브리핑" subtitle="알림은 화면 위쪽의 종에 모입니다. 휴대폰을 연결하면 휴대폰에도 옵니다">
       <Section title="브리핑" icon={<CategoryIcon of="feature.briefing" />}>
         <BriefingRows />
       </Section>
@@ -1132,7 +1147,22 @@ export function NotificationSettings() {
         <DeadlineReminderRow />
         <EclassFeedNotifyRow />
       </Section>
-      <p className="text-[12px] text-faint">알림은 이 PC 화면에만 뜹니다. 브리핑·알림 시각·과제 마감 알림 설정도 모두 이 PC 안에 저장됩니다.</p>
+      <p className="text-[13px] text-muted">
+        {phones ? `연결한 휴대폰 ${phones}대에는 여기서 켠 것 가운데 휴대폰에서 볼 것으로 고른 종류만 갑니다. ` : "휴대폰에서도 받을 수 있습니다. "}
+        <Link href="/settings/phone" className="font-semibold text-primary hover:underline">
+          휴대폰 설정
+        </Link>
+      </p>
+    </SettingsShell>
+  );
+}
+
+/* ------------------------------------------------------------------ /settings/phone */
+
+export function PhoneSettings() {
+  return (
+    <SettingsShell title="휴대폰" subtitle="내가 고른 일정 · 과제와 알림을 휴대폰에서 봅니다">
+      <PhoneSection />
     </SettingsShell>
   );
 }

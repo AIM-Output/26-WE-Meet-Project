@@ -1,6 +1,7 @@
 """수집기 해석 규칙 — 날짜 · 캘린더 · 퀴즈 마감 · 병합 · 네트워크 오류 판정 (e클래스에 접속하지 않는다)."""
 from datetime import date
 
+import pytest
 from bs4 import BeautifulSoup
 
 from eclass import collect
@@ -16,6 +17,23 @@ def test_parse_kdate_variants():
     assert collect.parse_kdate("2026-09-16 16:00", TODAY) == "2026-09-16 16:00"
     assert collect.parse_kdate("2026-10-5 00:00", TODAY) == "2026-10-05 00:00"      # 과제 화면 실측 (0 을 안 붙인다)
     assert collect.parse_kdate("알 수 없음", TODAY) == "알 수 없음"
+
+
+@pytest.mark.parametrize("text, want", [
+    ("내일, 오후 11:59", "2026-09-29 23:59"),
+    ("내일, 11:59 PM", "2026-09-29 23:59"),
+    ("오늘, 오전 12:00", "2026-09-28 00:00"),
+    ("Tomorrow, 9:30 PM", "2026-09-29 21:30"),
+    ("2026년 9월 30일(수요일), 11:59 PM", "2026-09-30 23:59"),
+    ("2026년 9월 30일(수요일), 11:59 오후", "2026-09-30 23:59"),
+    ("2026년 12월 31일(목요일), 24:00", "2027-01-01 00:00"),
+    ("내일, 24:00", "2026-09-30 00:00"),
+    ("2026년 9월 30일(수요일), 11:59 am or pm", "2026-09-30 11:59"),
+    ("2026년 9월 30일(수요일), 11:59 amount", "2026-09-30 11:59"),
+])
+def test_parse_kdate_twelve_hour_clock(text, want):
+    """e클래스 캘린더 설정이 12시간제면 오전·오후가 붙는다 — 빠뜨리면 마감을 12시간 앞당겨 알린다 (2026-12-31)."""
+    assert collect.parse_kdate(text, TODAY) == want
 
 
 def test_parse_kdate_other_languages():
@@ -442,3 +460,61 @@ def test_uploaded_at_from_last_modified():
     from datetime import datetime, timezone
     assert got == datetime(2026, 10, 1, 4, 15, 48, tzinfo=timezone.utc).astimezone().replace(tzinfo=None).isoformat(timespec="seconds")
     assert collect.uploaded_at({}) is None and collect.uploaded_at({"last-modified": "nonsense"}) is None
+
+
+# ---------------------------------------------------------------- 캘린더의 퀴즈 일정 (2026-12-31)
+
+QUIZ_URL = "https://sel.jnu.ac.kr/mod/quiz/view.php?id=8"
+
+
+def quiz_event(when, name="중간 퀴즈"):
+    html = (f'<div class="event"><h3 class="referer"><a href="{QUIZ_URL}">{name}</a></h3>'
+            f'<div class="course"><a href="#">과목</a></div><div class="date">{when}</div></div>')
+    (ev,) = collect.parse_calendar(BeautifulSoup(html, "html.parser"), TODAY)
+    return ev
+
+
+def quiz_page(due):
+    return {"url": QUIZ_URL, "due": due, "course": "과목", "course_id": "1", "name": "중간 퀴즈", "cmid": "8"}
+
+
+def test_event_that_ends_the_same_day():
+    """열고 닫는 날이 같으면 캘린더는 끝을 시각만 적는다 — 예전에는 그 퀴즈의 마감이 비어 알림도 오지 않았다."""
+    for when, start, end in (("내일, 14:00 » 16:00", "2026-09-29 14:00", "2026-09-29 16:00"),
+                             ("2026년 10월 2일 오후 2:00 » 오후 4:30", "2026-10-02 14:00", "2026-10-02 16:30"),
+                             ("Friday, 2 October 2026, 2:00 PM » 4:30 PM", "2026-10-02 14:00", "2026-10-02 16:30"),
+                             ("내일, 14:00 » 2026년 9월 30일(수요일), 16:00", "2026-09-29 14:00", "2026-09-30 16:00")):
+        ev = quiz_event(when)
+        assert (ev["start"], ev["end"]) == (start, end), when
+
+
+@pytest.mark.parametrize("mod", ["attendance", "zoom"])
+def test_class_sessions_are_not_deadlines(mod):
+    """출석부 · 화상 강의는 수업마다 일정이 하나씩이다 — 그 끝을 마감으로 보면 수업이 지날 때마다 '마감 연장' 알림이 갔다."""
+    html = "".join(f'<div class="event"><h3 class="referer"><a href="{QUIZ_URL.replace("quiz", mod)}">출석</a></h3>'
+                   f'<div class="date">{when}, 10:00 » 11:15</div></div>' for when in ("2026년 10월 5일(월요일)", "2026년 10월 7일(수요일)"))
+    items = collect.merge_deadlines(collect.parse_calendar(BeautifulSoup(html, "html.parser"), TODAY), [], [], [])
+    assert len(items) == 2 and not any(collect.DUE_FMT.fullmatch(i["due"]) for i in items)
+
+
+def test_quiz_page_deadline_beats_the_calendar():
+    """며칠 열어 두는 퀴즈는 캘린더에 '시작'과 '종료' 일정이 따로 있다 — 먼저 오는 시작이 마감으로 올라갔다."""
+    events = [quiz_event("2026년 10월 5일(월요일), 09:00", "중간 퀴즈 시작"), quiz_event("2026년 10월 14일(수요일), 23:59", "중간 퀴즈 종료")]
+    for evs in (events, events[:1], events[::-1], []):
+        (row,) = collect.merge_deadlines(evs, [], [quiz_page("2026-10-14 23:59")], [{"name": "과목", "id": "1"}])
+        assert (row["due"], row["name"], row["course_id"]) == ("2026-10-14 23:59", "중간 퀴즈", "1")
+
+
+def test_calendar_rows_of_one_activity_become_one():
+    """퀴즈 화면에 종료 일시가 없으면 캘린더에서 늦게 끝나는 쪽이 마감이다."""
+    events = [quiz_event("2026년 10월 5일(월요일), 09:00"), quiz_event("2026년 10월 14일(수요일), 23:59")]
+    for evs in (events, events[::-1]):
+        (row,) = collect.merge_deadlines(evs, [], [quiz_page("")], [])
+        assert row["due"] == "2026-10-14 23:59"
+    # 여러 번 하는 활동은 합치지 않는다 — 제출 마감(먼저 오는 쪽)이 평가 마감에 가려지지 않게
+    review = [{**e, "url": QUIZ_URL.replace("quiz", "workshop"), "name": n} for e, n in zip(events, ("제출 마감", "평가 마감"))]
+    assert [(i["name"], i["due"][:10]) for i in collect.merge_deadlines(review, [], [], [])] == [
+        ("제출 마감", "2026-10-05"), ("평가 마감", "2026-10-14")]
+    # 활동이 아닌 일정(교수가 캘린더에 적은 시험)은 주소가 같아도 합치지 않는다
+    typed = [{**e, "url": "https://sel.jnu.ac.kr/calendar/view.php?view=day&course=1", "cmid": "", "name": n} for e, n in zip(events, ("시험 1", "시험 2"))]
+    assert [i["name"] for i in collect.merge_deadlines(typed, [], [], [])] == ["시험 1", "시험 2"]

@@ -31,7 +31,7 @@ F8_Plan_agent/
 │   ├── sources.py           명령줄 전용 — F3 · C1 · F5 · F6+F7 을 직접 읽는다
 │   ├── api.py               FastAPI 라우터 (univ_us_local 이 include — 재료는 백엔드가 함수로 넘겨준다)
 │   └── __main__.py          명령줄
-├── tests/                   pytest 91개 (공강 · 배치 규칙 · 할 일 · 공부 채우기 · 미배치 이유 · 고정 · 등록 검증 · 충돌 · 설정 · 성능)
+├── tests/                   pytest 95개 (공강 · 배치 규칙 · 할 일 · 공부 채우기 · 미배치 이유 · 고정 · 등록 검증 · 충돌 · 설정 · 성능)
 └── data/                    (gitignore) — 내 블록 · 설정
 ```
 

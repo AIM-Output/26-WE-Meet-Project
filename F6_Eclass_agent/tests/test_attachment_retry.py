@@ -218,6 +218,20 @@ def test_different_urls_with_same_filename_keep_both_files(isolated):
     assert s.c.req.gets == [a, b]
 
 
+def test_old_file_without_a_suffix_gets_its_name_back(isolated):
+    """예전에는 80자가 넘는 이름을 그냥 잘라 확장자가 없어졌다 — 다시 받지 않고 이름만 고친다."""
+    name = "가" * 90 + ".pdf"
+    url = "https://sel.jnu.ac.kr/pluginfile.php/7/" + name
+    old = isolated / ("가" * 80)
+    old.write_bytes(b"original")
+    entry = {"url": url, "path": collect.rel_path(old), "size": 8, "uploaded_at": None, **META}
+    s = sync(Requests(), {"files": {collect.file_key(url): entry}, "posts": {}, "pending_files": {}})
+    got = s.fetch_file(url, isolated / collect.filename_of(url), META)
+    assert got.endswith(".pdf") and collect.abs_path(got).read_bytes() == b"original"
+    assert not old.exists() and s.c.req.gets == []
+    assert s.manifest["files"][collect.file_key(url)]["path"] == got
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows 파일명 대소문자 충돌")
 def test_windows_case_only_filename_difference_keeps_both(isolated):
     s = sync(Requests())
@@ -268,7 +282,8 @@ def run_offline(isolated, monkeypatch):
     credential_placeholder = isolated / "fake-login-record"
     credential_placeholder.touch()
     login = SimpleNamespace(STATE_FILE=isolated / "absent-state", CRED_FILE=credential_placeholder,
-                            config=SimpleNamespace(use_browsers=lambda: None), session_ok=lambda req: True)
+                            config=SimpleNamespace(use_browsers=lambda: None), saved_state=lambda: None,
+                            session_state=lambda req, timeout: "ok")
     monkeypatch.setattr(collect, "_c3_login", lambda: login)
     monkeypatch.setattr(collect, "_probe", lambda p: None)
     monkeypatch.setattr(collect, "find_courses", lambda c: [COURSE])
@@ -307,12 +322,16 @@ def test_core_timeout_still_fails_with_safe_error_kind(run_offline, monkeypatch)
     assert not C.ASSIGNMENTS_FILE.exists()
 
 
-def test_core_soft_error_disables_removal_reconciliation(run_offline, monkeypatch):
+def test_core_soft_error_keeps_only_that_assignment_out_of_removal(run_offline, monkeypatch):
+    """못 읽은 과제는 번호를 적어 원장이 지키게 한다 — 나머지는 '사라짐'을 판정해도 된다. 캘린더까지 못 읽었으면 아무것도 판정하지 않는다."""
     def broken(*args):
         raise ValueError("unexpected page shape")
     monkeypatch.setattr(collect.Sync, "collect_assignment", broken)
     result = run_offline(Requests())
-    assert result.code == C.EXIT_OK and not result.full and result.counts["errors"] == 1
+    assert result.code == C.EXIT_OK and result.full and result.counts["errors"] == 1
+    assert len(json.loads(C.DEADLINES_FILE.read_text(encoding="utf-8"))["unread"]) == 1
+    monkeypatch.setattr(collect.Sync, "collect_calendar", lambda s: s._soft("캘린더", ValueError("unexpected page shape")) or [])
+    assert not run_offline(Requests()).full
 
 
 @pytest.mark.parametrize(("status", "content_type"), [(404, ""), (500, "application/octet-stream")])

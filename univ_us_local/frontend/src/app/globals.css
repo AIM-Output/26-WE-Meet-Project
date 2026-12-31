@@ -227,6 +227,13 @@ p {
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+@keyframes star {
+  0%, 60%, 100% { fill: var(--border-strong); }
+  25% { fill: var(--primary); }
+}
+@keyframes join {
+  to { stroke-dashoffset: 0; }
+}
 @keyframes shimmer {
   from { background-position: 200% 0; }
   to { background-position: -200% 0; }
@@ -379,6 +386,18 @@ p {
   .mark-sand { --crayon: var(--crayon-sand); }
   .mark-quiet { --crayon: var(--surface-3); color: var(--faint); }
 
+  /* ---------- 휴대폰과 PC 사이의 별 (components/phone/PhoneSky) — 휴대폰 화면(server/public/m/phone.css)의 것과 같은 움직임 ---------- */
+  .phone-sky polyline { fill: none; stroke: var(--sand); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+  .phone-sky circle { fill: var(--border-strong); }
+  .phone-sky[data-sky="waiting"] circle { animation: star 2.4s var(--ease-out) infinite; }
+  .phone-sky[data-sky="waiting"] circle:nth-of-type(2) { animation-delay: 0.2s; }
+  .phone-sky[data-sky="waiting"] circle:nth-of-type(3) { animation-delay: 0.4s; }
+  .phone-sky[data-sky="waiting"] circle:nth-of-type(4) { animation-delay: 0.6s; }
+  .phone-sky[data-sky="waiting"] circle:nth-of-type(5) { animation-delay: 0.8s; }
+  .phone-sky[data-sky="waiting"] circle:nth-of-type(6) { animation-delay: 1s; }
+  .phone-sky[data-sky="linked"] circle { fill: var(--primary); }
+  .phone-sky[data-sky="linked"] polyline { animation: join 0.8s var(--ease-out) forwards; }
+
   .num { font-family: var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 
   kbd {
@@ -433,7 +452,7 @@ p {
 .fc-weekend { background: color-mix(in oklab, var(--sand) 9%, var(--surface)); }
 .fc-top-right { justify-content: flex-end; }
 .fc-daynum { padding: 4px 6px 0 0; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
-.fc-daynum-other { color: var(--faint); opacity: 0.6; }
+.fc-daynum-other { color: var(--faint); font-weight: 400; }
 /* 오늘 — 동그라미는 테마가 그린다. 우리는 크기와 자리만 맞춘다 */
 .fc-today { width: auto; min-width: 24px; height: 24px; margin: 2px 4px 1px 0; padding: 0 4px; }
 .fc-today .fc-daynum { padding: 0; color: inherit; }
@@ -515,6 +534,8 @@ p {
 
 @media (prefers-reduced-motion: reduce) {
   .skeleton { animation: none; }
+  .phone-sky[data-sky="waiting"] circle { animation: none; }
+  .phone-sky[data-sky="linked"] polyline { animation-duration: 1ms; }
   .btn:active:not(:disabled) { transform: none; }
   .card-hover:hover { transform: none; }
   html { scroll-behavior: auto; }

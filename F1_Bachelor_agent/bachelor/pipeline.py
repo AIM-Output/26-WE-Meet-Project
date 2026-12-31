@@ -7,7 +7,8 @@
 
 원천 4곳: ① 학교 학사일정 표 ② 학교 공지 › 학사안내 ③ 내 단과대학 공지 ④ 내 학부 공지 (③·④ 는 프로필 소속으로 찾는다)
 종료 코드: 0 전부 성공 · 1 일부 원천 실패 · 3 다른 실행이 진행 중 · 4 전부 실패
-(프로필에 소속이 없어 ③·④ 를 건너뛴 것은 실패로 세지 않는다)
+(프로필에 소속이 없어 ③·④ 를 건너뛴 것 · ④ 가 대신 읽는 ③ 은 성공으로도 실패로도 세지 않는다 — 접속을 하지 않았으니
+ '일부는 됐다'가 아니다. 세면 인터넷이 끊긴 날이 코드 1 이 되어 예약 수집이 재시도 없이 그날을 넘긴다)
 """
 from __future__ import annotations
 
@@ -27,8 +28,9 @@ from .classify import classify_audience
 from .models import Audience
 from .profile import load_local_profile
 from .register import add_notification, register, retire_source_items, settle_placeholders, snapshot_window
+from .schedule import full_run, last_run
 from .sources import BOARD_KINDS, calendar_table, discover, xmboard
-from .sources.base import FormatChanged, Http, NeedsProfile, NotListed, SameAsDept, SourceError
+from .sources.base import FormatChanged, Http, NeedsProfile, NotListed, NotOpen, SameAsDept, SourceError
 from .textutil import parse_board_url, short_hash
 
 
@@ -67,12 +69,14 @@ def acquire_lock(args: list[str], by: str = "manual") -> bool:
     return False
 
 
-def release_lock(exit_code: int, results: dict) -> None:
+def release_lock(exit_code: int, results: dict, partial: bool = False) -> None:
+    """partial = 원천을 골라 돈 수집(대시보드의 '이 원천만 지금 수집') — 그날 수집을 한 것으로 치지 않는다(schedule.full_run)."""
     info = read_lock()
     if info.get("pid") != os.getpid():
         return
-    C.LAST_RUN_FILE.write_text(json.dumps({**info, "finished_at": datetime.now().isoformat(timespec="seconds"),
-                                           "exit_code": exit_code, "sources": results}, ensure_ascii=False, indent=1),
+    done = {**info, "finished_at": datetime.now().isoformat(timespec="seconds"), "exit_code": exit_code}
+    full = full_run(last_run()) if partial else {k: done.get(k) for k in ("started_at", "finished_at", "exit_code", "by")}
+    C.LAST_RUN_FILE.write_text(json.dumps({**done, "full": full, "sources": results}, ensure_ascii=False, indent=1),
                                encoding="utf-8")
     C.LOCK_FILE.unlink(missing_ok=True)
 
@@ -214,36 +218,70 @@ def run_table(cfg: dict, http: Http, dry_run: bool) -> dict:
             print(f"    {c.start} {c.end or '':10} {c.type:12} {c.title}")
         return {"count": len(cands)}
     with store.connect() as con:
-        stats = register(con, cfg["key"], cands, snapshot_since=snapshot_window())
+        stats = register(con, cfg["key"], cands, snapshot_since=snapshot_window(), profile=load_local_profile())
         store.touch(con)
     return {"count": len(cands), **stats}
 
 
+def _outdated(known, recent_cut: str) -> bool:
+    """저장해 둔 글을 다시 읽어야 하나 — 추출 규칙이 바뀌었거나(version), 지난번에 붙임을 못 받아 다 읽지 못했다(내용 표시가 빔)."""
+    return known["version"] != C.EXTRACT_VERSION or (not known["content_hash"] and (known["posted_at"] or "") >= recent_cut)
+
+
 def run_board(cfg: dict, http: Http, dry_run: bool, pages: int, ocr=None) -> dict:
     mod = BOARD_KINDS[cfg["kind"]]
+    profile = load_local_profile()
     posts = mod.list_posts(cfg, http, pages)
     picked = mod.select(posts, cfg)
     print(f"  글 {len(posts)}건 중 학사 글 {len(picked)}건")
     recent_cut = (date.today() - timedelta(days=C.RECHECK_DAYS)).isoformat()
-    stats = {"count": 0, "new": 0, "changed": 0, "same": 0, "removed": 0, "posts": 0, "skipped": 0}
-    rechecks = 0
+    stats = {"count": 0, "new": 0, "changed": 0, "same": 0, "removed": 0, "posts": 0, "skipped": 0, "unread": 0}
+    with store.connect() as con:
+        seen = {r["post_id"]: r for r in con.execute("SELECT * FROM posts WHERE source_key = ?", (cfg["key"],))}
+    # 고쳤는지 다시 볼 글 — 게시한 지 RECHECK_DAYS 안쪽에서 **본 지 가장 오래된 것부터**. 새 글 순으로 고르면 날마다 같은 몇 건만 본다
+    due = sorted((p for p in picked if p.post_id in seen and not _outdated(seen[p.post_id], recent_cut)
+                  and (seen[p.post_id]["posted_at"] or p.posted_at or "") >= recent_cut),
+                 key=lambda p: seen[p.post_id]["fetched_at"] or "")
+    again = {p.post_id for p in due[:C.RECHECK_MAX]}
+    opened, refused, dropped = 0, 0, 0
+    trouble: Optional[SourceError] = None
     for p in picked:
-        with store.connect() as con:
-            known = con.execute("SELECT * FROM posts WHERE source_key = ? AND post_id = ?",
-                                (cfg["key"], p.post_id)).fetchone()
-        outdated = known is not None and known["version"] != C.EXTRACT_VERSION     # 추출 규칙이 바뀜 → 다시 읽는다
-        if known and not outdated:
-            recent = (known["posted_at"] or p.posted_at or "") >= recent_cut
-            if not recent or rechecks >= C.RECHECK_MAX:
-                stats["skipped"] += 1
-                continue
-            rechecks += 1
-        mod.fetch_detail(p, http, cfg)
+        known = seen.get(p.post_id)
+        outdated = known is not None and _outdated(known, recent_cut)
+        if known and not outdated and p.post_id not in again:
+            stats["skipped"] += 1
+            continue
+        try:
+            mod.fetch_detail(p, http, cfg)
+        except SourceError as e:
+            # 글 하나가 안 열려도 게시판의 나머지는 읽는다 — 그 글에서 예전에 읽은 일정은 그대로 두고 다음 수집에서 다시 본다.
+            # 잇달아 안 열리면 글이 아니라 사이트나 인터넷 연결의 문제다 → 그만두고 원천 실패로 남긴다
+            refused, dropped = (refused + 1, 0) if isinstance(e, NotOpen) else (0, dropped + 1)
+            if refused >= C.MAX_REFUSED or dropped >= C.MAX_DROPPED:
+                raise
+            if not isinstance(e, NotOpen):
+                trouble = e
+            stats["unread"] += 1
+            print(f"    [{p.post_id}] {p.title[:50]} → 열지 못했습니다: {e}")
+            continue
+        opened, refused, dropped = opened + 1, 0, 0
         h = short_hash(p.title, p.body, *(a["url"] for a in p.attachments), *(u[:200] for u in p.images), n=16)
         if known and not outdated and known["content_hash"] == h:
             stats["skipped"] += 1
+            if not dry_run:
+                with store.connect() as con:
+                    con.execute("UPDATE posts SET fetched_at = ? WHERE source_key = ? AND post_id = ?",
+                                (store.now_iso(), cfg["key"], p.post_id))
             continue
+        lost = getattr(http, "lost", 0)
         cands, extra = read_post(p, cfg, http, ocr)
+        cut = getattr(http, "lost", 0) > lost            # 붙임·이미지를 접속 문제로 못 받았다 — 다 읽은 글이 아니다
+        if cut and known:
+            print(f"    [{p.post_id}] {p.title[:50]} → 붙임을 받지 못해 다음 수집에서 다시 읽습니다")
+            stats["unread"] += 1
+            continue
+        if cut:
+            h = ""                                       # 읽은 데까지만 올리고 다음 수집에서 다시 읽는다(_outdated)
         if llm.available():
             cands = llm.refine(p, "\n".join([p.body, *(t for _, t in extra)]), cands)
         flags = sorted({f for c in cands for f in c.flags} | ({"image_only"} if p.image_only else set())
@@ -254,7 +292,7 @@ def run_board(cfg: dict, http: Http, dry_run: bool, pages: int, ocr=None) -> dic
                 print(f"        {c.start} {c.start_time or ''} ~ {c.end or ''} {c.end_time or ''} {c.confidence} {c.title}")
             continue
         with store.connect() as con:
-            st = register(con, cfg["key"], cands, post_id=p.post_id)
+            st = register(con, cfg["key"], cands, post_id=p.post_id, profile=profile)
             con.execute(
                 "INSERT INTO posts(source_key, post_id, title, url, posted_at, writer, content_hash, fetched_at, relevant, "
                 "n_items, flags, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?) ON CONFLICT(source_key, post_id) "
@@ -266,6 +304,8 @@ def run_board(cfg: dict, http: Http, dry_run: bool, pages: int, ocr=None) -> dic
         stats["posts"] += 1
         for k in ("new", "changed", "same", "removed"):
             stats[k] += st[k]
+    if trouble is not None and not opened:
+        raise trouble                                    # 목록은 받았는데 글은 하나도 받지 못했다
     with store.connect() as con:
         stats["count"] = con.execute(
             "SELECT COUNT(*) FROM items WHERE source_key = ? AND removed_at IS NULL", (cfg["key"],)).fetchone()[0]
@@ -318,7 +358,7 @@ def run_board_calendar(bcfg: dict, http: Http, dry_run: bool, college: Optional[
             print(f"    {c.start} {c.end or '':10} {c.type:12} {c.title}")
         return {"new": 0, "changed": 0, "same": 0, "removed": 0}
     with store.connect() as con:
-        st = register(con, bcfg["key"], cands, post_id="@calendar")
+        st = register(con, bcfg["key"], cands, post_id="@calendar", profile=load_local_profile())
         store.touch(con)
     return st
 
@@ -457,9 +497,10 @@ def run(keys: Optional[list[str]] = None, pages: int = C.LIST_PAGES, dry_run: bo
                 if moved:
                     store.touch(con)
                     print(f"날짜 미확인 {moved}건 → 날짜를 아는 같은 일정에 붙였습니다")
-        # 프로필에 소속이 아직 없는 것('대기')과 ④ 가 대신 읽는 ③('건너뜀')은 실패로 세지 않는다
-        failed = [k for k, v in results.items() if v["result"] not in ("ok", "needs_profile", "same_as_dept")]
-        code = 0 if not failed else (4 if len(failed) == len(results) else 1)
+        # 프로필에 소속이 아직 없는 것('대기')과 ④ 가 대신 읽는 ③('건너뜀')은 접속하지 않은 것이라 세지 않는다
+        tried = [v["result"] for v in results.values() if v["result"] not in ("needs_profile", "same_as_dept")]
+        failed = [r for r in tried if r != "ok"]
+        code = 0 if not failed else (4 if len(failed) == len(tried) else 1)
         return code
     except Exception as e:                  # 예상 못 한 오류도 잠금은 풀고 결과를 남긴다
         print(f"수집 중 오류: {type(e).__name__}: {e}")
@@ -470,4 +511,4 @@ def run(keys: Optional[list[str]] = None, pages: int = C.LIST_PAGES, dry_run: bo
             if code == 4:             # 하나도 못 받았으면 지난번 '신규'를 그대로 둔다 (네트워크 오류로 신규가 0 이 되지 않게)
                 with store.connect() as con:
                     store.set_meta(con, "last_run_started", prev_run)
-            release_lock(code, results)
+            release_lock(code, results, partial=bool(keys))

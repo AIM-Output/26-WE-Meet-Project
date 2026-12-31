@@ -22,6 +22,7 @@ export type TopicKey =
   | "placement"
   | "login"
   | "notifications"
+  | "phone"
   | "semester"
   | "data"
   | "trouble";

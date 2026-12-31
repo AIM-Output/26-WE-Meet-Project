@@ -57,6 +57,7 @@ from typing import Any, Optional
 from urllib.parse import urlsplit
 
 from . import config as C
+from . import loopback
 
 MANIFEST_FILE = Path(__file__).resolve().parent / "local_llm.json"
 CHUNK = 1 << 20
@@ -74,9 +75,19 @@ TEXT = {
     "size": "내려받은 파일의 크기가 다릅니다 — 다시 시도하세요",
     "hash": "내려받은 파일이 원본과 다릅니다 — 다시 시도하세요",
     "net": "내려받지 못했습니다 — 인터넷 연결을 확인하고 다시 시도하세요",
+    "busy": "내려받는 곳이 응답하지 않습니다 — 잠시 뒤 다시 시도하세요",
+    "write": "내려받은 파일을 저장하지 못했습니다 — 저장 공간을 확인하고, 백신 프로그램이 막지 않았는지 보세요",
     "archive": "내려받은 실행 파일의 압축을 풀지 못했습니다 — 다시 시도하세요",
     "start": "대화 모델을 시작하지 못했습니다",
+    "memory": "메모리가 모자라면 그렇습니다. 쓰지 않는 프로그램을 닫고 다시 보내 주세요",
+    "blocked": "백신 프로그램이 막았는지 확인하고 다시 보내 주세요",
+    "closing": "앱을 끝내는 중입니다",
 }
+
+
+def _note(msg: str) -> None:
+    """자세한 까닭은 로그(backend.log)에만 — 화면에 보일 문장에는 영어 오류나 폴더 이름(윈도우 계정 이름이 들어 있다)을 넣지 않는다."""
+    print(f"[대화] {msg}", file=sys.stderr, flush=True)
 
 
 class LocalError(Exception):
@@ -302,7 +313,8 @@ def _fetch(url: str, part: Path, size: int, sha256: str, what: str) -> None:
         except urllib.error.HTTPError as e:
             if e.code == 416:                              # 범위를 벗어남 — 받아 둔 조각이 맞지 않는다
                 part.unlink(missing_ok=True)
-            raise LocalError(f"{TEXT['net']} (HTTP {e.code})") from e
+            _note(f"내려받기 실패 — {what} HTTP {e.code}")
+            raise LocalError(TEXT["busy"]) from e
         except (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError, ssl.SSLError, http.client.HTTPException) as e:
             raise LocalError(TEXT["net"]) from e                # 받은 만큼(part)은 남는다 — 다음에 이어 받는다
     got = part.stat().st_size
@@ -401,11 +413,13 @@ def _download_all() -> None:
         with _lock:
             _dl["error"] = str(e)
     except OSError as e:
+        _note(f"내려받은 것을 쓰지 못함 — {e!r}")
         with _lock:
-            _dl["error"] = TEXT["disk"] if e.errno == errno.ENOSPC else f"파일을 쓰지 못했습니다 ({e.strerror or type(e).__name__})"
+            _dl["error"] = TEXT["disk"] if e.errno == errno.ENOSPC else TEXT["write"]
     except Exception as e:                                 # noqa: BLE001 — 스레드가 조용히 죽지 않게 문장으로 남긴다
+        _note(f"내려받기 실패 — {e!r}")
         with _lock:
-            _dl["error"] = f"{TEXT['net']} ({type(e).__name__})"
+            _dl["error"] = TEXT["net"]
 
 
 def start_download() -> dict:
@@ -461,7 +475,7 @@ def server_args(exe: Path, model: Path, port: int) -> list[str]:
 
 def _health(port: int, timeout: float = 2.0) -> bool:
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=timeout) as r:
+        with loopback.open_url(f"http://127.0.0.1:{port}/health", timeout) as r:
             return r.status == 200
     except Exception:                                      # noqa: BLE001 — 아직 올리는 중(503)·연결 거부
         return False
@@ -567,7 +581,8 @@ def _spawn() -> None:
         proc = subprocess.Popen(server_args(exe, model, port), **kw)
     except OSError as e:
         log.close()
-        raise LocalError(f"{TEXT['start']} ({e.__class__.__name__})") from e
+        _note(f"llama-server 를 띄우지 못함 — {e!r}")
+        raise LocalError(f"{TEXT['start']} — {TEXT['blocked']}") from e
     with _lock:
         _srv.update(proc=proc, port=port, key=key, log=log, job=_kill_job_on_close(proc), error=None)
     try:
@@ -577,14 +592,15 @@ def _spawn() -> None:
     end = time.monotonic() + START_TIMEOUT
     while time.monotonic() < end:
         if proc.poll() is not None:
-            tail = _log_tail()
+            _note(f"llama-server 가 곧바로 끝남 (코드 {proc.returncode}) — {_log_tail()}")
             stop()
-            raise LocalError(f"{TEXT['start']}" + (f" — {tail}" if tail else ""))
+            raise LocalError(TEXT["closing"] if _closing.is_set() else f"{TEXT['start']} — {TEXT['memory']}")
         if _health(port):
             return
         time.sleep(0.3)
+    _note(f"llama-server 가 {START_TIMEOUT:.0f}초 안에 준비되지 않음 — {_log_tail()}")
     stop()
-    raise LocalError(f"{TEXT['start']} (준비되지 않음)")
+    raise LocalError(f"{TEXT['start']} — {TEXT['memory']}")
 
 
 def ensure_running() -> tuple[str, str]:
@@ -596,6 +612,8 @@ def ensure_running() -> tuple[str, str]:
             return f"http://127.0.0.1:{port}/v1", key
         if p is not None:
             stop()                                         # 죽은 서버의 흔적을 치우고 다시 띄운다
+        if _closing.is_set():
+            raise LocalError(TEXT["closing"])
         if not usable():
             raise LocalError(not_ready_text(), "not_ready")
         with _lock:
@@ -610,6 +628,24 @@ def ensure_running() -> tuple[str, str]:
             with _lock:
                 _srv["starting"] = False
         return f"http://127.0.0.1:{_srv['port']}/v1", _srv["key"]
+
+
+_closing = threading.Event()
+
+
+def shutdown() -> None:
+    """앱이 끝난다 — 답을 만드는 중이어도 바로 끄고 다시 띄우지 않는다 (desktop.py 가 앱 종료 때 부른다).
+    끄지 않으면 답이 끝날 때까지 사이드카가 남고, 맥에서는 강제로 끝난 뒤에도 llama-server 가 메모리를 쥐고 있다 (2026-12-31)."""
+    _closing.set()
+    stop()
+
+
+def drop(base: str) -> None:
+    """그 주소의 서버가 답하지 못했다 — 끈다. 그 사이 새로 띄운 서버는 건드리지 않는다."""
+    with _lock:
+        same = _srv["port"] is not None and base == f"http://127.0.0.1:{_srv['port']}/v1"
+    if same:
+        stop()
 
 
 def stop() -> None:

@@ -262,14 +262,14 @@ function Grid({ data, onDrop }: { data: Preview; onDrop: (key: string) => void }
               <ul className="space-y-1.5">
                 {x.kept.map((b) => (
                   <li key={b.id} className="rounded-lg border border-dashed border-study bg-study-soft px-3 py-2 text-[13px] text-study">
-                    <span className="num font-semibold">{b.start}~{b.end}</span> {b.title} <span className="opacity-75">· {b.done ? "완료" : b.auto ? "자동" : "고정"}</span>
+                    <span className="num font-semibold">{b.start}~{b.end}</span> {b.title} · {b.done ? "완료" : b.auto ? "자동" : "고정"}
                   </li>
                 ))}
                 {x.blocks.map((b) => (
                   <li key={b.key} className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-[13px] ${blockCls(b.taskType)}`}>
                     <span className="min-w-0 flex-1">
                       <span className="num font-semibold">{b.start}~{b.end}</span> <span className="text-[11px] font-bold">[{TASK_LABEL[b.taskType]}]</span> <b>{b.title}</b>
-                      <span className="block text-[12px] opacity-80">{b.reason}</span>
+                      <span className="block text-[12px]">{b.reason}</span>
                     </span>
                     <DropButton block={b} onDrop={onDrop} />
                   </li>
@@ -377,7 +377,7 @@ function DayColumn({
             title={`${b.start}~${b.end} [${TASK_LABEL[b.taskType]}] ${b.title}${b.part ? ` (${b.part})` : ""}\n${b.reason}`}
             aria-label={`${b.date.slice(5).replace("-", "/")} ${b.start}부터 ${b.end}까지 ${TASK_LABEL[b.taskType]} ${b.title}. ${b.reason}`}
           >
-            <span className="num block font-normal opacity-80">
+            <span className="num block font-normal">
               {b.start} · {TASK_LABEL[b.taskType]}
             </span>
             {b.title}

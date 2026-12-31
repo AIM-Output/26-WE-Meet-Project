@@ -46,7 +46,7 @@ python desktop/cli.py student set-dept 30001265 30001267     # 소속 (학과 �
 python desktop/cli.py student set admissionYear=2024 track=single grade=3
 python desktop/cli.py student import                         # 학사정보시스템에서 가져오기
 python desktop/cli.py student master-sync                    # 교육과정검색에서 학과 목록 다시 받기 (1분 남짓)
-python desktop/cli.py student clear                          # 전부 지우기
+python desktop/cli.py student clear                          # 프로필 전부 지우기 (이수 과목·성적은 graduation clear)
 ```
 
 개발자용 — 학과 목록 점검(아래 '줄 상태'). 저장소의 스냅숏과 `master/status.json` 을 다시 만든다. 이 폴더에서:
@@ -65,7 +65,7 @@ python -m student master-audit --reclassify   # 학교에 접속하지 않고, �
 |---|---|---|
 | GET | `/api/profile` | 항목 값 + `filledBy`(자동/입력) + `edited`(자동값을 고침) + `complete`·`missing`(필수 3개) |
 | PATCH | `/api/profile` | 보낸 항목만 저장, `null` 이면 지움. `{confirmed: true}` 는 '새 학기에도 그대로입니다'(C2-R13). 소속은 `{affiliation: {deptCode, majorCode}}` — 학과 목록에 있는 코드만 |
-| DELETE | `/api/profile` · `/api/profile/sensitive` | 전부 지우기 · 장학용 민감정보만 지우기 |
+| DELETE | `/api/profile` · `/api/profile/sensitive` | 전부 지우기(대시보드에서는 졸업요건의 이수 과목·성적과 거기 직접 넣은 것까지 — `build_router` 의 `on_delete`) · 장학용 민감정보만 지우기. 지운 글자는 DB 파일에도 남지 않는다(`store.scrub`) |
 | GET | `/api/profile/schema` | 항목 이름 · 쓰는 기능 · 민감정보 이유 · 선택지 |
 | POST | `/api/profile/legacy` | 브라우저에만 있던 옛 프로필 옮기기 (프로필이 비어 있을 때만) |
 | POST / GET | `/api/profile/import` | 학사정보시스템 가져오기 시작(`{interactive}`) / 진행 상태. 로그인 기록이 없으면 **409 `{needLogin}`** |
@@ -91,6 +91,7 @@ python -m student master-audit --reclassify   # 학교에 접속하지 않고, �
   교육과정 DB 에 섞인 비학과 조직(○○사업단·연구센터·부속공장)은 선택기에서 뺀다.
 - 한 줄 = 고를 수 있는 한 곳: 학부는 '(전공 배정 전)' 한 줄 + 전공마다 한 줄, 전공 하나뿐인 융합전공은 한 줄.
 - 갱신하면 사라진 학과·전공도 지우지 않고 `retired` 로 남긴다 — 옛 코드로 저장된 프로필이 깨지지 않게. 새로 보인 학과·전공에는 `since`(처음 본 날)를 적는다.
+- 갱신 중에 한 단과대라도 화면이 오지 않으면 저장하지 않고 쓰던 목록을 그대로 둔다. 화면은 왔는데 학과 칸만 비었으면 그 단과대에 있던 학과를 그대로 둔다(2026-12-31 — 예전에는 그 단과대 학과가 모두 '없어진 학과'가 되었다).
 - 요청 간격 1.5초, 동시성 1.
 
 ### 줄 상태 — 고를 만한 줄만 보인다 (C2-R12, 2026-11-27)
@@ -101,7 +102,7 @@ python -m student master-audit --reclassify   # 학교에 접속하지 않고, �
 | `status` | 뜻 | 선택기 |
 |---|---|---|
 | `current` | 지금 신입생을 받는 곳 (올해 별표1·교육과정에 있다 · 새로 생긴 곳은 `upcoming`) | 먼저 보인다 |
-| `past` | 신입생은 더 받지 않지만 프로필에서 고를 수 있는 입학년도(올해부터 10개) 안에 받았던 곳 — `until` = 마지막 학년도 | `(2022학년도 입학생까지)` 를 붙여 뒤에 보인다 |
+| `past` | 신입생은 더 받지 않지만 최근 10개 학년도 안에 받았던 곳 — `until` = 마지막 학년도 | `(2022학년도 입학생까지)` 를 붙여 뒤에 보인다 |
 | `old` | 그 밖 — `why`: `closed` 오래전에 끝남 · `dup` 같은 이름의 지금 코드가 따로 있다 · `org` 학생 소속이 아닌 조직 · `none` 모집 기록 없음 · `gone` 목록에서 사라짐 | 숨긴다(`retired`). `예전 학과도 보기`에서만 |
 
 - 근거 둘: 「교학규정」[별표 1] 의 입학년도 표(F2 의 `credits/jnu-credits.json` — 이름만 있다) + 교육과정검색의 코드 × 학년도 교과목 유무. 같은 이름의 줄은 교과목이 나오는 코드가 지금 것이다
@@ -122,4 +123,6 @@ python -m student master-audit --reclassify   # 학교에 접속하지 않고, �
 C3_Login_agent 의 세션 → 만료면 C3_Login_agent 의 재인증(쿠키 복구 → 저장된 자격증명 무인 로그인) → 그래도 안 되면 '로그인 창 열기'(직접 로그인).
 2026-09-28 실측: 학사정보시스템은 로그인 전이면 **자체 로그인 화면(`/Main/Login.aspx`)** 에 머문다 — '내 학사행정 로그인' 버튼을 눌러 SSO 로 넘긴다.
 읽는 것: 대시보드(학년·학적·주전공·평점), 기이수성적(취득학점·이수 학기·직전 학기 학점). 값은 로그에 남기지 않고, 결과 파일은 반영 뒤 지운다.
+취득학점은 졸업요건(F2)과 같은 규칙으로 센다 — 재수강은 마지막 수강분만, 성적이 아직 없는 과목은 빼고, 0.5학점까지. 졸업요건에서 이수 내역을 가져오면 그쪽의 합이 들어온다.
+학교 사이트에 연결하지 못한 것(종료 코드 3)은 화면이 바뀐 것(1)과 가려서 '인터넷 연결을 확인하고 …'로 알린다.
 주전공 이름으로 학과 목록에서 소속을 찾아 채운다(전공은 사용자가 고른다). 공식 성적증명과 다를 수 있다.

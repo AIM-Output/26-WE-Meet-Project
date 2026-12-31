@@ -86,11 +86,11 @@ class Http:
                     return r.read().decode("utf-8", errors="replace")
             except urllib.error.HTTPError as e:
                 if 400 <= e.code < 500:
-                    raise SourceError(f"HTTP {e.code}: {url}") from e
+                    raise SourceError(f"교육과정검색 화면이 열리지 않습니다(오류 {e.code}). 잠시 뒤 다시 시도하세요") from e
                 last = e
             except (urllib.error.URLError, TimeoutError, OSError) as e:
                 last = e
-        raise SourceError(f"교육과정검색에 접속하지 못했습니다 ({type(last).__name__})") from last
+        raise SourceError("교육과정검색에 연결하지 못했습니다. 인터넷 연결을 확인하고 잠시 뒤 다시 시도하세요") from last
 
 
 def parse_selects(html: str) -> dict[str, list[tuple[str, str]]]:
@@ -115,9 +115,12 @@ def build_departments(options: list[tuple[str, str]]) -> list[dict]:
     return sorted(depts.values(), key=lambda d: d["name"])
 
 
-def crawl(year: Optional[int] = None, log: Callable[[str], None] = print) -> dict:
-    """전 학부 단과대의 학과·전공 → 마스터 dict."""
+def crawl(year: Optional[int] = None, log: Callable[[str], None] = print, old: Optional[dict] = None) -> dict:
+    """전 학부 단과대의 학과·전공 → 마스터 dict.
+    한 단과대라도 화면이 오지 않으면 그만둔다 — 그대로 저장하면 그 단과대의 학과가 모두 '없어진 학과'가 되어 고를 수 없었다 (2026-12-31).
+    화면은 왔는데 학과 칸만 빈 단과대는 실패로 치지 않는다(원래 비어 있는 예전 단과대가 여럿이다). old(지금 쓰는 목록)를 주면 거기 있던 학과를 그대로 둔다."""
     year = year or C.current_year()
+    had = {c["code"]: c for c in (old or {}).get("colleges", []) if not c.get("retired")}
     http = Http()
     base = f"{C.CURRICULUM_URL}?{urllib.parse.urlencode({'aYear': year, 'aLanguage': 1})}"
     root = parse_selects(http.get(base))
@@ -126,12 +129,19 @@ def crawl(year: Optional[int] = None, log: Callable[[str], None] = print) -> dic
     if not colleges:
         raise SourceError("교육과정검색에서 단과대 목록을 찾지 못했습니다 (페이지 형식이 바뀐 것 같습니다)")
     log(f"  {year}학년도 학부 단과대 {len(colleges)}개")
-    out = []
+    out, found = [], 0
     for i, (code, name) in enumerate(colleges, 1):
-        opts = parse_selects(http.get(f"{base}&aColl={code}")).get("DEPT", [])
+        opts = parse_selects(http.get(f"{base}&aColl={code}")).get("DEPT")
+        if opts is None:
+            raise SourceError(f"{name} 화면이 열리지 않았습니다. 잠시 뒤 다시 시도하세요")
         depts = build_departments(opts)
+        found += len(depts)
         if depts:
             out.append({"code": code, "name": name, "departments": depts})
+        elif code in had:
+            out.append(had[code])
         log(f"  [{i}/{len(colleges)}] {name} — 학과 {len(depts)}")
+    if not found:
+        raise SourceError(f"{year}학년도 학과가 아직 한 곳도 보이지 않습니다. 잠시 뒤 다시 시도하세요")
     return {"updatedAt": datetime.now().isoformat(timespec="seconds"), "year": year, "source": C.CURRICULUM_URL,
             "colleges": out}

@@ -31,7 +31,7 @@ NOT_DEPARTMENT = re.compile(r"사업단|센터|공장|연구소|연구원|위원
 # 교육과정 DB 에 학과·전공처럼 섞여 있지만 학생 소속이 아닌 조직 — 의학과 아래 '○○학교실'·'○○내과', 도서관, 연수원 …
 # (위의 NOT_DEPARTMENT 는 목록에서 아예 빼지만, 이쪽은 숨기기만 한다 — 실수로라도 저장된 코드가 있으면 계속 읽혀야 한다)
 ORG_NAME = re.compile(r"도서관|연수원|교육원|준비단|교실$|내과$")
-ADMISSION_YEARS = 10                   # 프로필에서 고를 수 있는 입학년도 수 (올해부터 거슬러 — 화면의 입학년도 선택지와 같다)
+ADMISSION_YEARS = 10                   # 기본 목록에 남길 최근 학년도 수 (올해부터 거슬러). 더 일찍 입학했으면 '예전 학과도 보기'로 고른다
 NOTE_UNASSIGNED = "전공 배정 전"
 
 _lock = threading.Lock()
@@ -130,7 +130,7 @@ def tier(doc: dict, code: str, department: Optional[str] = None, major: Optional
     latest = doc.get("latest")
     if last >= (latest if _year(latest) else last):
         return "current", None, None
-    first_choice = (now or C.current_year()) - (ADMISSION_YEARS - 1)     # 프로필에서 고를 수 있는 가장 이른 입학년도
+    first_choice = (now or C.current_year()) - (ADMISSION_YEARS - 1)     # 기본 목록에 남길 가장 이른 학년도
     return ("past", last, None) if last >= first_choice else ("old", last, "closed")
 
 

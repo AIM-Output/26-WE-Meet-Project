@@ -85,7 +85,7 @@ def _runtime() -> list[str]:
     from packaging.requirements import Requirement
 
     lines = (line.split("#")[0].strip() for line in (HERE / "requirements.txt").read_text(encoding="utf-8").splitlines())
-    todo = [r for r in map(Requirement, filter(None, lines)) if r.name not in NOT_SHIPPED]
+    todo = [r for r in (Requirement(line) for line in lines if line and not line.startswith("-")) if r.name not in NOT_SHIPPED]
     found: dict[str, None] = {}
     while todo:
         r = todo.pop()

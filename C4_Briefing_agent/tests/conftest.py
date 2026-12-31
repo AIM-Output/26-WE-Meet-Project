@@ -94,8 +94,8 @@ def ingredients():
         ],
         "study": {
             "blocks": [{"examId": "ex:net-mid", "course": "컴퓨터네트워크", "text": "컴퓨터네트워크 22쪽 (40분)", "done": False}],
-            "nextExam": {"examId": "ex:net-mid", "course": "컴퓨터네트워크", "typeLabel": "중간고사", "dday": 2,
-                         "time": "10:30", "place": ""},
+            "soon": [{"examId": "ex:net-mid", "course": "컴퓨터네트워크", "typeLabel": "중간고사", "dday": 2,
+                      "time": "10:30", "place": "", "unsure": ""}],
         },
         "blocks": {"blocks": [
             {"id": "pb:7", "title": "품질 보고서", "start": "11:00", "end": "12:00", "done": False, "href": "",

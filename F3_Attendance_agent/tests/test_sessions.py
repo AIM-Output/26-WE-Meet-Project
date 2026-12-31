@@ -1,7 +1,7 @@
 """학사일정 읽기(F1) · 회차 만들기 — 날 단위 회차 · 자동 휴강(학사일정·공지) · 학교 지정 보강일 · 시간표 판 · 기록 덧씌우기."""
 from datetime import date
 
-from attendance import academic_calendar as AC, sessions as S
+from attendance import academic_calendar as AC, calc, sessions as S
 from conftest import F1_ROWS, OS_MEETINGS, SE_MEETINGS, make_f1
 
 START, END = date(2026, 9, 1), date(2026, 12, 21)
@@ -107,6 +107,58 @@ def test_marks_cancel_and_orphans(f1):
     assert c["state"] == "canceled" and c["cancelSource"] == "user" and c["attendance"] is None and c["recorded"] == "absent"
     assert by["cl:74245:2026-09-09"]["attendance"] == "late" and by["cl:74245:2026-09-09"]["memo"] == "버스"
     assert [o["id"] for o in orphans] == ["cl:74245:2026-09-08"]
+
+
+def _thursday(marks=None, notice=None):
+    """목요일 한 번 하는 과목 — 9/24(목) 추석연휴의 학교 보강일이 같은 요일인 12/10(목)이다."""
+    c = cal()
+    return S.build("t", [{"validFrom": "", "meetings": [{"weekday": 3, "periods": [5], "room": "공7-101"}]}], START, END,
+                   holidays=c["holidays"], school_makeups=c["makeups"], user_makeups=[], marks=marks or {}, notice_cancels=notice)
+
+
+def test_same_weekday_makeup_day_is_one_class(f1):
+    """2026-12-31 — 그날의 목요일 수업이 곧 보강이다. 정규 회차와 보강 회차를 따로 세어 15주 과목이 16회가 됐다."""
+    ss, orphans = _thursday()
+    assert calc.summarize(ss)["totalCount"] == 15 and orphans == []
+    day = [s for s in ss if s["date"] == "2026-12-10"]
+    assert [(s["kind"], s["makeupFor"], s["start"], s["end"], s["room"]) for s in day] == \
+        [("makeup", "2026-09-24", "15:00", "16:15", "공7-101")]
+    # 금요일 과목: 9/25 → 12/11(금)은 합치고, 10/9 → 12/14(월)은 그날 수업이 없으니 그대로 보강 한 번
+    c = cal()
+    ss, _ = S.build("t", [{"validFrom": "", "meetings": [{"weekday": 4, "periods": [1]}]}], START, END, holidays=c["holidays"],
+                    school_makeups=c["makeups"], user_makeups=[], marks={})
+    assert calc.summarize(ss)["totalCount"] == 15
+    assert [s["date"] for s in ss if s["date"] > "2026-12-04"] == ["2026-12-11", "2026-12-14", "2026-12-18"]
+
+
+def test_same_weekday_makeup_keeps_what_was_marked(f1):
+    """예전에 두 회차에 따로 적어 둔 기록 — 어느 쪽에 적었든 남고, 내가 적은 것이 기본값 출석보다 먼저다."""
+    def one(regular=None, makeup=None):
+        marks = {k: {"state": None, "memo": None, "filled_by": None, **m}
+                 for k, m in (("cl:t:2026-12-10", regular), ("cl:t:2026-12-10:mk", makeup)) if m}
+        ss, orphans = _thursday(marks)
+        day = [s for s in ss if s["date"] == "2026-12-10"]
+        assert len(day) == 1 and orphans == []
+        return day[0]["attendance"], day[0]["filledBy"], day[0]["memo"]
+
+    default = {"attendance": "present", "filled_by": "default"}
+    assert one(regular={"attendance": "absent"}) == ("absent", None, "")
+    assert one(makeup={"attendance": "late", "memo": "버스"}) == ("late", None, "버스")
+    assert one(default, {"attendance": "absent"}) == one({"attendance": "absent"}, default) == ("absent", None, "")
+    assert one(default, default) == ("present", "default", "")
+    assert one({"attendance": "absent", "memo": "감기"}, {"attendance": "present", "memo": "보강"}) == ("absent", None, "보강 · 감기")
+    # 하나를 휴강으로 눌러 둔 사람은 이미 한 번으로 세고 있었다 — 그대로 둔다
+    for sid, held in (("cl:t:2026-12-10", "cl:t:2026-12-10:mk"), ("cl:t:2026-12-10:mk", "cl:t:2026-12-10")):
+        ss, _ = _thursday({sid: {"state": "canceled", "attendance": None, "memo": None}, held: {"state": None, "attendance": "absent", "memo": None}})
+        s = calc.summarize(ss)
+        assert (s["totalCount"], s["absentCount"]) == (15, 1)
+
+
+def test_notice_cancel_on_same_weekday_makeup_day(f1):
+    """그날 휴강 공지가 오면 그날 수업(보강)이 없다 — 정규 회차만 휴강이 되고 보강 회차가 남아 1회로 세지 않는다."""
+    ss, _ = _thursday(notice={"2026-12-10": {"reason": "12/10 휴강", "url": "u", "posted": "2026-12-07"}})
+    assert {(s["state"], s["cancelSource"]) for s in ss if s["date"] == "2026-12-10"} == {("canceled", "eclass")}
+    assert calc.summarize(ss)["totalCount"] == 14
 
 
 def test_versions_change_mid_semester(f1):

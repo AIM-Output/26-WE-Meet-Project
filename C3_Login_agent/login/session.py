@@ -14,6 +14,9 @@ SSO 로그인 폼(sso.jnu.ac.kr)에는 키보드 보안이 없어 일반 입력�
 """
 from __future__ import annotations
 
+import json
+import os
+import shutil
 import threading
 import time
 
@@ -25,19 +28,56 @@ from . import config as C
 C.use_browsers()
 
 
-def session_ok(ctx) -> bool:
-    """/my/ 가 로그인/SSO 로 튕기지 않으면 로그인됨. ctx 는 BrowserContext 또는 APIRequestContext."""
+def session_state(ctx, timeout: int = 15_000) -> str:
+    """e클래스가 이 세션을 어떻게 보는가 — 'ok' · 'expired'(로그인/SSO 로 튕김) · 'unreachable'(연결 실패 · 시간 초과 · 서버 오류).
+    ctx 는 BrowserContext 또는 APIRequestContext. 서버가 잠깐 느리거나 멈춘 것을 '로그인이 풀렸다'로 보면 비밀번호를 괜히 다시
+    넣고 '로그인이 필요합니다'라고 알리게 된다 — 그래서 셋으로 가른다 (2026-12-31)."""
     req = getattr(ctx, "request", ctx)
     try:
-        r = req.get(C.SESSION_CHECK_URL, max_redirects=0, timeout=15_000)
+        r = req.get(C.SESSION_CHECK_URL, max_redirects=0, timeout=timeout)
     except Exception:
-        return False
+        return "unreachable"
+    if r.status == 429 or r.status >= 500:
+        return "unreachable"
     if r.status == 200:
-        return True
+        return "ok"
     if 300 <= r.status < 400:
         loc = r.headers.get("location", "")
-        return not any(k in loc for k in ("/login/", *C.SSO_HOSTS))
-    return False
+        return "expired" if any(k in loc for k in ("/login/", *C.SSO_HOSTS)) else "ok"
+    return "expired"
+
+
+def session_ok(ctx) -> bool:
+    """/my/ 가 로그인/SSO 로 튕기지 않으면 로그인됨. ctx 는 BrowserContext 또는 APIRequestContext."""
+    return session_state(ctx) == "ok"
+
+
+def saved_state() -> dict | None:
+    """저장해 둔 세션 (storage_state). 없거나 읽을 수 없는 파일이면 None — 깨진 파일은 로그인한 적이 없는 것과 같다. 그대로 넘기면
+    요청을 만드는 자리에서 오류가 나, 다시 로그인하는 데까지 가지도 못했다 (2026-12-31)."""
+    try:
+        st = json.loads(C.STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return st if isinstance(st, dict) and isinstance(st.get("cookies", []), list) else None
+
+
+def save_state(context) -> None:
+    """세션 저장 — 임시 파일에 다 쓴 뒤 바꿔 끼운다. 제자리에 쓰다가 PC 가 꺼지면 반쪽 파일이 남아 신뢰 기기 쿠키(휴대폰 인증을
+    건너뛰게 해 주는 것)까지 잃는다 (2026-12-31)."""
+    C.STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = C.STATE_FILE.with_name(f"{C.STATE_FILE.name}.{os.getpid()}.tmp")
+    try:
+        context.storage_state(path=str(tmp))
+        for wait in (0.1, 0.2, 0.4, 0.8):
+            try:
+                os.replace(tmp, C.STATE_FILE)
+                return
+            except PermissionError:          # Windows — 다른 프로세스가 마침 읽고 있으면 바꿔 끼우지 못한다
+                time.sleep(wait)
+        shutil.copyfile(tmp, C.STATE_FILE)   # 계속 붙잡고 있으면 예전처럼 제자리에 쓴다 — 로그인을 잃는 것보다 낫다
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 SSO_LINK_SEL = "a[href*='sso.jnu.ac.kr/Idp/Login']"
@@ -73,13 +113,16 @@ def _fill_sso_form(page, uid: str, pw: str) -> bool:
             fr.fill("#userId", uid)
             fr.fill("#userPwd", pw)
             btn = fr.query_selector("#btnLoginButton")
+        except Exception:
+            continue
+        try:
             if btn and btn.is_visible():
                 btn.click()
             else:
                 fr.press("#userPwd", "Enter")
-            return True
         except Exception:
-            continue
+            pass          # 눌러서 뜬 알림창(비밀번호 오류 등)이 떠 있으면 누르기가 끝나지 않는다 — 제출은 된 것이라 다시 채우지 않는다
+        return True
     return False
 
 
@@ -111,17 +154,18 @@ def _click_if_visible(page, selector: str) -> bool:
 
 def refresh_via_sso(p, timeout_s: int = 40) -> bool:
     """저장된 SSO 쿠키만으로 headless 재접속 (비밀번호 미사용). SSO 서버 세션이 살아있을 때만 성공."""
-    if not C.STATE_FILE.exists():
+    st = saved_state()
+    if st is None:
         return False
     browser = p.chromium.launch()
     try:
-        context = browser.new_context(storage_state=str(C.STATE_FILE), user_agent=C.USER_AGENT)
+        context = browser.new_context(storage_state=st, user_agent=C.USER_AGENT)
         page = context.new_page()
         page.goto(C.SSO_START_URL, wait_until="load", timeout=timeout_s * 1000)
         deadline = time.time() + timeout_s
         while time.time() < deadline:
             if session_ok(context):
-                context.storage_state(path=str(C.STATE_FILE))
+                save_state(context)
                 return True
             if "sso.jnu.ac.kr" in page.url or page.query_selector("#userPwd"):
                 return False                 # 로그인 폼이 떴다 = 쿠키만으론 불가
@@ -142,10 +186,8 @@ def fresh_state() -> dict | None:
     storage_state 는 브라우저라면 닫을 때 버렸을 세션 쿠키까지 계속 저장한다. 그 SSO 세션이 서버에서 끝나면(다른 곳에서 같은
     계정으로 로그인 등) SSO 는 쿠키를 보고 '이미 로그인됨'이라 e클래스로 돌려보내고, e클래스는 거부해 첫 화면으로 — 'SSO 로그인'을
     눌러도 넘어가지 않는 고리였다(2026-10-09, 로그인 창·무인 로그인 둘 다). 이 쿠키를 빼면 SSO 로그인 폼이 정상으로 뜬다."""
-    import json
-    try:
-        st = json.loads(C.STATE_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    st = saved_state()
+    if st is None:
         return None
     st["cookies"] = [c for c in st.get("cookies", [])
                      if (c.get("expires") or -1) > 0 or c.get("domain", "").lstrip(".") == "sel.jnu.ac.kr"]
@@ -171,8 +213,7 @@ def auto_login(p, uid: str, pw: str, timeout_s: int = C.AUTO_TIMEOUT) -> bool:
         went_sso = False
         while time.time() < deadline:
             if session_ok(context):
-                C.STATE_DIR.mkdir(parents=True, exist_ok=True)
-                context.storage_state(path=str(C.STATE_FILE))
+                save_state(context)
                 return True
             _click_if_visible(page, "#btnFirstAuthEndConfirm")   # 로그인 뒤 확인 인터스티셜
             if _has_sso_form(page):
@@ -262,9 +303,22 @@ def reauthenticate(p) -> bool:
 
 # ---------------------------------------------------------------- 로그인 창 (대화형)
 
+# 로그인 화면에 닿지도 못한 오류 (Chromium). 우리 쪽이 기다리다 그친 것(Timeout …ms)은 넣지 않는다 — 느린 것뿐이면 창에 화면이 마저 뜬다
+OFFLINE_HINTS = ("ERR_INTERNET_DISCONNECTED", "ERR_NAME_NOT_RESOLVED", "ERR_CONNECTION", "ERR_NETWORK", "ERR_ADDRESS_UNREACHABLE",
+                 "ERR_TIMED_OUT", "ERR_PROXY")
+
+
+def _keep_dialog(dialog) -> None:
+    """로그인 창에 뜬 알림창은 본인이 읽고 닫는다. 듣는 쪽이 없으면 Playwright 가 뜨자마자 닫아 버려, '비밀번호가 틀렸습니다' 같은
+    까닭을 볼 수 없었다 (2026-12-31). 화면을 떠날 때 묻는 창만 예전처럼 그냥 넘긴다."""
+    if dialog.type == "beforeunload":
+        dialog.accept()
+
+
 def interactive_login(wait_s: int = C.WAIT_SECONDS) -> int:
     """브라우저 창을 띄워 본인이 로그인한다. 로그인이 확인되면 세션을 저장하고 창을 닫는다.
-    0 = 로그인됨 · 1 = 창을 닫음 · 2 = 시간 안에 로그인되지 않음. 대시보드의 '로그인 창 열기'도 이것을 띄운다(입력 없음)."""
+    0 = 로그인됨 · 1 = 창을 닫음 · 2 = 시간 안에 로그인되지 않음 · 3 = 로그인 화면에 연결하지 못함(인터넷 끊김 등).
+    대시보드의 '로그인 창 열기'도 이것을 띄운다(입력 없음)."""
     C.STATE_DIR.mkdir(parents=True, exist_ok=True)
     force = threading.Event()
 
@@ -284,8 +338,16 @@ def interactive_login(wait_s: int = C.WAIT_SECONDS) -> int:
             kw["storage_state"] = st
             print("지난 로그인을 이어서 씁니다 (아직 풀리지 않았으면 로그인 화면 없이 끝납니다).")
         context = browser.new_context(**kw)
+        context.on("dialog", _keep_dialog)
         page = context.new_page()
-        page.goto(C.SSO_START_URL)
+        try:
+            page.goto(C.SSO_START_URL)
+        except Exception as e:
+            if any(h in str(e) for h in OFFLINE_HINTS):
+                print("학교 로그인 화면에 연결하지 못했습니다. 인터넷 연결을 확인하세요.")
+                browser.close()
+                return 3
+            print("로그인 화면이 늦게 뜨고 있습니다. 창을 그대로 두고 기다려 주세요.")   # 오류로 끝내면 창이 사라져 까닭을 알 수 없다
         creds = auth.load()   # 있으면 아이디/비번은 자동으로 채워주고, 사람은 휴대폰 2차 인증만 하면 된다
         if creds:
             print("저장해 둔 아이디와 비밀번호는 저절로 들어갑니다. 휴대폰 2차 인증만 해 주세요.")
@@ -294,7 +356,7 @@ def interactive_login(wait_s: int = C.WAIT_SECONDS) -> int:
         deadline = time.time() + wait_s
         last_report = time.time()
         detected = False
-        filled = False
+        filled = False        # 창 하나에 한 번만 채운다 — 저장한 비밀번호가 틀렸으면 되풀이해 넣다가 계정이 잠길 수 있다 (2026-12-31)
         while time.time() < deadline and not force.is_set():
             if not browser.is_connected() or not context.pages:
                 print("브라우저가 닫혔습니다. 다시 실행하세요.")
@@ -306,13 +368,11 @@ def interactive_login(wait_s: int = C.WAIT_SECONDS) -> int:
                 filled = _fill_sso_form(page, creds["username"], creds["password"])
                 if filled:
                     print("  아이디/비밀번호 자동 입력 완료 → 휴대폰으로 2차 인증을 마치세요.")
-            elif creds and filled and not _has_sso_form(page):
-                filled = False   # 다음 화면(재로그인 등)에서 다시 채울 수 있도록
             if time.time() - last_report >= 15:
                 last_report = time.time()
                 print("  대기 중... 현재 탭:", [pg.url.split("?")[0][:90] for pg in context.pages])   # 물음표 뒤(로그인 임시 값)는 기록하지 않는다
             time.sleep(1)
-        context.storage_state(path=str(C.STATE_FILE))
+        save_state(context)
         ok = detected or session_ok(context)
         browser.close()
     print(f"로그인 상태를 저장했습니다 -> {C.STATE_FILE}")
@@ -334,11 +394,12 @@ def auto_login_cli() -> int:
 
 def check_cli() -> int:
     """저장된 세션이 지금 살아 있는지 (브라우저 창 없이 요청 한 번). 0 = 로그인됨 · 2 = 아님."""
-    if not C.STATE_FILE.exists():
+    st = saved_state()
+    if st is None:
         print("로그인한 적이 없습니다.")
         return 2
     with sync_playwright() as p:
-        req = p.request.new_context(storage_state=str(C.STATE_FILE), user_agent=C.USER_AGENT)
+        req = p.request.new_context(storage_state=st, user_agent=C.USER_AGENT)
         ok = session_ok(req)
         req.dispose()
     print("로그인됨" if ok else "로그인이 풀렸습니다 (다음 수집 때 자동으로 다시 로그인합니다)")

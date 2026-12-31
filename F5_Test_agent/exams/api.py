@@ -13,6 +13,8 @@
     GET    /study-calendar                          공부 캘린더 화면 (F5_Test_agent/web/study_calendar.html)
     GET    /api/exams/{id}                          시험 하나 + 계획 옵션 기본값 + 범위 후보 (F5-S04)
     PATCH  /api/exams/{id}                          승인·수정 (F5-S02) · {includeMidterm} 기말 범위에 중간 범위도 (F5-R16)
+                                                    {offer: take|keep} 적은 날짜와 다른 공지 날짜로 바꾸기·그대로 두기 (F5-R03)
+    POST   /api/exams/notes/dismiss                 {key} — 날짜를 잡지 못한 공지 쪽지(목록의 notes)를 닫는다 (F5-R02)
     DELETE /api/exams/{id}                          삭제
     GET    /api/exams/{id}/materials                범위 강의자료 + 공부 완료 체크 (2026-10-06)
     PATCH  /api/exams/{id}/materials                {ids, done} — 서비스 밖에서 공부한 자료 체크·해제 (과목 단위)
@@ -82,13 +84,22 @@ def calendar_events(start: Optional[str] = None, end: Optional[str] = None,
     대시보드는 첫 화면에서 /api/events 를 /api/status 보다 먼저 받을 수 있다 → 여기서도 임의 일정·수업 시간 채우기를
     맞춰 둔다(바뀐 게 없으면 도장으로 바로 건너뛴다). 안 그러면 첫 화면의 시험이 '시각 미정'으로 보였다."""
     with store.connect() as con:
-        defaults.ensure(con, None, get_courses)
+        _fresh(con, get_courses)
         return service.calendar_events(con, start, end, get_courses)
+
+
+def _fresh(con, get_courses: Optional[CoursesGetter]) -> None:
+    """새벽 수집이 받아 둔 공지와 임의 일정을 먼저 맞춘다 — /api/status 보다 먼저 불릴 수 있는 자리에서 (2026-12-31).
+    브리핑은 한 번 만들면 하루 종일 그대로라, 안 읽은 채로 만들면 간밤에 나온 시험이 빠지고 옮겨진 시험은 옛 날짜로 나온다.
+    알림은 모아 두었다가 status 가 보낸다."""
+    service.ensure_sync(con, get_courses=get_courses)
+    defaults.ensure(con, None, get_courses)
 
 
 def today_block(get_courses: Optional[CoursesGetter] = None) -> dict:
     """'오늘 공부: 운영체제 15쪽 (38분)' — C4 아침 브리핑이 읽는다 (F5-R36)."""
     with store.connect() as con:
+        _fresh(con, get_courses)
         return service.today_block(con, None, service.course_map(get_courses))
 
 
@@ -148,6 +159,14 @@ def build_router(get_courses: Optional[CoursesGetter] = None,
                 out = service.sync_notices(con, notify=notify, get_courses=get_courses)
                 return {**out, "exams": service.overview(con, get_courses)["exams"],
                         "updatedAt": store.updated_at(con)}
+        return _errors(run)
+
+    @r.post("/api/exams/notes/dismiss")
+    def dismiss_note(body: dict[str, Any] = Body(...)) -> dict:
+        """날짜를 잡지 못한 공지 쪽지를 닫는다 (2026-12-31)."""
+        def run():
+            with store.connect() as con:
+                return service.dismiss_note(con, body.get("key"))
         return _errors(run)
 
     @r.get("/api/exams/today")

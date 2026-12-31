@@ -4,11 +4,12 @@ import Link from "next/link";
 import { ArrowsClockwiseIcon, CheckCircleIcon, SignInIcon, WarningIcon } from "@/components/ui/icons";
 import { SyncBanner, type SyncTone } from "@/components/ui/Feedback";
 import { useAppData } from "@/components/app/AppData";
-import { fmtRelative, fmtTime, parseLocal } from "@/lib/dates";
+import { fmtRelative, fmtTime, parseLocal, quietDays } from "@/lib/dates";
 import { attachmentWarning, hasSyncWarning, syncFailureText } from "@/lib/eclassSync";
 
 // e클래스 수집 상태 띠 — 실패를 숨기지 않는다 (Frontend-Route 11-7, F6-R15·S09·S10).
 //   수집 중 · 재시도 중 → 회색 / 로그인 필요 → 노랑 + '로그인 창 열기' / 연속 실패·실패 → 빨강 + 마지막 성공 · 사유 + '지금 수집'
+//   실패는 없는데 나흘 넘게 조용함(예약이 꺼졌거나 지워짐) → 노랑 + '지금 수집'
 
 export function useEclassSyncTone(): SyncTone {
   const { status, syncing } = useAppData();
@@ -19,6 +20,7 @@ export function useEclassSyncTone(): SyncTone {
   if (ec?.retry) return "retry";
   if (ec?.needLogin || exit === 2) return "login";
   if (ec?.warn || (exit !== null && exit !== undefined && exit !== 0 && exit !== 3)) return "failed";
+  if (quietDays(ec?.lastOkAt ?? status?.updated_at)) return "quiet";
   return "ok";
 }
 
@@ -57,6 +59,7 @@ export function EclassSyncBanner() {
   else if (tone === "partial") text = `${attachmentWarning(status?.sync)} · ${lastText}`;
   else if (tone === "retry") text = `${syncFailureText(status?.sync)} 다음 자동 시도 ${ec?.retry ? fmtTime(parseLocal(ec.retry.next_at)) : "곧"} · ${lastText}`;
   else if (tone === "login") text = `${syncFailureText({exit_code: 2})} · ${lastText}`;
+  else if (tone === "quiet") text = `e클래스를 ${quietDays(last)}일째 새로 가져오지 않았습니다 — 설정의 수집 원천에서 예약 실행이 켜져 있는지 확인해 주세요`;
   else if (ec?.warn) text = `e클래스 수집이 ${ec.failureStreak}회 연속 실패했습니다. ${syncFailureText(status?.sync)} · ${lastText}`;
   else text = `${syncFailureText(status?.sync)} · ${lastText}`;
   return (
@@ -65,7 +68,7 @@ export function EclassSyncBanner() {
       action={
         tone === "login" ? (
           <LoginButton />
-        ) : tone === "failed" || tone === "retry" || tone === "partial" ? (
+        ) : tone === "failed" || tone === "retry" || tone === "partial" || tone === "quiet" ? (
           <button type="button" className="btn btn-sm" onClick={() => void startSync()}>
             <ArrowsClockwiseIcon aria-hidden />
             지금 수집

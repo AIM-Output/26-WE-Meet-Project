@@ -12,6 +12,7 @@ import json
 import os
 import subprocess
 import threading
+import traceback
 from datetime import datetime
 from typing import Any, Callable, Optional
 
@@ -79,29 +80,33 @@ def import_problem(interactive: bool) -> Optional[str]:
 
 
 def _run_import(interactive: bool) -> None:
-    C.STATE_DIR.mkdir(parents=True, exist_ok=True)
-    C.IMPORT_OUT.unlink(missing_ok=True)
     cmd = C.module_cmd("graduation.hakstd", "--out", str(C.IMPORT_OUT))
     if interactive:
         cmd.append("--interactive")
     env = {**os.environ, "PLAYWRIGHT_BROWSERS_PATH": str(C.C3_BROWSERS), "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1",
            "C3_AGENT_DIR": str(C.C3_AGENT_DIR), "C3_STATE_DIR": str(C.C3_STATE_DIR), "C2_AGENT_DIR": str(C.C2_AGENT_DIR)}
     try:
+        C.STATE_DIR.mkdir(parents=True, exist_ok=True)      # 지난 결과 파일이 잠겨 있어도 아래에서 잡는다 — try 밖이면 '가져오는 중'에 멈춰 있었다 (2026-12-31)
+        C.IMPORT_OUT.unlink(missing_ok=True)
         with open(C.IMPORT_LOG, "a", encoding="utf-8") as log:
             code = C.run_group(cmd, C.INTERACTIVE_TIMEOUT if interactive else C.IMPORT_TIMEOUT,   # 앱이 꺼지면 로그인 Chromium 까지 같이 끈다
                                cwd=str(C.ROOT), env=env, stdout=log, stderr=subprocess.STDOUT)
     except subprocess.TimeoutExpired:
-        _finish("import", ok=False, error=f"시간이 초과되었습니다 (기록: {C.IMPORT_LOG})")
+        _finish("import", ok=False, error="시간이 너무 오래 걸려 그만두었습니다 — 인터넷 연결을 확인하고 잠시 뒤 다시 시도하세요")
         return
-    except Exception as e:                              # noqa: BLE001
-        _finish("import", ok=False, error=f"실행하지 못했습니다: {e}"[:300])
+    except Exception:                                   # noqa: BLE001
+        traceback.print_exc()                           # 까닭은 backend.log 에만 — 화면에는 무엇을 하면 되는지
+        _finish("import", ok=False, error="가져오기를 시작하지 못했습니다 — 앱을 완전히 종료했다가 다시 켜 주세요")
         return
     if code == 2:
         _finish("import", ok=False, needLogin=True, error="학사정보시스템 로그인이 필요합니다")
         return
+    if code == 3:
+        _finish("import", ok=False, error="학사정보시스템에 연결하지 못했습니다 — 인터넷 연결을 확인하고 잠시 뒤 다시 시도하세요")
+        return
     if code != 0:
-        _finish("import", ok=False, error="기이수성적 표를 읽지 못했습니다 (형식 변경 또는 오류 — 이전 이수 내역은 그대로 둡니다. "
-                                          f"기록: {C.IMPORT_LOG})")
+        _finish("import", ok=False, error="기이수성적 표를 끝까지 읽지 못했습니다 — 학교 화면이 바뀌었을 수 있습니다. "
+                                          "이전 이수 내역은 그대로 둡니다. 잠시 뒤 다시 시도하세요")
         return
     try:
         doc = json.loads(C.IMPORT_OUT.read_text(encoding="utf-8"))
@@ -114,6 +119,8 @@ def _run_import(interactive: bool) -> None:
                                                   "잠시 뒤 다시 가져와 보세요")
                 return
             res = service.apply_import(con, fetched)
+            if fetched:                                 # 프로필의 취득학점은 졸업요건과 같은 계산으로 (2026-12-31)
+                doc["profile"] = {**(doc.get("profile") or {}), "earned_credits": service.earned_credits(con)}
         res["empty"] = not fetched                      # 아직 이수한 과목이 없는 학생(첫 학기) — 실패가 아니다
         res["skipped"] = (doc.get("grid") or {}).get("skipped", 0)
         profile_res = None
@@ -125,8 +132,9 @@ def _run_import(interactive: bool) -> None:
         _finish("import", ok=True, result={**res, "profile": profile_res})
         if on_change:
             on_change()
-    except Exception as e:                              # noqa: BLE001
-        _finish("import", ok=False, error=f"가져온 과목을 저장하지 못했습니다: {e}"[:300])
+    except Exception:                                   # noqa: BLE001
+        traceback.print_exc()
+        _finish("import", ok=False, error="가져온 과목을 저장하지 못했습니다 — 이전 이수 내역은 그대로 둡니다. 잠시 뒤 다시 시도하세요")
     finally:
         C.IMPORT_OUT.unlink(missing_ok=True)            # 성적이 담긴 파일은 남기지 않는다
 
@@ -137,6 +145,14 @@ def start_import(interactive: bool = False) -> dict:
         return busy
     threading.Thread(target=_run_import, args=(interactive,), daemon=True).start()
     return state("import")
+
+
+def forget() -> None:
+    """'내 정보 전부 지우기' — 마지막 결과에도 소속이 적혀 있다 (2026-12-31). 지금 가져오는 중이면 끝날 때 새로 적힌다."""
+    with _lock:
+        if not _state["import"]["running"]:
+            _state["import"].update(startedAt=None, finishedAt=None, ok=None, result=None, error=None, needLogin=False)
+    _last_file("import").unlink(missing_ok=True)
 
 
 def run_import_blocking(interactive: bool = False) -> dict:
@@ -196,5 +212,7 @@ def auto_curriculum(profile: Optional[dict]) -> Optional[dict]:
     now = datetime.now().timestamp()
     if now - _auto_tried.get(key, 0) < AUTO_RETRY:
         return None
-    _auto_tried[key] = now
-    return start_curriculum(st["collegeCode"], st["missing"], st["year"])
+    started = start_curriculum(st["collegeCode"], st["missing"], st["year"])
+    if not started.get("alreadyRunning"):       # 다른 학과 것을 받는 중이면 아직 시작한 것이 아니다 — 적어 두면 6시간 동안 받지 않는다 (2026-12-31)
+        _auto_tried[key] = now
+    return started

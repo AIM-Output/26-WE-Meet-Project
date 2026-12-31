@@ -98,6 +98,19 @@ def test_makeup_after_the_term_still_shows_today(winter):
     assert t["semester"] == "2026-W" and [c["name"] for c in t["classes"]] == ["운영체제"]
 
 
+def test_no_alert_for_a_term_that_is_over(winter):
+    """2026-12-31 — 지난 학기 화면에서 기록을 고치면 '한 번 더 빠지면 F' 알림이 왔다(화면은 '이번 학기만'이라고 말한다)."""
+    with_timetable(winter)
+    got = []
+    ids = [s["id"] for s in service.course_view(winter, "2026-2", "74245", DEC26)["sessions"] if s["state"] == "scheduled"]
+    for sid in ids[:9]:
+        res = service.patch_session(winter, sid, {"attendance": "absent"}, now=DEC26, notify=got.append)
+    assert res["course"]["summary"]["level"] == "over" and res["alerts"] == [] and got == []
+    service.bulk_attendance(winter, [{"id": ids[9], "attendance": "absent"}], now=DEC26, notify=got.append)
+    service.overview(winter, "2026-2", now=DEC26, notify=got.append)
+    assert got == [] and service.alert_history(winter, "2026-2") == []
+
+
 def test_status_has_the_semester_list(winter):
     with_timetable(winter)
     s = service.status_summary(winter, eclass=[WINTER], now=DEC26)
@@ -119,3 +132,25 @@ def test_api_rejects_an_unknown_semester(winter):
         assert http.get(f"/api/attendance/sessions?semester={bad}").status_code == 422
     r = http.post("/api/attendance/courses", json={"name": "예시 과목", "semester": 2026})
     assert r.status_code == 422 and winter.execute("SELECT COUNT(*) FROM courses").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("method, path, body", [
+    ("POST", "/sessions/bulk", {"items": 1}), ("POST", "/sessions/bulk", {"items": ["x"]}),
+    ("POST", "/sessions", {"courseId": "74245", "date": "2026-10-01", "periods": [1], "semester": {"a": 1}}),
+    ("PATCH", "/courses/74245?semester=2026-2", {"adjust": 1}),
+    ("PUT", "/timetable", {"semester": "2026-2", "courses": [None]}),
+    ("PUT", "/semester", {"semester": "2026-2", "holidays": 1}),
+    ("PUT", "/periods", {"mwf": "x"}), ("PUT", "/periods", {"mwf": {"x": ["09:00", "10:00"]}}),
+    ("PUT", "/default-present", {"enabled": True, "semester": 1}),
+])
+def test_api_says_so_when_the_values_have_a_wrong_shape(winter, method, path, body):
+    """2026-12-31 — 엉뚱한 모양의 값이 오면 계산 도중 500 으로 멈췄다."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from attendance import api
+    with_timetable(winter)
+    winter.commit()
+    app = FastAPI()
+    app.include_router(api.build_router(lambda: [], lambda: None))
+    r = TestClient(app, raise_server_exceptions=False).request(method, f"/api/attendance{path}", json=body)
+    assert r.status_code == 422 and isinstance(r.json()["detail"], str)

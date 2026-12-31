@@ -8,6 +8,7 @@ export default function NotFound() {
   return (
     <Page>
       <EmptyState
+        as="h1"
         icon={<MagnifyingGlassIcon aria-hidden />}
         title="이 주소에는 화면이 없습니다"
         action={

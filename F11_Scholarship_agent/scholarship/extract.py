@@ -13,15 +13,22 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Optional
+from urllib.parse import urlsplit
 
 from . import config as C
 from . import regions, registry
-from .textutil import find_sentence, lines, nfkc, parse_period
+from .textutil import clean_fields, find_sentence, has_year, lines, nearest_year, nfkc, parse_period, to_date
 
 NUM = r"(\d{1,2})"
 LINE_HEADERS = re.compile(r"^\s*(?:\d+\.|[가-힣]\.|[○●□■▶▷◦•\-*※]|\(\d+\)|[①-⑳])\s*")
 COND_LINE = re.compile(r"대상|자격|요건|조건|재학|해당|선발\s*기준|신청\s*가능")
+# '재학생'이 신청 자격으로 쓰인 줄 — '재학생 비율에 따라 배정' · '재학생 학적변동 관리' 같은 줄과 가른다
+COND_ONLY = re.compile(r"대상|자격|요건|조건|선발\s*기준|(?:신청|지원)\s*가능|한함|한하여|국내|본교|대학(?:교|원)?\s*(?:에\s*)?재학|학부\s*재학생|"
+                       r"학년\s*(?:이상\s*)?(?:학부\s*)?재학|재학\s*중인\s*(?:자|대학생|학생)|^\s*[-·•○ᄋ❍◦]\s*재학생\s*$")
+SUBTYPE = re.compile(r"\d\s*유형|유형\s*\d|트랙")                          # 유형 하나만의 조건 — '2유형: 지원구간 3구간 이하'
+BONUS = re.compile(r"우대|가산점|가점")                                    # 있으면 좋은 것 — 신청 자격이 아니다
 
 # 해당 사항 — C2 프로필 flags 키와 짝 (없으면 프로필로 판단할 수 없는 집단)
 GROUPS: list[tuple[str, Optional[str], str]] = [
@@ -83,61 +90,126 @@ def _ev(evs: dict, field: str, quote: Optional[str]) -> None:
 
 # ── 개별 규칙 ──────────────────────────────────────────────
 
-def grades(text: str) -> tuple[Optional[list[int]], Optional[str]]:
+# 학년·학기·학적 말은 공지 곳곳에 나온다 — 제출 서류('1,2학년 성적증명서') · 지급액 표 · 질문과 답 · 고등학생·전문대 기준 · 각주의 예.
+# 신청 자격을 말하는 줄에서만 읽는다: 각주의 '1학년 1학기 휴학'을 '1학년 대상'으로 읽어 다른 학년에게 비해당으로 숨기던 것 (2026-12-31)
+_WRAPPED = re.compile(r"(?<=\d)[ \t]*\n\s*(?=학\s*년)")                     # PDF 줄바꿈 — '… 신규학기에 2,3,4' / '학년 진학 예정'
+_JOIN = "\ue000"                                                            # 이어 붙인 자리 표시 — 근거 줄을 원문 그대로 되돌리려고
+_PIECE = re.compile(r"\s*(?:※|[|•▪▷▶])\s*|\s\*\s")                       # 한 줄에 이어 적은 다른 항목 · 표 칸
+_OTHER_SCHOOL = re.compile(r"(?:(?:초등|중|고등)학교|고교|전문대(?:학)?|(?<!\d)[2356]년제)(?:인|의)?\s*(?:경우)?\s*[:：,]?\s*"
+                           r"(?:\([^)]*\)\s*)?\d[\d~∼～\-,，·\s]*학년(?:\s*[12]학기)?\s*(?:이상|이하)?")
+# 제외·불가·제한은 그 학년에 붙은 말일 때만 — '2~4학년 재학생(휴학생 제외)' 의 학년까지 버리지 않게
+_GRADE_NOISE = re.compile(r"^\s*[QA]\s*\d*\s*[.:：]|증명서|성적표|생략|커트라인|지급액|배정|만\s*원|수혜(?:가|는)?\s*가능|예\s*시|ex\.|→|단계적|"
+                          r"확대\s*예정|졸업\s*시|\d\s*학년[^,.()]{0,40}(?:제외|불가|제한)|학기\s*까지|공고일\s*까지|학제|(?<!\d)[56]년제|"
+                          r"전문대(?:학)?에\s*한|휴학\)|\d\s*학년(?!도)[^,.(]{0,14}(?:생|자)도(?=[\s,.)]|$)")        # '4학년 2학기 학생도 파견 가능' — 넓혀 주는 말
+_GRADE_COND = re.compile(r"대상|자격|요건|조건|재학|재적|해당|가능|한함|한정|예정|학생|4년제|대학교")
+# '2027년 기준 2~3학년' · '3학년 1학기 진학 예정' — 지금 학년이 아니라 새 학기의 학년
+_NEXT_TERM = re.compile(r"(?:진학|등록|재학)\s*예정|신규\s*학기|선발\s*학기\s*기준")
+
+
+def _pieces(text: str):
+    """(원문 줄, 읽기 좋게 다듬은 조각) — 원문 줄은 근거로 쓴다(글자가 원문 그대로여야 OCR 에서 온 값인지 가를 수 있다)."""
+    joined = _WRAPPED.sub(_JOIN, text)                                     # 줄 수를 지켜 원문 줄을 되찾는다
+    for ln in joined.splitlines():
+        norm = re.sub(r"년\s+제", "년제", re.sub(r"학\s+년", "학년", re.sub(r"학\s+기", "학기", ln.replace(_JOIN, ""))))
+        for piece in _PIECE.split(norm):
+            if piece and piece.strip():
+                yield ln, piece.strip()
+
+
+def _grade_sets(piece: str) -> list[int]:
+    """한 조각에서 학년들 — '2학년 이상' · '1~3학년' · '1·2·3학년' · '신입생 및 3학년' · '3학년 1학기 진학 예정'."""
+    m = re.search(rf"{NUM}\s*학년(?:\s*[12]\s*학기)?\s*이상(?:\s*{NUM}\s*학년\s*이하)?", piece)
+    if m:
+        lo, hi = int(m.group(1)), int(m.group(2)) if m.group(2) else 4
+        return list(range(lo, hi + 1)) if 1 <= lo <= hi <= 6 else []
+    m = re.search(rf"{NUM}\s*학년\s*이하", piece)
+    if m:
+        return list(range(1, int(m.group(1)) + 1)) if int(m.group(1)) <= 6 else []
+    m = re.search(r"((?:\d\s*[,，·]\s*)+\d)\s*학년", piece)
+    if m:
+        nums = sorted({int(x) for x in re.findall(r"\d", m.group(1))})
+        return nums if nums and 1 <= nums[0] and nums[-1] <= 6 else []
+    m = re.search(rf"(?<!\d){NUM}(?:\s*학년(?:\s*[12]\s*학기)?)?\s*[~∼～\-]\s*{NUM}\s*학년", piece)
+    if m:
+        lo, hi = int(m.group(1)), int(m.group(2))
+        return list(range(lo, hi + 1)) if 1 <= lo <= hi <= 6 else []
+    # '1학년 및 3학년' · '신입생 및 3학년' (국가우수장학금·대통령과학장학금 — 신규 선발 학년)
+    m = re.search(rf"(?:{NUM}\s*학년|신입생)\s*(?:신입생\s*)?(?:및|과|와|또는|,)\s*{NUM}\s*학년", piece)
+    if m:
+        lo, hi = int(m.group(1)) if m.group(1) else 1, int(m.group(2))
+        return sorted({lo, hi}) if 1 <= lo <= 6 and 1 <= hi <= 6 else []
+    m = re.search(rf"(?<!\d){NUM}\s*학년\s*(?:[12]\s*학기\s*\)?\s*)?(?:재학생|학생|만(?![가-힣])|에\s*한함|대상|(?:재학|진학|등록)\s*(?:중|예정))", piece)
+    if m:
+        return [int(m.group(1))] if 1 <= int(m.group(1)) <= 6 else []
+    if re.search(r"신입생\s*(?:만(?![가-힣])|에\s*한함|대상)", piece) and not re.search(r"재학생", piece):
+        return [1]
+    return []
+
+
+def _next_term(piece: str, year: Optional[int]) -> bool:
+    """이 줄의 학년이 새 학기 기준인가 — 말로 적었거나('진학 예정'), 게시한 해보다 뒤의 해를 기준으로 적었다('2027년 기준')."""
+    if _NEXT_TERM.search(piece):
+        return True
+    m = re.search(r"(20\d{2})\s*(?:년|학년도)[^,)]{0,12}기준", piece)
+    return bool(m and year and int(m.group(1)) > year)
+
+
+def grades(text: str, year: Optional[int] = None) -> tuple[Optional[list[int]], Optional[str], bool]:
+    """→ (학년들, 근거 줄, 새 학기 기준인가). year = 게시한 해."""
     # '신청대상: 신입생, 재학생, 복학생 … 등 모든 대학생' 이면 학년 조건이 없다. 지원 학년을 해마다 넓히는 일정 줄
     # ('27년 1학년 → '28년 1~2학년 → …)은 신청 대상 학년이 아니다 — 국가장학금 1차 신청 공지가 '1,2학년'으로 읽혀 3학년에게
     # 비해당으로 숨던 것 (2026-11-23 실측).
-    if re.search(r"(?:대상|자격)[^\n]{0,40}(?:모든\s*(?:대학생|학생|학년)|전\s*학년|학년\s*(?:무관|제한\s*없음))", text):
-        return None, None
-    text = "\n".join(ln for ln in text.splitlines() if not re.search(r"→|단계적|확대\s*예정", ln))
-    m = re.search(rf"{NUM}\s*학년\s*이상(?:\s*{NUM}\s*학년\s*이하)?", text)
-    if m:
-        lo = int(m.group(1)); hi = int(m.group(2)) if m.group(2) else 4
-        if 1 <= lo <= hi <= 6:
-            return list(range(lo, hi + 1)), find_sentence(text, re.escape(m.group(0)))
-    m = re.search(rf"{NUM}\s*학년\s*이하", text)
-    if m:
-        hi = int(m.group(1))
-        return list(range(1, hi + 1)), find_sentence(text, re.escape(m.group(0)))
-    m = re.search(r"((?:\d\s*[,，·]\s*)+\d)\s*학년", text)
-    if m:
-        nums = sorted({int(x) for x in re.findall(r"\d", m.group(1))})
-        if nums and max(nums) <= 6:
-            return nums, find_sentence(text, re.escape(m.group(0)))
-    m = re.search(rf"{NUM}\s*[~∼～\-]\s*{NUM}\s*학년", text)
-    if m:
-        lo, hi = int(m.group(1)), int(m.group(2))
-        if 1 <= lo <= hi <= 6:
-            return list(range(lo, hi + 1)), find_sentence(text, re.escape(m.group(0)))
-    # '1학년 및 3학년' · '신입생 및 3학년' (국가우수장학금·대통령과학장학금 — 신규 선발 학년)
-    m = re.search(rf"(?:{NUM}\s*학년|신입생)\s*(?:및|과|와|또는|,)\s*{NUM}\s*학년", text)
-    if m:
-        lo = int(m.group(1)) if m.group(1) else 1
-        hi = int(m.group(2))
-        if 1 <= lo <= 6 and 1 <= hi <= 6:
-            return sorted({lo, hi}), find_sentence(text, re.escape(m.group(0)))
-    m = re.search(rf"(?<![\d~∼～\-,，·])\s{NUM}\s*학년\s*(?:[12]\s*학기\s*)?(?:재학생|학생|만|에\s*한함|대상|재학\s*중)", text)
-    if m:
-        g = int(m.group(1))
-        if 1 <= g <= 6:
-            return [g], find_sentence(text, re.escape(m.group(0).strip()))
-    if re.search(r"신입생\s*(?:만|에\s*한함|대상)", text) and not re.search(r"재학생", text):
-        return [1], find_sentence(text, r"신입생\s*(?:만|에\s*한함|대상)")
-    return None, None
+    if re.search(r"(?:대상|자격)[^\n]{0,40}(?:모든\s*(?:대학생|학생|학년)|전\s*학년)|학년\s*(?:무관|제한\s*없)", text):
+        return None, None, False
+    found: set[int] = set()
+    quote, ahead = None, False
+    for ln, piece in _pieces(text):
+        if not re.search(r"\d\s*학년|신입생", piece) or _GRADE_NOISE.search(piece):
+            continue
+        piece = _OTHER_SCHOOL.sub(" ", piece)                                # '고등학교 1~2학년, 대학교 1~3학년' → 대학교 쪽만
+        alone = len(piece) >= len(ln.strip()) - 4                            # '3학년 이상' 만 적은 줄 — 표의 한 칸('4학년 이상 | 지급액')은 아니다
+        hit = _grade_sets(piece) if alone or _GRADE_COND.search(piece) else []
+        if not hit:
+            continue
+        found |= set(hit)                                                    # 유형마다 학년이 다르면 합친다 — 어느 하나에라도 들면 숨기지 않게
+        ahead = ahead or _next_term(piece, year)
+        quote = quote or ln.replace(_JOIN, "\n")
+    if not found:
+        return None, None, False
+    return sorted(found), find_sentence(text, r"\s*".join(map(re.escape, (quote or "").split()))) or quote, ahead
 
 
-def semesters(text: str) -> tuple[Optional[int], Optional[str]]:
-    m = re.search(rf"{NUM}\s*학기\s*이상\s*(?:재학|이수|등록|수료)", text)
-    if m:
-        return int(m.group(1)), find_sentence(text, re.escape(m.group(0)))
-    m = re.search(rf"{NUM}\s*학기\s*(?:진학|등록)\s*예정", text)
-    if m:
-        return max(int(m.group(1)) - 1, 0), find_sentence(text, re.escape(m.group(0)))
-    return None, None
+def semesters(text: str) -> tuple[Optional[int], Optional[str], bool]:
+    """→ (이수 학기 하한, 근거 줄, 새 학기에 그 학기로 올라가는 사람인가). '3학년 1학기 진학 예정' = 4학기를 마친 사람.
+    갈래마다 다르면(일반 3학년 1학기 · 농업계 1학년 2학기) 가장 낮은 것 — 어느 갈래로든 될 수 있는 사람을 숨기지 않게."""
+    best: tuple[Optional[int], Optional[str], bool] = (None, None, False)
+    for ln, piece in _pieces(text):
+        if "전문대" in piece or re.search(r"불가|제외|(?<!\d)[2356]년제", piece):
+            continue
+        m = re.search(rf"(?:{NUM}\s*학년\s*)?{NUM}\s*학기\s*(?:이상\s*(?:재학|이수|등록|수료)|(?:진학|등록)\s*예정)", piece)
+        if not m:
+            continue
+        ahead = "예정" in m.group(0)
+        done = int(m.group(2)) - 1 if ahead or m.group(1) else int(m.group(2))
+        if m.group(1):
+            done += (int(m.group(1)) - 1) * 2
+        if done > 0 and (best[0] is None or done < best[0]):                 # '1학년 1학기 진학 예정' — 하한이 없는 것과 같다
+            best = (done, ln.replace(_JOIN, "\n").strip(), ahead)
+    return best
+
+
+_KEEP_ON = re.compile(r"유지|계속\s*(?:지원|지급|수혜)|졸업\s*시\s*까지|선발\s*이후")                # 뽑힌 뒤에 지킬 성적 — 신청 자격이 아니다
+# 전남대는 4.5 만점 — '3.2/4.5, 3.0/4.3 이상' · '3.5/4.5 (3.3/4.3) 이상' 처럼 둘 다 적으면 4.5 쪽을 읽는다
+_GPA_45 = re.compile(r"(\d\.\d{1,2})\s*점?\s*/\s*4\.50?\s*(?:만점)?\s*(?:\([^)\n]{0,20}\)|[,，]?\s*(?:또는\s*)?\d\.\d{1,2}\s*/\s*4\.[03]0?\s*(?:만점)?)?"
+                     r"\s*점?\s*이상")
 
 
 def gpa(text: str) -> tuple[Optional[dict], Optional[str]]:
     basis = "직전학기" if re.search(r"직전\s*학기", text) else ("전체" if re.search(r"전\s*학년|전체\s*학기|누적", text) else None)
+    for ln in lines(text):
+        m = None if _KEEP_ON.search(ln) else _GPA_45.search(ln)
+        if m:
+            return {"value": float(m.group(1)), "scale": 4.5, "basis": basis}, find_sentence(ln, re.escape(m.group(0)))
     m = re.search(r"(\d\.\d{1,2})\s*(?:점)?\s*/\s*(4\.5|4\.3|4\.0)\s*(?:만점)?\s*(?:점)?\s*이상", text)
     if m:
         return {"value": float(m.group(1)), "scale": float(m.group(2)), "basis": basis}, find_sentence(text, re.escape(m.group(0)))
@@ -173,10 +245,33 @@ def credits(text: str, evs: dict) -> tuple[Optional[int], Optional[int]]:
 
 
 def income(text: str) -> tuple[Optional[int], Optional[str]]:
-    m = re.search(r"(?:학자금\s*지원\s*|소득\s*)?(\d{1,2})\s*(?:구간|분위)\s*(?:이하|이내|까지)", text)
-    if m and int(m.group(1)) <= 10:
-        return int(m.group(1)), find_sentence(text, re.escape(m.group(0)))
+    """가점 줄에 나온 구간은 신청 조건이 아니다 — '(가점) 소득구간 3구간 이하'와 그 구간을 다시 적은 가점표의 줄 (2026-12-31)."""
+    pat = re.compile(r"(?:학자금\s*지원\s*|소득\s*)?(\d{1,2})\s*(?:구간|분위)\s*(?:이하|이내|까지)")
+    hits = [(int(m.group(1)), ln) for ln in lines(text) for m in [pat.search(ln)] if m and int(m.group(1)) <= 10]
+    bonus = {v for v, ln in hits if BONUS.search(ln)}
+    for v, ln in hits:
+        if v not in bonus:
+            return v, find_sentence(ln, rf"(?<!\d){v}\s*(?:구간|분위)\s*(?:이하|이내|까지)")
     return None, None
+
+
+def soft_limits(req: dict, evs: dict, text: str, enrollment_sure: bool) -> dict[str, str]:
+    """어긋나도 비해당으로 단정하지 않을 조건 → {항목: 까닭}. 유형 하나만의 조건이거나, 더 넉넉한 기준이 같은 글에 또 있거나,
+    자격 줄에서 읽은 것이 아니면 판정은 '확인 필요'다 — 놓치는 것이 잘못 알리는 것보다 나쁘다 (2026-12-31)."""
+    out: dict[str, str] = {}
+    many = "유형마다 기준이 다를 수 있어 원문에서 확인하세요"
+    if req.get("enrollment") and not enrollment_sure:
+        out["enrollment"] = "신청 자격 줄에서 읽은 것이 아니라 원문에서 확인하세요"
+    if req.get("incomeMax") is not None:
+        others = [int(x) for x in re.findall(r"(?<!\d)(\d{1,2})\s*(?:구간|분위)\s*(?:이하|이내)", text)]
+        if SUBTYPE.search(evs.get("incomeMax") or "") or any(req["incomeMax"] < x <= 10 for x in others):
+            out["incomeMax"] = many
+    g = req.get("minGpa")
+    if g and float(g["scale"]) == 4.5:
+        others = [float(m.group(1)) for ln in lines(text) if not _KEEP_ON.search(ln) for m in _GPA_45.finditer(ln)]
+        if SUBTYPE.search(evs.get("minGpa") or "") or any(x < g["value"] for x in others):
+            out["minGpa"] = many
+    return out
 
 
 def nationality(text: str) -> tuple[Optional[str], Optional[str]]:
@@ -184,55 +279,165 @@ def nationality(text: str) -> tuple[Optional[str], Optional[str]]:
     return ("대한민국", find_sentence(text, re.escape(m.group(0)))) if m else (None, None)
 
 
-def enrollment(text: str) -> tuple[Optional[list[str]], Optional[str]]:
-    if re.search(r"휴학생\s*(?:도\s*)?(?:포함|가능|신청\s*가능)", text):
-        return ["재학", "휴학"], find_sentence(text, r"휴학생\s*(?:도\s*)?(?:포함|가능|신청\s*가능)")
-    if re.search(r"재학생|재학\s*중|재학중인", text):
-        return ["재학"], find_sentence(text, r"재학생|재학\s*중|재학중인")
+_LEAVE_OK = re.compile(r"휴학생\s*(?:도\s*|을\s*|신청\s*|지원\s*)*(?:포함|가능)|재학생?\s*(?:/|·|및|또는|or|,)\s*휴학생?(?!\s*(?:제외|증명))|재\s*[·/]\s*휴학생|"
+                       r"휴학\s*중인\s*(?:학생|자)도|재학[^\n,;()]{0,12}휴학\s*중인\s*(?:학생|자)|(?<!불)(?<!불 )가능[^\n]*휴학\s*중인\s*(?:학생|자)\s*$")
+_LEAVE_NO = re.compile(r"증명|여\s*부|기간|상실|탈락")
+# '휴학생은 안 된다'는 휴학생 바로 뒤에서만 읽는다 — '재학생(휴학생 포함, 졸업예정자 제외)' 의 '제외'는 다른 사람 이야기다
+_LEAVE_DENIED = re.compile(r"(?:(?!가능|포함|졸업|수료|재입학)[^,;()]){0,20}(?:불가|제외|않)")
+_RETURNING = re.compile(r"복학\s*(?:생|예정|및)")
+
+
+def enrollment(text: str) -> tuple[Optional[list[str]], Optional[str], bool]:
+    """→ (받는 학적, 근거 줄, 자격 줄에서 읽었나). '복학'이 들어 있으면 휴학생도 새 학기에 신청할 수 있는 공지다(match 가 확인 필요로).
+    자격을 말하지 않는 줄('재학생 비율에 따라 배정')에서만 나온 '재학생'은 조건으로 단정하지 않는다 (2026-12-31)."""
+    back = next((ln for ln in lines(text) if _RETURNING.search(ln)), None)
+    loose = None
+    for ln in lines(text):
+        ok = _LEAVE_OK.search(ln)
+        if ok and not _LEAVE_NO.search(ln) and not _LEAVE_DENIED.match(ln[ok.end():]):
+            more = [name for name, pat in (("졸업유예", r"졸업\s*유예"), ("수료", r"수료")) if re.search(rf"{pat}(?![^,;()]{{0,12}}(?:제외|불가))", ln)]
+            return ["재학", "휴학", *more], ln, True
+    for ln in lines(text):
+        if not re.search(r"재학생|재학\s*중|재학중인", ln):
+            continue
+        if COND_ONLY.search(ln) and not _DOC_LINE.search(ln):
+            return (["재학", "복학"] if back else ["재학"]), ln, True
+        loose = loose or ln
+    if back and not loose:
+        return ["재학", "복학"], back, True
+    return ((["재학", "복학"] if back else ["재학"]), loose, False) if loose else (None, None, False)
+
+
+def next_term(title: str, posted_at: Optional[str]) -> bool:
+    """아직 시작하지 않은 학기의 공지인가 — '2027학년도 1학기 국가근로장학금'을 12월에 올렸다. 지금 휴학 중이어도 복학해서 받을 수 있다."""
+    m = re.search(r"(20\d{2})\s*(?:학년도|년도?)\s*([12])\s*학기", title)
+    posted = to_date(posted_at)
+    return bool(m and posted and posted < date(int(m.group(1)), 3 if m.group(2) == "1" else 9, 1))
+
+
+_TITLE_END = re.compile(r"(?P<from>(?:\d\s*[.일]?|\))\s*)?[~∼～]\s*(?P<d>(?:(?:20|['’‘]?)\d{2}\s*[.년/]\s*)?\d{1,2}\s*[./월]\s*\d{1,2}\s*일?\s*\.?\s*(?:\([^)\d]{0,4}\))?"
+                        r"(?:\s*,?\s*\d{1,2}\s*[:시]\s*(?:\d{2}\s*분?)?)?)\s*(?P<till>까지)?")
+# '(당초) 9. 30.까지 → (변경) 10. 30.까지' — 바뀐 쪽만 읽는다
+_CHANGED = re.compile(r"당초.*?(?:변경|연장|→|⇒|➜|➡)(.*)$")
+_CHANGED_TO = re.compile(r"당초.*?(?:까지|에서)(?=.*(?:변경|연장))(.*)$")               # '당초 9. 30.까지였던 기간을 10. 16.까지 연장'
+_OVER = re.compile(r"\(\s*마감\s*\)|(?:마감|종료)\s*되었(?!\s*을)")                    # 이미 끝났다고 적은 줄 — '1차 … 까지 (마감)'
+TITLE_NEAR_DAYS = 3
+
+
+def _read(src: str, default_year: Optional[int], posted) -> tuple[Optional[str], Optional[str]]:
+    s, e = parse_period(src, default_year)
+    if (s or e) and posted and not has_year(src):
+        s, e = nearest_year(s, e, posted)
+    return s, e
+
+
+def title_deadline(title: str, default_year: Optional[int] = None, posted=None) -> tuple[Optional[str], Optional[str]]:
+    """제목에 적힌 마감 '(~1.10.(일)까지)' · '~11.19(목)' → (ISO, 그 표기). '(1.5.~1.9.)' 처럼 시작일이 붙고 '까지'가 없는 것은 행사 기간일 수
+    있어 쓰지 않는다. 게시일보다 앞선 것은 오타다('~11.2.(일)까지' — 게시 11-13, 본문은 11월 22일)."""
+    for m in reversed(list(_TITLE_END.finditer(title or ""))):
+        if m["from"] and not m["till"]:
+            continue
+        raw = f"~{m['d'].strip()}{m['till'] or ''}"
+        _, e = _read(raw, default_year, posted)
+        if e and not (posted and to_date(e) < posted):
+            return e, raw
     return None, None
 
 
-def period(text: str, title: str = "", default_year: Optional[int] = None) -> tuple[Optional[dict], Optional[str]]:
-    """신청/접수 기간 줄을 찾아 파싱. 없으면 제목의 '(~9/18까지)' 같은 표기라도 쓴다.
-    period["strong"] = '신청기간' 같은 이름표가 붙은 줄에서 읽었고, 그런 줄이 여럿이어도 마감이 한 가지다 — 조건을 얼마나 뽑았는지와
-    상관없이 마감일은 믿을 수 있다 (match 가 지난 마감을 '마감'으로 접는 데 쓴다)."""
+def period(text: str, title: str = "", default_year: Optional[int] = None, posted_at: Optional[str] = None,
+           ocr: bool = False) -> tuple[Optional[dict], Optional[str]]:
+    """신청/접수 기간 줄을 찾아 파싱. 연도를 안 적었으면 게시일에 가까운 해로 읽는다.
+    제목에 마감이 적혀 있으면('(~1.10.(일)까지)') 그것을 믿는다 — 포스터를 OCR 로 읽은 본문은 '~ 1/10(일)' 의 뒤쪽을 놓쳐 여는 날이 마감이
+    되곤 했다(2026-12-31 실측: 제목에 마감이 있는 대외활동 315건 중 24건이 달랐고 6건은 모집 중인데 '마감'으로 접혔다). 본문이 며칠
+    먼저면(TITLE_NEAR_DAYS) 본문을 쓴다 — 시각까지 적힌 이른 쪽이 안전하다.
+    period["strong"] = '신청기간' 같은 이름표가 붙은 줄에서 읽었고, 그런 줄이 여럿이어도 마감이 한 가지다(제목에 적힌 마감도) — 조건을
+    얼마나 뽑았는지와 상관없이 마감일은 믿을 수 있다 (match 가 지난 마감을 '마감'으로 접는 데 쓴다)."""
+    posted = to_date(posted_at)
     noise = re.compile(r"유효\s*기간|근로\s*기간|파견\s*기간|지급\s*기간|사업\s*기간|수혜\s*기간|장학\s*기간|활동\s*기간|"
-                       r"학기\s*기간|교육\s*기간|운영\s*기간|연수\s*기간|인정\s*기간|실적|발표|결과|면접|"
+                       r"학기\s*기간|교육\s*기간|운영\s*기간|연수\s*기간|인정\s*기간|수행\s*기간|협약\s*기간|실적|발표|결과|면접|"
                        r"평점|평균|만점|학점|백분위|성적")          # '평점 3.5/4.5 이상' 의 3.5 를 3월 5일로 읽지 않게
     # 날짜처럼 생긴 것 — 연도 · 'N월 N일' · '9. 14.(월)' · '~9/16' · 두 자리 연도 '’26. 10.'
     datey = re.compile(r"20\d{2}\s*[.\-/년]|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*[./]\s*\d{1,2}\s*\.?\s*\([월화수목금토일]|"
                        r"[~∼～]\s*\d{1,2}\s*[./]\s*\d{1,2}|['’‘`]\s*\d{2}\s*[.년]\s*\d{1,2}")
     label = re.compile(r"(?:신청|접수|모집|지원|제출|추천)\s*(?:기간|기한|마감|일정|일시)")
+    # 이름표 바로 뒤에 요일도 해도 없이 적은 날짜 — '신청마감: 9/18' · '신청기간: 9/1 - 9/18'
+    named_date = re.compile(label.pattern + r"\s*[:：|]?\s*(?:[~∼～]\s*)?\d{1,2}\s*[./]\s*\d{1,2}(?!\d|\s*(?:점|배|%|년|개월|만|분위|학기|학년))")
+    next_label = re.compile(r"[가-힣·/ ]{2,20}(?:기간|기한|일정|일시|발표)\s*[:：]")
+    # 같은 줄에 이어 적은 다른 일정 — '… 9. 11.(금) / 면접: 9. 15.' · '| 추천기간 | 9. 21. ~ 23.' · '… 18시, 서류제출 및 가구원 동의 …'
+    also = re.compile(rf"[,/|;(※]\s*[가-힣·/ ]{{0,16}}(?:서류|면접|발표|추천|지급|수혜|활동|교육|실행|심사|시험|합격|연수|파견|근로|행사|결과|동의)|"
+                      rf"\s(?:면접|(?:서류|결과|합격자?|최종)\s*발표)|{next_label.pattern}")
+    not_deadline = re.compile(r"계약|임용|근무|준공|보관|보유|효력|(?:이용|사용)[이가은는]?\s*(?:가능|불가)")      # 이름표 없는 줄에서 신청 마감이 아닌 '…까지'
+    # 그런 말이 있어도 신청을 시키는 줄 — '근무를 희망하는 학생은 9. 18.(금)까지 신청서를 제출' (계약 기간은 '…까지 근무' 로 이어진다)
+    apply_by = re.compile(r"(?:신청서|지원서|이력서)[^\n]{0,30}까지(?!\s*(?:보관|보유|근무|계약|유효))|"
+                          r"까지(?:(?!계약|임용|근무|준공|보관|보유|효력|이용|사용)[^\n]){0,30}(?:신청|접수|제출|지원)")
+
+    def own_part(ln: str) -> str:
+        """'신청기간: 1. 5. ~ 5. 19., 대출 실행기간: 1. 5. ~ 5. 20.' — 뒤에 붙은 다른 일정의 날짜를 마감으로 읽지 않게 앞쪽만.
+        앞쪽만으로는 마감이 서지 않으면('신청기간: 9. 1.(화), 서류제출 마감 9. 18.') 줄 전체를 쓴다."""
+        m = label.search(ln)
+        for cut in also.finditer(ln, m.end()):
+            part = ln[:cut.start()]
+            if m.group(0) not in cut.group(0) and (datey.search(part) or named_date.search(part)):
+                s, e = _read(part, default_year, posted)
+                if e and (s or re.search(r"까지|마감|기한", part)):
+                    return part.rstrip()
+        return ln
     strong: list[tuple[str, str]] = []        # (파싱할 글자, 근거로 보일 원문 한 줄)
     weak: list[tuple[str, str]] = []
     ls = lines(text)
     for i, ln in enumerate(ls):
-        if noise.search(ln):
+        named_line = label.search(ln)
+        if named_line and re.search(r"[~∼～]\s*$", ln) and i + 1 < len(ls) and re.match(r"['’‘`]?(?:\d{2,4}\s*[./년]\s*)?\d{1,2}\s*[./월]\s*\d", ls[i + 1]):
+            ln = f"{ln}\n{ls[i + 1]}"          # PDF 줄바꿈 — '신청기간: 9. 1.(화) 09:00 ~' / '9. 18.(금) 18:00까지'
+        # '지원기간'은 돈을 주는 기간이기도 하다 — 그 줄에 '수혜기간' 같은 말이 있으면 통째로 건너뛴다
+        mine = own_part(ln) if named_line and not named_line.group(0).startswith("지원") else ln
+        if noise.search(mine) or _OVER.search(mine):
             continue
-        if label.search(ln) and not datey.search(ln) and len(ln) < 40:
+        if "당초" in ln:                       # 기간을 늘린 공지 — 처음 기간이 아니라 바뀐 기간 ('… (변경) 2026. 9. 21. ~ 10. 30. 18:00까지')
+            new = next((m.group(1) for m in (_CHANGED.search(ln), _CHANGED_TO.search(ln)) if m and re.search(r"\d{1,2}\s*[./월]\s*\d", m.group(1))), None)
+            src = new or next(
+                (x for x in ls[i + 1:i + 3] if re.search(r"변경|연장", x) and datey.search(x) and not noise.search(x)), None)
+            if src and label.search(ln):
+                strong.append((src, ln if new else src))
+            continue
+        if label.search(ln) and not datey.search(ln) and not named_date.search(ln) and len(ln) < 40:
             # 이름표만 있는 줄 — 날짜는 다음 줄에 ('□ 신청 및 서류 제출 기간' / 'ㅇ ’26. 10. 22.(수) 9시 ∼ ’26. 11. 12.(목) 18시')
-            nxt = next((x for x in ls[i + 1:i + 3] if datey.search(x) and not noise.search(x) and not label.search(x)), None)
-            if nxt:
-                strong.append((f"{ln} {nxt}", nxt))
+            for nxt in ls[i + 1:i + 3]:
+                if noise.search(nxt) or label.search(nxt):       # 다른 일정이 시작됐다 — 그 아래 날짜는 신청 마감이 아니다
+                    break
+                if datey.search(nxt):
+                    strong.append((f"{ln} {nxt}", nxt))
+                    break
             continue
-        if not re.search(r"\d", ln) or not datey.search(ln):
+        if not datey.search(ln) and not named_date.search(ln):
             continue
         if label.search(ln):
-            strong.append((ln, ln))
-        elif re.search(r"기간\s*[:：]|마감\s*[:：]|까지", ln):
+            strong.append((own_part(ln), ln))
+        elif re.search(r"마감\s*[:：]", ln) or (re.search(r"기간\s*[:：]|까지", ln) and (not not_deadline.search(ln) or apply_by.search(ln))):
             weak.append((ln, ln))
-    parsed = [(parse_period(src, default_year), src, quote) for src, quote in strong]
-    ends = {e[:10] for (s, e), _, _ in parsed if e}
-    for k, ((s, e), src, quote) in enumerate(parsed + [(parse_period(src, default_year), src, quote) for src, quote in weak]):
-        if s or e:
-            return {"start": s, "end": e, "raw": src[:200], "strong": k < len(parsed) and len(ends) == 1}, quote
-    if title:
-        m = re.search(r"[~∼～]\s*[\d./월 ]+일?\s*(?:\([^)]*\))?\s*(?:까지)?", title)
-        if m:
-            s, e = parse_period(m.group(0), default_year)
-            if e:
-                return {"start": None, "end": e, "raw": m.group(0), "strong": False}, title
-    return None, None
+    def before_post(iso: Optional[str]) -> bool:
+        return bool(iso and posted and to_date(iso) < posted)
+
+    named = [(*_read(src, default_year, posted), src, quote) for src, quote in strong]
+    other = [(*_read(src, default_year, posted), src, quote) for src, quote in weak]
+    # 마감이 있는 이름표 줄 → 여는 날만 있는 이름표 줄('… ~ 예산 소진 시까지') → 이름표 없는 줄. 게시일보다 앞선 마감은 다음 후보로
+    pick = (next((p for p in named if p[1] and not before_post(p[1])), None) or next((p for p in named if p[0] and not p[1]), None)
+            or next((p for p in other if p[1] and not before_post(p[1])), None))
+    if pick is None and not ocr:              # 끝난 뒤에 올라온 공지 — 글자로 적힌 '신청기간' 줄일 때만 믿는다
+        pick = next((p for p in named if p[1]), None)
+    ends = {p[1][:10] for p in named if p[1] and not before_post(p[1])} or {p[1][:10] for p in named if p[1]}
+    t_end, t_raw = title_deadline(title, default_year, posted)
+    if t_end:
+        s, e = (pick[0], pick[1]) if pick else (None, None)
+        early = (to_date(t_end) - to_date(e)).days if e and not before_post(e) else None
+        if early is None or not 0 <= early <= TITLE_NEAR_DAYS or (early == 0 and len(e) == 10 < len(t_end)):
+            return {"start": s if s and s[:10] <= t_end[:10] else None, "end": t_end, "raw": t_raw[:200], "strong": True}, title
+    if pick is None:                          # 제목의 '(11. 2.(월)~11. 6.(금))' — 행사 기간일 수 있지만 다른 날짜가 없으면 그 끝이 마지막 날이다
+        m = re.search(r"[~∼～]\s*[\d./월 ]+일?\s*(?:\([^)]*\))?\s*(?:까지)?", title or "")
+        s, e = _read(m.group(0), default_year, posted) if m else (None, None)
+        return ({"start": None, "end": e, "raw": m.group(0), "strong": False}, title) if e and not before_post(e) else (None, None)
+    s, e, src, quote = pick
+    return {"start": s, "end": e, "raw": src[:200], "strong": pick in named and len(ends) == 1}, quote
 
 
 def section_lines(text: str, header_pat: str, max_lines: int = 8, list_only: bool = False) -> list[str]:
@@ -369,20 +574,38 @@ def foreign_only(title: str) -> bool:
 
 # ── 진입점 ────────────────────────────────────────────────
 
+_URL_CHARS = r"[!#$%&+,\-./0-9:;=?@A-Z_a-z~]"           # 뒤에 붙은 '…kr에서' 의 한글은 주소가 아니다
+_URLS = (re.compile(rf"https?://{_URL_CHARS}+"), re.compile(rf"(?<![A-Za-z0-9.@/])www\.[A-Za-z0-9.\-]+\.[a-z]{{2,}}(?:/{_URL_CHARS}*)?"))
+_HOST = re.compile(r"(?:[a-z0-9-]+\.)+[a-z]{2,}|(?:\d{1,3}\.){3}\d{1,3}")
+_CUT_HOST = re.compile(r"\.(?:go|or|ac|re|ne)$")         # OCR 이 '.kr' 을 잘못 읽어 끊긴 주소 — 'www.kosaf.go.k「'
+
+
+def apply_url(text: str) -> Optional[str]:
+    """본문의 첫 주소(https:// 로 적은 것 먼저) — 열리지 않을 주소(끊긴 것 · 글자가 섞인 것)는 건너뛴다."""
+    for m in (m for pat in _URLS for m in pat.finditer(text)):
+        u = m.group(0).rstrip(".,;:")
+        u = u if u.startswith("http") else f"https://{u}"
+        host = (urlsplit(u).hostname or "").lower()
+        if _HOST.fullmatch(host) and not _CUT_HOST.search(host):
+            return u
+    return None
+
+
 def extract(title: str, text: str, *, unit: Optional[dict] = None, image_only: bool = False,
             attachments_unread: int = 0, default_year: Optional[int] = None, catalog: bool = False, ocr: bool = False,
-            ocr_text: Optional[str] = None) -> dict:
+            ocr_text: Optional[str] = None, posted_at: Optional[str] = None) -> dict:
     """제목 + 본문(+첨부 글자) → Requirements. unit = 이 글을 올린 사업단·부서(registry.unit_for).
+    posted_at = 게시일 — 연도 없는 날짜를 어느 해로 읽을지와, 게시일보다 앞선 마감을 거르는 데 쓴다.
     ocr = 글자 일부를 이미지에서 OCR 로 읽었다(attachments.has_ocr) — 신뢰도를 OCR_CONFIDENCE_CAP 까지로, 판정은 확인 필요로 (match).
     ocr_text = OCR 로 읽은 덩어리를 따로 넘기면(collect.build_req) text 는 글자로 읽힌 원문(본문·HWP·PDF)만이다. 규칙은 원문을 먼저 보고,
     OCR 에서만 찾은 값(req["ocrFields"])이 있거나 원문이 OCR_MAIN_ENOUGH 보다 짧을 때만 신뢰도를 묶는다 — 본문에 조건이 다 있고
     스캔한 신청 매뉴얼만 OCR 로 읽은 공지까지 묶던 것(2026-11-23)."""
     title = _ZERO_WIDTH.sub("", nfkc(title))
-    text = _ZERO_WIDTH.sub("", nfkc(text))
+    text = _ZERO_WIDTH.sub("", nfkc(clean_fields(text)))
     main_text: Optional[str] = None           # None = 원문·OCR 을 가르지 않고 받았다 (F12 · 예전 방식) — OCR 이 있으면 전부 묶는다
     if ocr_text:
         main_text = text
-        text = f"{text}\n\n{_ZERO_WIDTH.sub('', nfkc(ocr_text))}".strip()
+        text = f"{text}\n\n{_ZERO_WIDTH.sub('', nfkc(clean_fields(ocr_text)))}".strip()
         ocr = True
     full = f"{title}\n{text}"
     evs: dict[str, str] = {}
@@ -391,14 +614,18 @@ def extract(title: str, text: str, *, unit: Optional[dict] = None, image_only: b
     req["kind"] = "교내" if catalog else guess_kind(title, req["provider"], unit)
     req["scholarshipName"] = re.sub(r"^\s*(\[[^\]]*\]\s*)+", "", title).strip() or title
 
-    g, q = grades(full); req["grades"] = g; _ev(evs, "grades", q)
-    s, q = semesters(full); req["minSemesters"] = s; _ev(evs, "minSemesters", q)
+    g, q, ahead = grades(full, default_year); req["grades"] = g; _ev(evs, "grades", q)
+    s, q, s_ahead = semesters(full); req["minSemesters"] = s; _ev(evs, "minSemesters", q)
+    # 새 학기 기준('2027년 기준 2~3학년' · '3학년 1학기 진학 예정')인 항목 — 지금 학년·이수 학기로 미달을 단정하지 않는다 (match)
+    req["ahead"] = [k for k, on in (("grades", ahead), ("minSemesters", s_ahead)) if on]
+    req["nextTerm"] = next_term(title, posted_at)
     gp, q = gpa(full); req["minGpa"] = gp; _ev(evs, "minGpa", q)
     req["minCredits"], req["minCreditsLast"] = credits(full, evs)
     ib, q = income(full); req["incomeMax"] = ib; _ev(evs, "incomeMax", q)
     na, q = nationality(full); req["nationality"] = na; _ev(evs, "nationality", q)
-    en, q = enrollment(full); req["enrollment"] = en; _ev(evs, "enrollment", q)
-    pd, q = (None, None) if catalog else period(text, title, default_year)
+    en, q, en_sure = enrollment(full); req["enrollment"] = en; _ev(evs, "enrollment", q)
+    req["soft"] = soft_limits(req, evs, full, en_sure)
+    pd, q = (None, None) if catalog else period(text, title, default_year, posted_at, ocr=ocr and not ocr_text)
     req["period"] = pd; _ev(evs, "period", q)
 
     reg = regions.detect(title, text)
@@ -439,11 +666,7 @@ def extract(title: str, text: str, *, unit: Optional[dict] = None, image_only: b
     req["applyMethod"] = " / ".join(meth)[:300] if meth else None
     if meth:
         _ev(evs, "applyMethod", meth[0])
-    url = re.search(r"https?://[^\s)\]>\"'<]+", text) or re.search(r"(?<![A-Za-z0-9.])www\.[A-Za-z0-9.\-]+\.[a-z]{2,}(?:/[^\s)\]>\"'<]*)?", text)
-    req["applyUrl"] = None
-    if url:
-        u = url.group(0).rstrip(".,")
-        req["applyUrl"] = u if u.startswith("http") else "https://" + u
+    req["applyUrl"] = apply_url(text)
     contact = next((ln for ln in lines(text) if re.search(r"문의|연락처|☎", ln) and re.search(r"\d{2,4}[-.)]\s*\d{3,4}", ln)), None)
     req["contact"] = contact[:200] if contact else None
     amount = next((ln for ln in lines(text) if re.search(r"(?:지원|장학|지급)\s*(?:금액|액|내용)|만\s*원|백만원|등록금\s*전액|수업료", ln)

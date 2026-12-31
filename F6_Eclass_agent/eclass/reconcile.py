@@ -28,7 +28,7 @@ from . import semesters, store
 MOD_RE = re.compile(r"/mod/([a-z0-9_]+)/view\.php\?id=(\d+)")
 DUE_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2}) (\d{1,2}):(\d{2})$")
 VIDEO_MODS = {"vod", "ubcontent", "econtent", "xncommons", "hvp", "url"}
-CAL_MAX_EVENTS = 10         # Moodle '다가오는 일정'은 기본 10건까지만 보여 준다 — 꽉 찼으면 빠진 것이 '삭제'인지 알 수 없다
+CAL_MAX_EVENTS = 10         # Moodle '다가오는 일정'은 기본 10건까지만 보여 준다 — 꽉 찼으면 빠진 것이 '삭제'인지 알 수 없다 (화면에 있던 줄 수로 센다)
 CAL_LOOKAHEAD_DAYS = 14     # 이 안에 마감인데 캘린더에서 빠졌으면 삭제로 본다
 
 
@@ -95,7 +95,7 @@ def norm_due(s: str) -> str:
 
 
 def incoming(now: datetime) -> tuple[dict[str, dict], dict]:
-    """JSON 파일들 → {id: 필드}, 정보 {stamp, courseIds, calendarCount}."""
+    """JSON 파일들 → {id: 필드}, 정보 {stamp, calendarCount, unread(이번에 화면을 읽지 못한 활동 번호)}."""
     dl = _read(C.DEADLINES_FILE, {})
     items = dl.get("items", []) if isinstance(dl, dict) else (dl or [])
     stamp = dl.get("updated_at") if isinstance(dl, dict) else None
@@ -126,6 +126,7 @@ def incoming(now: datetime) -> tuple[dict[str, dict], dict]:
             "status": status or a.get("label") or a.get("submitted", "") or "", "graded": a.get("graded", "") or "",
             "description": a.get("description", "") or src.get("description", "") or "",
             "attachments": json.dumps(a.get("attachments", []) or [], ensure_ascii=False),
+            "moved": bool(src.get("moved")),    # 화면은 못 읽었지만 캘린더의 마감이 지난 수집과 달라졌다
         }
         # 끝났는가 = 수집기가 정한 done (과제: 제출 완료 · 채점됨 / 동영상: 시청 완료). 모르면(예전 JSON · 시청 확인 불가) 글자로
         done = src.get("done")
@@ -145,8 +146,12 @@ def incoming(now: datetime) -> tuple[dict[str, dict], dict]:
     for a in assigns:                       # 마감이 없는 과제도 목록에는 둔다 (8절 — 캘린더에는 안 올린다)
         if isinstance(a, dict) and item_id({"url": a.get("url"), "cmid": a.get("cmid")}) not in out:
             put(a, "assign", "과제", "", a.get("due", ""), a.get("label") or a.get("submitted", ""))
-    cal_count = sum(1 for it in items if isinstance(it, dict) and (it.get("source") or "calendar") == "calendar")
-    return out, {"stamp": stamp, "calendarCount": cal_count}
+    # 합친 목록에서 세면 동영상 일정이 빠져 꽉 찬 캘린더도 10건이 안 된다 → 수집기가 적은 화면의 줄 수를 쓴다 (예전 JSON 에는 없다, 2026-12-31)
+    cal_count = dl.get("calendarRows") if isinstance(dl, dict) else None
+    if not isinstance(cal_count, int):
+        cal_count = sum(1 for it in items if isinstance(it, dict) and (it.get("source") or "calendar") == "calendar")
+    unread = {str(x) for x in (dl.get("unread") if isinstance(dl, dict) else None) or []}
+    return out, {"stamp": stamp, "calendarCount": cal_count, "unread": unread}
 
 
 FIELDS = ("cmid", "mod", "type", "source", "course", "course_id", "name", "url", "start", "due", "status", "submitted",
@@ -191,6 +196,14 @@ def _apply(con: sqlite3.Connection, full: bool, now: datetime, force: bool) -> d
             # 과목 화면을 보지 않은 지난 학기 과목 — 캘린더엔 제출 상태·정식 과목 이름이 없다. 마감만 새로 받고 나머지는 지킨다
             vals = {**{k: old[k] for k in FIELDS}, "due": new["due"] or old["due"], "start": new["start"] or old["start"]}
             new = {**new, **vals}
+        elif new["cmid"] and new["cmid"] in info["unread"]:
+            # 이번에 그 활동 화면이 열리지 않았다 — 캘린더 줄에는 제출 상태·설명이 없다. 전에 읽은 것을 지킨다 (낸 과제가 다시 '미제출'이 되지 않게, 2026-12-31)
+            vals = {**{k: old[k] for k in FIELDS}, "due": (new["due"] if new["moved"] else "") or old["due"] or new["due"],
+                    "start": old["start"] or new["start"]}
+            new = {**new, **vals}
+        elif new["status"] == C.VOD_UNKNOWN and old["submitted"]:
+            vals.update({k: old[k] for k in ("status", "submitted", "description")})      # 진도 현황을 못 읽은 회차 — 다 본 동영상은 다 본 것이다
+            new = {**new, **vals}
         extra: dict[str, Any] = {"last_seen": ts}
         if old["removed_at"]:
             extra["removed_at"] = None
@@ -221,7 +234,7 @@ def _apply(con: sqlite3.Connection, full: bool, now: datetime, force: bool) -> d
     if full:
         horizon = now + timedelta(days=CAL_LOOKAHEAD_DAYS)
         for iid, old in existing.items():
-            if iid in rows or old["removed_at"]:
+            if iid in rows or old["removed_at"] or old["cmid"] in info["unread"]:
                 continue
             gone = False
             cid = old["course_id"]

@@ -1,0 +1,754 @@
+/* 휴대폰 화면 (요구사항정의서 C5) — 색 · 버튼 · 그림은 /styles.css 의 것을 그대로 쓰고, 여기에는 이 화면의 배치만 둔다.
+   다크 모드는 두지 않는다. 인라인 스타일은 쓰지 않는다(_headers 의 CSP 가 막는다). */
+
+:root {
+  /* 상태를 말하는 색 — 앱 globals.css 의 같은 이름과 같은 값 */
+  --ok: #4f7d52;
+  --ok-text: #3a6b3e;
+  --ok-soft: #ecf2e8;
+  --warn: #c48a12;
+  --warn-text: #8a5d00;
+  --warn-soft: #faf1d9;
+  --accent-soft: #f8e9e0;
+}
+
+/* 배경의 빛과 종이 결은 뺀다 — 위에 붙는 탭 줄과 색이 어긋나고, 내릴 때마다 다시 칠하느라 느려진다 */
+body {
+  background: var(--bg);
+}
+
+body::before {
+  content: none;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  width: min(100% - 40px, 440px);
+  margin: 0 auto;
+  padding: calc(16px + env(safe-area-inset-top)) 0 4px;
+}
+
+.phone {
+  width: min(100% - 40px, 440px);
+  margin: 0 auto;
+  padding: 12px 0 calc(40px + env(safe-area-inset-bottom));
+}
+
+.view h1 {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.03em;
+}
+
+.lead {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.note {
+  margin-top: 20px;
+  color: var(--faint);
+  font-size: 13.5px;
+}
+
+.note b {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.btn--wide {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 16px;
+}
+
+.btn[disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.btn--danger {
+  background: var(--accent);
+  color: var(--on-primary);
+}
+
+.error {
+  margin-top: 8px;
+  color: var(--accent-text);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.error:empty {
+  display: none;
+}
+
+.glyph {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  vertical-align: -3px;
+}
+
+/* ---------- 별 ---------- */
+.sky {
+  display: block;
+  width: min(100%, 340px);
+  margin: 8px auto 20px;
+}
+
+.sky__line {
+  fill: none;
+  stroke: var(--sand-line);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.sky__star {
+  fill: var(--border-strong);
+}
+
+.sky[data-sky='waiting'] .sky__star {
+  animation: star 2.4s var(--ease-out) infinite;
+}
+
+.sky[data-sky='waiting'] .sky__star:nth-of-type(2) { animation-delay: 0.2s; }
+.sky[data-sky='waiting'] .sky__star:nth-of-type(3) { animation-delay: 0.4s; }
+.sky[data-sky='waiting'] .sky__star:nth-of-type(4) { animation-delay: 0.6s; }
+.sky[data-sky='waiting'] .sky__star:nth-of-type(5) { animation-delay: 0.8s; }
+.sky[data-sky='waiting'] .sky__star:nth-of-type(6) { animation-delay: 1s; }
+
+.sky[data-sky='linked'] .sky__star {
+  fill: var(--primary);
+}
+
+.sky[data-sky='linked'] .sky__line {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.8s var(--ease-out);
+}
+
+@keyframes star {
+  0%,
+  60%,
+  100% {
+    fill: var(--border-strong);
+  }
+  25% {
+    fill: var(--primary);
+  }
+}
+
+/* ---------- 코드 넣기 ---------- */
+#link-form {
+  margin-top: 24px;
+}
+
+#link-form label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+#code {
+  width: 100%;
+  height: 64px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-num);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+#code::placeholder {
+  color: var(--border-strong);
+  font-weight: 600;
+}
+
+#code:focus {
+  border-color: var(--primary);
+  outline: 3px solid var(--primary-soft-2);
+}
+
+#code[aria-invalid='true'] {
+  border-color: var(--accent);
+}
+
+/* ---------- 확인 숫자 ---------- */
+.check {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-top: 24px;
+  padding: 22px 16px 24px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.check__name {
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.check__number {
+  color: var(--primary);
+  font-family: var(--font-num);
+  font-size: 76px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+}
+
+/* ---------- 안내 · 알림 켜기 ---------- */
+.card {
+  margin: 8px 0 24px;
+  padding: 20px;
+  border: 1px solid var(--primary-soft-2);
+  border-radius: 18px;
+  background: var(--primary-soft);
+}
+
+.card h2,
+.sheet h2 {
+  font-size: 18.5px;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+
+.card p,
+.sheet p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.card p.error {
+  color: var(--accent-text);
+}
+
+.steps {
+  display: grid;
+  gap: 12px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  position: relative;
+  padding-left: 36px;
+  font-size: 15.5px;
+}
+
+.steps li::before {
+  counter-increment: step;
+  content: counter(step);
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-family: var(--font-num);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 25px;
+  text-align: center;
+}
+
+/* ---------- 탭 ---------- 고른 것이 많으면 옆으로 민다. 내려 읽는 동안 위에 붙어 있다 */
+.tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+  margin: 0 -20px;
+  padding: 8px 20px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  background: var(--bg);
+  box-shadow: 0 8px 12px var(--bg); /* 밑으로 지나가는 글이 부드럽게 사라진다 */
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 13px 0 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab .mark {
+  width: 22px;
+  height: 22px;
+}
+
+.tab[aria-current='true'] {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  color: var(--text);
+}
+
+.fresh {
+  margin: 8px 0 16px;
+  color: var(--faint);
+  font-size: 13.5px;
+}
+
+/* ---------- 목록 ---------- */
+.day {
+  margin: 28px 0 8px;
+  color: var(--muted);
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+#panel > .day:first-child,
+.soon__body > .day:first-child,
+.part + .day {
+  margin-top: 8px;
+}
+
+.soon[hidden] + #list > .day:first-child {
+  margin-top: 8px;
+}
+
+.day__more {
+  margin-left: 6px;
+  color: var(--faint);
+  font-weight: 500;
+}
+
+.part {
+  margin-top: 40px;
+  font-size: 18.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.items {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  list-style: none;
+  overflow: hidden;
+}
+
+.none {
+  padding: 14px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 18px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.entry {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.entry + .entry {
+  border-top: 1px solid var(--border);
+}
+
+.entry .mark {
+  width: 26px;
+  height: 26px;
+}
+
+.entry__time {
+  flex: none;
+  width: 42px;
+  font-family: var(--font-num);
+  font-size: 14.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.entry__time span {
+  display: block;
+  color: var(--faint);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.strip {
+  flex: none;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.entry__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.entry__title {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.entry__title a {
+  text-decoration: none;
+}
+
+/* 링크가 있으면 줄 어디를 눌러도 열린다 */
+.entry__title a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.keep {
+  white-space: nowrap;
+}
+
+.entry__title .glyph {
+  width: 14px;
+  height: 14px;
+  margin-left: 4px;
+  color: var(--faint);
+  vertical-align: -1px;
+}
+
+.entry__line {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+
+.entry__line--when {
+  margin-top: 4px;
+  color: var(--faint);
+  font-size: 13px;
+}
+
+.entry__line--short {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.entry__tags {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.tag {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.tag--ok {
+  background: var(--ok-soft);
+  color: var(--ok-text);
+}
+
+.tag--warn {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.tag--hot {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.is-quiet .entry__title,
+.is-quiet .entry__time,
+.is-quiet .entry__line {
+  color: var(--faint);
+}
+
+.is-quiet .entry__title {
+  font-weight: 600;
+}
+
+.is-quiet .strip,
+.is-quiet .gauge__track {
+  opacity: 0.4;
+}
+
+.is-off .entry__title {
+  text-decoration: line-through;
+}
+
+.gauge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.gauge__track {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.gauge__track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+
+.gauge__track .is-ok {
+  background: var(--ok);
+}
+
+.gauge__track .is-warn {
+  background: var(--warn);
+}
+
+.gauge__track .is-hot {
+  background: var(--accent);
+}
+
+.gauge__words {
+  flex: none;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 알림을 눌러 들어왔을 때 — 그 줄을 잠깐 칠한다 */
+.entry.is-opened {
+  animation: opened 2.6s var(--ease-out);
+}
+
+@keyframes opened {
+  0%,
+  45% {
+    background: var(--crayon-yellow);
+  }
+}
+
+.soon {
+  margin: 16px 0 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 18px;
+}
+
+.soon summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 16px;
+  font-size: 15px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.soon summary::-webkit-details-marker {
+  display: none;
+}
+
+.soon__next {
+  color: var(--muted);
+}
+
+.soon__caret {
+  flex: none;
+  transition: transform 0.2s var(--ease-out);
+}
+
+.soon[open] .soon__caret {
+  transform: rotate(180deg);
+}
+
+.soon__body {
+  padding: 0 10px 10px;
+}
+
+.soon__body .day {
+  margin: 16px 6px 6px;
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 44px 24px;
+  color: var(--muted);
+  font-size: 15px;
+  text-align: center;
+}
+
+.empty .mark {
+  width: 44px;
+  height: 44px;
+}
+
+/* ---------- 이 휴대폰 ---------- */
+.mine {
+  margin-top: 40px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.mine h2 {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.mine dl {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.mine dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 14.5px;
+}
+
+.mine dt {
+  flex: none;
+  color: var(--faint);
+}
+
+.mine dd {
+  margin: 0;
+  text-align: right;
+}
+
+.mine .note {
+  margin-top: 10px;
+}
+
+.mine__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.link {
+  margin-left: 6px;
+  padding: 6px 2px;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* ---------- 물어보기 ---------- */
+.sheet {
+  width: min(100% - 40px, 380px);
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lift);
+}
+
+.sheet::backdrop {
+  background: rgba(40, 34, 24, 0.4);
+}
+
+.card__buttons,
+.sheet__buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+/* ---------- 불러오는 중 ---------- */
+.ghost {
+  height: 76px;
+  margin-top: 10px;
+  border-radius: 18px;
+  background: var(--surface-3);
+  animation: breathe 1.4s ease-in-out infinite alternate;
+}
+
+.ghost--title {
+  width: 40%;
+  height: 22px;
+  border-radius: 8px;
+}
+
+@keyframes breathe {
+  to {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ghost,
+  .entry.is-opened,
+  .sky[data-sky='waiting'] .sky__star {
+    animation: none;
+  }
+  .sky[data-sky='linked'] .sky__line,
+  .soon__caret {
+    transition: none;
+  }
+}

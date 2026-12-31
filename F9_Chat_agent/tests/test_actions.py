@@ -3,7 +3,7 @@ from datetime import timedelta
 
 import pytest
 
-from conftest import Script, call, ev
+from conftest import Script, call, ev, text
 
 REHEARSAL = {"title": "발표 리허설", "start": "2026-11-12T20:00", "end": "2026-11-12T22:00", "allDay": False,
              "category": "personal"}
@@ -231,6 +231,17 @@ def test_delete_clears_everything(world, make):
     assert r.status_code == 204 and r.content == b""
     assert c.get("/api/chat/messages").json() == {"messages": []}
     assert c.post(f"/api/chat/actions/{p['id']}/confirm", json={}).status_code == 404
+
+
+def test_deleted_chat_is_gone_from_the_file_too(make):
+    from chat import config as C
+    said = "치과 예약을 옮겨야 하는데"
+    c = make(Script(*[text("네") for _ in range(30)]))
+    for i in range(30):
+        c.post("/api/chat", json={"text": f"{said} {i}"})
+    assert said.encode() in C.DB_PATH.read_bytes()
+    c.delete("/api/chat/messages")
+    assert said.encode() not in C.DB_PATH.read_bytes()          # 목록에서만이 아니라 파일에서도 지운다
 
 
 # ---------------------------------------------------------------- 동시 확인 · 실패 되돌리기 (2026-11-02 아키텍트 검토)

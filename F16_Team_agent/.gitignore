@@ -1,0 +1,6 @@
+# 내가 들어 있는 팀플 방 — 공유하지 않는다
+data/
+
+__pycache__/
+*.pyc
+.pytest_cache/

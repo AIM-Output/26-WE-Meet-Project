@@ -16,6 +16,7 @@ from . import config as C
 from . import interests as I
 from . import registry, store
 from scholarship import attachments
+from scholarship.runner import fresh_sources as fresh
 from scholarship.textutil import days_until, semester_of, to_date
 
 PROGRESS = ("saved", "applied", "selected", "not_selected", "skipped")
@@ -38,7 +39,7 @@ class Invalid(ValueError):
 
 
 _refresh_lock = threading.Lock()
-_STALE = "SELECT * FROM notices WHERE dup_of IS NULL AND (info IS NULL OR extract_ver < ?)"
+_STALE = "SELECT * FROM notices WHERE info IS NULL OR extract_ver < ?"       # 묶여서 안 보이는 글도 — 묶음은 읽은 마감을 보고 정한다
 
 
 def _build(row: sqlite3.Row) -> dict:
@@ -56,10 +57,21 @@ def _rebuild(con: sqlite3.Connection, row: sqlite3.Row) -> dict:
     return info
 
 
+def stale(con: sqlite3.Connection) -> bool:
+    """다시 읽을 공지가 있는가 — 규칙 판이 바뀐 뒤 처음."""
+    return con.execute(f"{_STALE} LIMIT 1", (C.EXTRACT_VERSION,)).fetchone() is not None
+
+
 def refresh(con: sqlite3.Connection) -> int:
     """규칙 판(EXTRACT_VERSION)이 바뀐 뒤 처음 부를 때 판이 낮은 공지를 한꺼번에 다시 뽑아 둔다 — 한 번에 한 요청만,
-    0.3초마다 저장 (F11 store.refresh_stale, 2026-11-23: 목록 요청과 상태 확인이 같이 다시 뽑다 'database is locked')."""
-    return store.refresh_stale(con, _STALE, (C.EXTRACT_VERSION,), _rebuild, _refresh_lock)
+    0.3초마다 저장 (F11 store.refresh_stale, 2026-11-23: 목록 요청과 상태 확인이 같이 다시 뽑다 'database is locked').
+    마감을 새로 읽었으므로 같은 글 묶음도 다시 짓는다."""
+    n = store.refresh_stale(con, _STALE, (C.EXTRACT_VERSION,), _rebuild, _refresh_lock)
+    if n:
+        store.regroup(con)
+        store.touch(con)
+        con.commit()
+    return n
 
 
 def _info(con: sqlite3.Connection, row: sqlite3.Row) -> dict:
@@ -101,6 +113,9 @@ def _status(info: dict, row: sqlite3.Row, today: date) -> tuple[str, Optional[st
     if not deadline and posted and (today - posted).days > C.STALE_DAYS \
             and not I.semester_long(row["title"], today, info.get("category")):   # 이번 학기 대여 안내는 학기 내내 모집 중
         return "stale", deadline, left
+    day = period.get("day")                                   # 행사 — 첫날이 지났으면 끝나는 날까지
+    if day and (to_open := days_until(day, today)) is not None and to_open >= 0:
+        return "open", day, to_open
     return "open", deadline, left
 
 
@@ -117,6 +132,8 @@ def _affiliated(src: Optional[dict], unit: Optional[dict], profile: Optional[dic
 
 def _audience_note(info: dict, profile: Optional[dict]) -> Optional[str]:
     g = (profile or {}).get("grade")
+    if info.get("gradesAhead") and g and g < 4 and g + 1 in (info.get("grades") or []):
+        return None                                       # 새 학기 기준 — 새 학기에 그 학년이 된다
     if info.get("grades") and g and g not in info["grades"]:
         return f"{'·'.join(map(str, info['grades']))}학년 대상 — 내 {g}학년"
     return None
@@ -138,7 +155,8 @@ def _evaluate_row(row: sqlite3.Row, info: dict, interests: dict, llm: Optional[d
     status, deadline, left = _status(info, row, today)
     progress = st["progress"] if st else None
     # 담아 둔 글의 마감이 지나면 '지원하셨나요?'를 한 번 묻는다 (예전엔 '제출 예정'만 — 초안 폐기로 담음이 그 자리, 2026-11-19)
-    ask = bool(progress == "saved" and deadline and (left or 0) < 0 and not (st and st["asked_applied"]))
+    event = bool((info.get("period") or {}).get("event"))             # 마감이 아니라 행사가 열리는 날 (extract.mark_event)
+    ask = bool(progress == "saved" and deadline and (left or 0) < 0 and not event and not (st and st["asked_applied"]))
     groups = {(src or {}).get("group"), (unit or {}).get("group")}
     return {
         "id": row["id"], "title": info.get("title") or row["title"], "rawTitle": row["title"], "url": row["url"],
@@ -152,6 +170,7 @@ def _evaluate_row(row: sqlite3.Row, info: dict, interests: dict, llm: Optional[d
         "grade": grade, "systemGrade": system, "gradeLabel": GRADE_LABEL.get(grade or "", None), "flipped": flipped,
         "hits": g["hits"], "chips": I.chips(g["hits"]), "by": g["by"],
         "status": status, "statusLabel": STATUS_LABEL[status], "deadline": deadline, "daysLeft": left, "period": info.get("period"),
+        "isEvent": event,
         "target": info.get("target"), "place": info.get("place"), "benefit": info.get("benefit"),
         "audienceNote": _audience_note(info, profile),
         "progress": progress, "progressLabel": PROGRESS_LABEL.get(progress or ""), "saved": progress in ACTIVE,
@@ -183,8 +202,8 @@ def evaluate(con: sqlite3.Connection, profile: Optional[dict], today: Optional[d
     out = []
     dropped = I.dropped_categories()
     drop_boards = set(registry.drop_categories())
-    for row in store.notice_rows(con):
-        if row["dup_of"] or row["source"] not in on:
+    for row in store.notice_rows(con, (today - timedelta(days=C.SHOW_DAYS)).isoformat()):
+        if row["source"] not in on:
             continue
         if row["source"] in mine and mine[row["source"]] and mine[row["source"]] not in row["source_name"]:
             continue
@@ -230,6 +249,7 @@ def overview(con: sqlite3.Connection, profile: Optional[dict], today: Optional[d
         "profile": {"exists": bool(profile), "missing": [k for k in ("grade", "college", "department") if not (profile or {}).get(k)]},
         "updatedAt": store.get_meta(con, "updated_at"), "lastOkAt": store.get_meta(con, "last_ok_at"),
         "baselineAt": store.get_meta(con, "baseline_at"), "llm": C.llm_configured(),
+        "broken": broken_sources(con, profile),
     }
 
 
@@ -296,15 +316,16 @@ def _title(con: sqlite3.Connection, nid: str) -> str:
 # ── 사용자가 바꾸는 것 ───────────────────────────────────────
 
 def _calendar(con: sqlite3.Connection, nid: str, d: dict, add_event: Optional[AddEvent]) -> Optional[dict]:
-    """신청 마감 → C1 내 일정(출처 act:<id>). 마감을 못 읽었거나 이미 넣었으면 넣지 않는다 (F12 8절 '마감 없는 공지')."""
+    """신청 마감(행사는 열리는 날) → C1 내 일정(출처 act:<id>). 마감을 못 읽었거나 이미 넣었으면 넣지 않는다 (F12 8절 '마감 없는 공지')."""
     if add_event is None or not d.get("deadline") or (d.get("state") or {}).get("calendarId"):
         return None
     dl = d["deadline"]
     timed = "T" in dl
-    label = "대여 신청 마감" if d.get("category") == "rental" else "신청 마감"
+    label = "행사" if d["isEvent"] else "대여 신청 마감" if d.get("category") == "rental" else "신청 마감"
+    how = f"{d['period']['raw']}\n신청이 필요한 행사인지 원문에서 확인하세요" if d["isEvent"] else "신청은 본인이 직접 합니다 (유니버스는 제출하지 않습니다)"
     ev = add_event({"title": f"[{label}] {d['title'][:60]}", "start": dl + (":00" if timed and len(dl) == 16 else ""),
                     "end": None, "all_day": not timed, "category": "etc",
-                    "memo": f"{d['org'] or ''}\n{d['url']}\n신청은 본인이 직접 합니다 (유니버스는 제출하지 않습니다)".strip(),
+                    "memo": f"{d['org'] or ''}\n{d['url']}\n{how}".strip(),
                     "is_todo": False, "origin": f"act:{nid}"})
     if ev:
         store.put_state(con, nid, calendar_id=str(ev.get("id")))
@@ -314,7 +335,7 @@ def _calendar(con: sqlite3.Connection, nid: str, d: dict, add_event: Optional[Ad
 def patch(con: sqlite3.Connection, nid: str, body: dict, profile: Optional[dict] = None, *,
           add_event: Optional[AddEvent] = None, remove_event: Optional[RemoveEvent] = None) -> None:
     """{grade: match|other|null(되돌리기)} 등급 뒤집기 · {saved: true|false} 담기 · {progress: …|null} · {note} · {askedApplied}.
-    담으면 신청 마감을 캘린더에 넣는다 (F12-R41). 담기를 풀면 그때 넣은 일정을 지운다."""
+    담으면 신청 마감을 캘린더에 넣는다 (F12-R41). 담기를 풀거나 관심 없음으로 바꾸면 그때 넣은 일정을 지운다."""
     if store.notice(con, nid) is None:
         raise NotFound(nid)
     now = store.now_iso()
@@ -355,7 +376,7 @@ def patch(con: sqlite3.Connection, nid: str, body: dict, profile: Optional[dict]
             d = detail(con, nid, profile)
             if d:
                 _calendar(con, nid, d, add_event)
-        elif before == "saved" and new_progress is None and st and st["calendar_id"]:
+        elif before == "saved" and new_progress in (None, "skipped") and st and st["calendar_id"]:
             if remove_event is not None:
                 try:
                     remove_event(st["calendar_id"])
@@ -388,6 +409,25 @@ def history(con: sqlite3.Connection) -> dict:
 
 
 # ── 원천 ────────────────────────────────────────────────────
+
+def _collected(con: sqlite3.Connection, profile: Optional[dict]) -> list[dict]:
+    """지금 읽는 원천 — 켜져 있고(내 소속은 홈페이지를 아는 것만) 게시판이 있는 것."""
+    return [{**r, "name": (registry.homepage(r.get("level", "dept"), profile) or {}).get("listedAs", "") + " 공지"
+             if r["kind"] == "profile_board" else r["name"]}
+            for r in registry.collectable(registry.resolve(profile, store.overrides(con)))
+            if r["kind"] != "profile_board" or registry.homepage(r.get("level", "dept"), profile)]
+
+
+def broken_sources(con: sqlite3.Connection, profile: Optional[dict]) -> list[dict]:
+    """며칠째 못 읽고 있는 원천 — 목록 위 안내와 알림 한 번 (F11 store.broken_sources)."""
+    return store.broken_sources(con, _collected(con, profile))
+
+
+def fresh_sources(con: sqlite3.Connection, profile: Optional[dict], asked: dict[str, str]) -> list[str]:
+    """다음 수집을 기다리지 않고 바로 읽을 원천 — 방금 켠 것 · 소속이 바뀐 내 단과대학·학과 (F11 runner.fresh_sources)."""
+    return fresh(registry.collectable(registry.resolve(profile, store.overrides(con))), store.source_rows(con),
+                 lambda r: (registry.homepage(r.get("level", "dept"), profile) or {}).get("homepage"), asked)
+
 
 def source_rows(con: sqlite3.Connection, profile: Optional[dict]) -> list[dict]:
     srows = store.source_rows(con)
@@ -459,7 +499,20 @@ def add_todo(con: sqlite3.Connection, nid: str, index: int, profile: Optional[di
 
 # ── 타일·브리핑 ─────────────────────────────────────────────
 
+_summary: dict = {"key": None, "value": None}
+
+
 def status_summary(con: sqlite3.Connection, profile: Optional[dict], today: Optional[date] = None) -> dict:
+    """타일 숫자 — 1분마다 불리므로 저장된 것·프로필·날짜가 그대로면 지난번 답을 다시 쓴다 (공지 전부의 등급을 다시 매기지 않는다)."""
+    today = today or date.today()
+    refresh(con)
+    key = (str(C.DB_PATH), store.stamp(con), today, json.dumps(profile, sort_keys=True, ensure_ascii=False, default=str))
+    if _summary["key"] != key:
+        _summary.update(value=_status_summary(con, profile, today), key=key)
+    return dict(_summary["value"])
+
+
+def _status_summary(con: sqlite3.Connection, profile: Optional[dict], today: date) -> dict:
     items = evaluate(con, profile, today)
     open_ = [i for i in items if i["status"] == "open"]
     mine = [i for i in items if i["progress"] == "saved"]

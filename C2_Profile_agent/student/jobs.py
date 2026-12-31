@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import threading
+import traceback
 from datetime import datetime
 from typing import Any, Callable, Optional
 
@@ -67,8 +68,8 @@ def _begin(name: str) -> Optional[dict]:
 def _run_master(year: Optional[int]) -> None:
     lines: list[str] = []
     try:
-        new = master_crawl.crawl(year, log=lines.append)
         old = master.load() if master.load().get("colleges") else None
+        new = master_crawl.crawl(year, log=lines.append, old=old)
         merged = master.merge_retired(new, old)
         master.save_local(merged)
         s = master.summary()
@@ -99,28 +100,33 @@ def import_problem(interactive: bool) -> Optional[str]:
 
 
 def _run_import(interactive: bool) -> None:
-    C.STATE_DIR.mkdir(parents=True, exist_ok=True)
-    C.IMPORT_OUT.unlink(missing_ok=True)
     cmd = C.module_cmd("student.hakstd", "--out", str(C.IMPORT_OUT))
     if interactive:
         cmd.append("--interactive")
     env = {**os.environ, "PLAYWRIGHT_BROWSERS_PATH": str(C.C3_BROWSERS), "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1",
            "C3_AGENT_DIR": str(C.C3_AGENT_DIR), "C3_STATE_DIR": str(C.C3_STATE_DIR)}
     try:
+        C.STATE_DIR.mkdir(parents=True, exist_ok=True)      # 지난 결과 파일이 잠겨 있어도 아래에서 잡는다 — try 밖이면 '가져오는 중'에 멈춰 있었다 (2026-12-31)
+        C.IMPORT_OUT.unlink(missing_ok=True)
         with open(C.IMPORT_LOG, "a", encoding="utf-8") as log:
             code = C.run_group(cmd, C.INTERACTIVE_TIMEOUT if interactive else C.IMPORT_TIMEOUT,   # 앱이 꺼지면 로그인 Chromium 까지 같이 끈다
                                cwd=str(C.ROOT), env=env, stdout=log, stderr=subprocess.STDOUT)
     except subprocess.TimeoutExpired:
-        _finish("import", ok=False, error="시간이 초과되었습니다")
+        _finish("import", ok=False, error="시간이 너무 오래 걸려 그만두었습니다 — 인터넷 연결을 확인하고 잠시 뒤 다시 시도하세요")
         return
-    except Exception as e:                          # noqa: BLE001
-        _finish("import", ok=False, error=f"실행하지 못했습니다: {e}"[:300])
+    except Exception:                               # noqa: BLE001
+        traceback.print_exc()                       # 까닭은 backend.log 에만 — 화면에는 무엇을 하면 되는지
+        _finish("import", ok=False, error="가져오기를 시작하지 못했습니다 — 앱을 완전히 종료했다가 다시 켜 주세요")
         return
     if code == 2:
         _finish("import", ok=False, needLogin=True, error="학사정보시스템 로그인이 필요합니다")
         return
+    if code == 3:
+        _finish("import", ok=False, error="학사정보시스템에 연결하지 못했습니다 — 인터넷 연결을 확인하고 잠시 뒤 다시 시도하세요")
+        return
     if code != 0:
-        _finish("import", ok=False, error="학사정보시스템에서 항목을 읽지 못했습니다 (형식 변경 의심 — state/import.log 확인)")
+        _finish("import", ok=False, error="학사정보시스템 화면을 읽지 못했습니다 — 학교 화면이 바뀌었을 수 있습니다. "
+                                          "잠시 뒤 다시 시도하거나 직접 입력해 주세요")
         return
     try:
         fetched = json.loads(C.IMPORT_OUT.read_text(encoding="utf-8"))["data"]
@@ -129,8 +135,9 @@ def _run_import(interactive: bool) -> None:
         _finish("import", ok=True, result=res)
         if res["changed"] and on_change:
             on_change()
-    except Exception as e:                          # noqa: BLE001
-        _finish("import", ok=False, error=f"가져온 값을 저장하지 못했습니다: {e}"[:300])
+    except Exception:                               # noqa: BLE001
+        traceback.print_exc()
+        _finish("import", ok=False, error="가져온 값을 저장하지 못했습니다 — 잠시 뒤 다시 시도하세요")
     finally:
         C.IMPORT_OUT.unlink(missing_ok=True)        # 성적 요약이 담긴 파일은 남기지 않는다
 
@@ -141,6 +148,14 @@ def start_import(interactive: bool = False) -> dict:
         return busy
     threading.Thread(target=_run_import, args=(interactive,), daemon=True).start()
     return state("import")
+
+
+def forget() -> None:
+    """'내 정보 전부 지우기' — 마지막 결과에도 소속이 적혀 있다 (2026-12-31). 지금 가져오는 중이면 끝날 때 새로 적힌다."""
+    with _lock:
+        if not _state["import"]["running"]:
+            _state["import"].update(startedAt=None, finishedAt=None, ok=None, result=None, error=None, needLogin=False)
+    _last_file("import").unlink(missing_ok=True)
 
 
 def run_import_blocking(interactive: bool = False) -> dict:

@@ -89,14 +89,12 @@ function ModalBody({
       if (e.key !== "Tab" || !panel.current) return;
       const nodes = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((n) => n.offsetParent !== null);
       if (nodes.length === 0) return;
-      const first = nodes[0];
-      const last = nodes[nodes.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      // 가는 쪽에 더 누를 것이 없으면 반대쪽 끝으로 돈다 — 초점이 버튼이 아니라 제목이나 내용에 있을 때도 창 밖으로 나가지 않게
+      const now = document.activeElement;
+      const side = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+      if (!nodes.some((n) => now && now.compareDocumentPosition(n) & side)) {
         e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
+        nodes[e.shiftKey ? nodes.length - 1 : 0].focus();
       }
     };
     window.addEventListener("keydown", onKey);

@@ -152,11 +152,11 @@ class Http:
                     return r.read().decode("utf-8", errors="replace")
             except urllib.error.HTTPError as e:
                 if 400 <= e.code < 500:
-                    raise SourceError(f"HTTP {e.code}: {url}") from e
+                    raise SourceError(f"교육과정검색 화면이 열리지 않습니다(오류 {e.code}). 잠시 뒤 다시 시도하세요") from e
                 last = e
             except (urllib.error.URLError, TimeoutError, OSError) as e:
                 last = e
-        raise SourceError(f"교육과정검색에 접속하지 못했습니다 ({type(last).__name__})") from last
+        raise SourceError("교육과정검색에 연결하지 못했습니다. 인터넷 연결을 확인하고 잠시 뒤 다시 시도하세요") from last
 
 
 def url_for(college_code: str, code: str, year: int, page: int = 1) -> str:
@@ -180,9 +180,12 @@ def crawl(college_code: str, code: str, year: int, http: Optional[Http] = None,
     rows = parse_rows(first)
     pages = min(last_page(first), C.MAX_PAGES)
     for p in range(2, pages + 1):
-        more = parse_rows(http.get(url_for(college_code, code, year, p)))
-        if not more:
-            break
+        html = http.get(url_for(college_code, code, year, p))
+        more = parse_rows(html)
+        if not more and (p < pages or "ddl_sch_DEPT" not in html):
+            # 덜 받은 것이다 — 앞쪽만 저장하면 '받았음'이 되어 나머지를 다시 받지 않는다 (2026-12-31).
+            # 검색 화면은 맞는데 맨 끝 쪽만 비었으면 실패로 치지 않는다(쪽 수를 하나 더 세는 화면이면 그 학과는 영영 못 받는다)
+            raise SourceError(f"과목 목록 {pages}쪽 가운데 {p}쪽이 오지 않았습니다. 잠시 뒤 다시 시도하세요")
         rows += more
     seen, courses = set(), []
     for r in rows:                                      # 같은 과목이 학기만 달리 두 번 나오는 경우가 있다

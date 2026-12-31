@@ -6,7 +6,7 @@
     python -m login status           설치·세션·자격증명 파일 상태
     python -m login creds [--show | --clear]   자격증명 저장 / 아이디 보기 / 지우기
 
-종료 코드: 0 성공 · 1 창을 닫음·설정 오류 · 2 로그인되지 않음
+종료 코드: 0 성공 · 1 창을 닫음·설정 오류 · 2 로그인되지 않음 · 3 로그인 화면에 연결하지 못함(로그인 창)
 """
 from __future__ import annotations
 

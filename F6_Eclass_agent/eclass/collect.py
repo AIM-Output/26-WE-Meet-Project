@@ -21,12 +21,14 @@
   courses.json                      과목·활동 목록 (동영상 제목 포함) — e클래스 '나의 강의실'에 지금 있는 것(이번 학기)
   courses_past.json                 함께 본 '방금 끝난 학기' 과목·활동 (끝난 뒤 TERM_GRACE_DAYS 까지, F6-R63)
   manifest.json                     내려받은 파일·글 목록
+  posts_checked.json                받은 글마다 마지막으로 다시 읽은 때 (recheck_posts)
 """
 from __future__ import annotations
 
 import json
 import hashlib
 import re
+import shutil
 import sys
 import time
 from collections import Counter
@@ -45,20 +47,23 @@ MOD_RE = re.compile(r"/mod/([a-z0-9_]+)/view\.php\?id=(\d+)")
 UNSAFE_CHARS = re.compile(r'[\\/:*?"<>|\r\n\t]+')
 # 날짜 — 수집 화면은 한국어로 고정하지만(config.LANG), 과목이 언어를 정해 두면 그 과목 화면은 그 언어로 온다.
 # 2026-12-03 실측: 일 '2026年 12月 2日(水曜日) 16:00' · 중 '2026年12月2日 星期三 16:00' · 영 캘린더 'Monday, 30 November, 00:00'(해 없음)
+# 시각 — 캘린더 설정이 12시간제면 오전·오후가 앞이나 뒤에 붙는다('내일, 오후 11:59' · '내일, 11:59 PM'). 빠뜨리면 마감을 12시간 앞당겨 읽는다 (2026-12-31)
+_AP = r"(오전|오후|午前|午後|上午|下午|[ap]\.?m\.?(?![a-z]))"
+_CLOCK = rf"(?:{_AP}\s*)?(\d{{1,2}}):(\d{{2}})(?:\s*{_AP})?"
 KDATE = re.compile(r"(?:(\d{4})\s*[년年]\s*)?(\d{1,2})\s*[월月]\s*(\d{1,2})\s*[일日]"
-                   r"(?:\s*\([^)]*\)|\s*(?:星期|周)[一二三四五六日天])?\s*,?\s*"
-                   r"(?:(오전|오후|午前|午後|上午|下午)\s*)?(\d{1,2}):(\d{2})")
+                   rf"(?:\s*\([^)]*\)|\s*(?:星期|周)[一二三四五六日天])?\s*,?\s*{_CLOCK}", re.I)
 ISODATE = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})")     # 과제 화면은 '2026-10-5 00:00' 처럼 0 을 안 붙인다
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _MON = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
 _HM = r"(\d{1,2}):(\d{2})\s*([ap]\.?m\.?)?"
 EN_DMY = re.compile(rf"\b(\d{{1,2}})\s+{_MON}\s*,?\s*(?:(\d{{4}})\s*,?\s*)?{_HM}", re.I)     # 7 December 2026, 11:59 PM
 EN_MDY = re.compile(rf"\b{_MON}\s+(\d{{1,2}})\s*,?\s*(?:(\d{{4}})\s*,?\s*)?{_HM}", re.I)     # December 7, 2026, 11:59 PM
-RELDATE = re.compile(r"(오늘|내일|모레|어제|today|tomorrow|yesterday|今日|明日|昨日|今天|明天|昨天)\s*,?\s*(\d{1,2}):(\d{2})", re.I)
+RELDATE = re.compile(rf"(오늘|내일|모레|어제|today|tomorrow|yesterday|今日|明日|昨日|今天|明天|昨天)\s*,?\s*{_CLOCK}", re.I)
 REL_DAYS = {"오늘": 0, "내일": 1, "모레": 2, "어제": -1, "today": 0, "tomorrow": 1, "yesterday": -1,
             "今日": 0, "明日": 1, "昨日": -1, "今天": 0, "明天": 1, "昨天": -1}
 DUE_FMT = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
 ALL_PARTS = ("files", "boards", "assign", "deadlines")
+POSTS_VERSION = 1           # 올리면 저장해 둔 글을 한 번 훑어 다시 받을 것을 고른다 (Sync._flag_suspect_posts)
 QUIZ_CLOSE_WORDS = ("종료", "마감", "닫", "close", "終了", "締め切", "关闭", "结束", "截止")
 
 # 네트워크 문제로 볼 오류 문구 (Playwright/Node 소켓 오류 · Chromium net:: 오류)
@@ -75,13 +80,34 @@ class NetworkError(Exception):
     pass
 
 
+class PageUnavailable(NetworkError):
+    """화면 하나가 서버 오류(5xx · 429)이거나 시간 안에 오지 않았다 — 잠시 뒤 다시 하면 되는 일이라 연결 실패와 같이 다룬다.
+    어느 화면인지(url)를 들고 있어, 같은 화면이 계속 그러면 그 화면만 건너뛴다(Sync._soft)."""
+
+    def __init__(self, url: str, why: str):
+        super().__init__(why)
+        self.url = url
+
+
+class PageRefused(RuntimeError):
+    """화면 하나가 없거나(404) 나에게 열려 있지 않다(403) — 다시 해도 같으므로 그 화면만 건너뛴다."""
+
+
 class SkippedAttachment(Exception):
     """미디어/허용 용량 초과 등 다시 요청해도 내려받지 않을 파일."""
 
 
+def server_busy(status: int) -> bool:
+    return status == 429 or status >= 500
+
+
 def is_network_error(e: BaseException) -> bool:
+    if isinstance(e, (NetworkError, ConnectionError, TimeoutError)):
+        return True
+    if isinstance(e, OSError):
+        return False                # 파일 오류 — 'FileNotFoundError' 에 'enotfound' 가 들어 있어 연결 실패로 세고 수집을 통째로 멈췄다 (2026-12-31)
     msg = f"{type(e).__name__}: {e}"
-    return isinstance(e, (NetworkError, ConnectionError, TimeoutError)) or any(h.lower() in msg.lower() for h in NETWORK_HINTS)
+    return any(h.lower() in msg.lower() for h in NETWORK_HINTS)
 
 
 def network_error_kind(e: BaseException) -> str:
@@ -103,6 +129,12 @@ def sanitize(name: str, limit: int = 80) -> str:
     return (name or "unnamed")[:limit]
 
 
+def folder_name(name: str) -> str:
+    """과목·활동 이름 → 폴더 이름. 80자에서 자른 끝이 공백·마침표면 뗀다 — Windows 는 폴더를 만들 때 끝의 공백을 떼고, 그 안의 파일을
+    찾을 때는 떼지 않아 '없는 폴더'가 된다. 그런 이름의 자료 하나로 수집이 매번 멈췄다 (2026-12-31)."""
+    return sanitize(name).rstrip(" .")
+
+
 def text_of(el, sep: str = " ") -> str:
     return el.get_text(sep, strip=True) if el else ""
 
@@ -122,7 +154,12 @@ def ext_of(url: str) -> str:
 
 
 def filename_of(url: str) -> str:
-    return sanitize(Path(file_key(url)).name)
+    """내려받을 파일 이름. 80자를 넘으면 확장자는 두고 앞을 줄인다 — 그냥 자르면 확장자가 없어져 자료 화면에 나오지 않았다 (2026-12-31)."""
+    name = sanitize(Path(file_key(url)).name, limit=1000)
+    if len(name) <= 80:
+        return name
+    suffix = Path(name).suffix
+    return name[:80 - len(suffix)].rstrip(" .") + suffix
 
 
 def rel_path(p: Path) -> str:
@@ -167,6 +204,16 @@ def _hour(h: int, ampm: str | None) -> int:
     return h
 
 
+def _stamp(day: str, h: int, mi: int) -> str:
+    """'YYYY-MM-DD HH:MM' — '24:00' 은 다음 날 00:00 이다."""
+    if h == 24 and mi == 0:
+        try:
+            day, h = (date.fromisoformat(day) + timedelta(days=1)).isoformat(), 0
+        except ValueError:
+            pass
+    return f"{day} {h:02d}:{mi:02d}"
+
+
 def parse_kdate(text: str, today: date) -> str:
     """'2026년 9월 15일(화요일), 23:59' / '2026년 9월 15일 오후 11:59' / '내일, 23:59' / '2026-10-5 00:00' → 'YYYY-MM-DD HH:MM'.
     과목이 언어를 정해 둔 화면의 '2026年 12月 2日(水曜日) 16:00' · '2026年12月2日 星期三 16:00' · 'Monday, 7 December 2026, 11:59 PM'
@@ -176,11 +223,11 @@ def parse_kdate(text: str, today: date) -> str:
     if m:
         mo, d = int(m.group(2)), int(m.group(3))
         y = int(m.group(1)) if m.group(1) else _year_near(mo, d, today)
-        return f"{y:04d}-{mo:02d}-{d:02d} {_hour(int(m.group(5)), m.group(4)):02d}:{int(m.group(6)):02d}"
+        return _stamp(f"{y:04d}-{mo:02d}-{d:02d}", _hour(int(m.group(5)), m.group(4) or m.group(7)), int(m.group(6)))
     m = ISODATE.search(text)
     if m:
         y, mo, d, h, mi = map(int, m.groups())
-        return f"{y:04d}-{mo:02d}-{d:02d} {h:02d}:{mi:02d}"
+        return _stamp(f"{y:04d}-{mo:02d}-{d:02d}", h, mi)
     for rx, day_first in ((EN_DMY, True), (EN_MDY, False)):
         m = rx.search(text)
         if m:
@@ -191,7 +238,7 @@ def parse_kdate(text: str, today: date) -> str:
     m = RELDATE.search(text)
     if m:
         d = today + timedelta(days=REL_DAYS[m.group(1).lower()])
-        return f"{d.isoformat()} {int(m.group(2)):02d}:{m.group(3)}"
+        return _stamp(d.isoformat(), _hour(int(m.group(3)), m.group(2) or m.group(5)), int(m.group(4)))
     return text.strip()
 
 
@@ -316,6 +363,23 @@ def assignment_label(state: str, graded: bool) -> str:
     return STATE_LABELS.get(state, STATE_LABELS["new"])
 
 
+CLOCK_ONLY = re.compile(_CLOCK, re.I)
+
+
+# 한 번 열고 한 번 닫는 활동 — 캘린더 일정이 여럿이면 '시작'과 '종료'다. 나머지는 여러 번 하는 것이라 끝을 마감으로 보지 않는다:
+# 출석부 · 화상 강의는 수업마다 일정이 하나씩이라, 수업이 지날 때마다 '마감 연장' 알림이 갔다 (2026-12-31)
+OPEN_CLOSE = frozenset({"quiz", "choice", "feedback", "questionnaire", "lesson", "scorm", "data"})
+
+
+def _event_end(end: str, start: str, today: date) -> str:
+    """여닫는 활동의 끝 시각. 시작과 같은 날이면 캘린더는 시각만 적는다('12월 30일(수요일), 14:00 » 16:00') — 날짜는 시작의 것이다.
+    예전에는 '16:00' 을 날짜로 읽지 못해 그날 열고 닫는 퀴즈의 마감이 비었다 (2026-12-31)."""
+    m = CLOCK_ONLY.fullmatch(end)
+    if m and DUE_FMT.fullmatch(start):
+        return _stamp(start[:10], _hour(int(m.group(2)), m.group(1) or m.group(4)), int(m.group(3)))
+    return parse_kdate(end, today)
+
+
 def parse_calendar(soup: BeautifulSoup, today: date) -> list[dict]:
     """캘린더 '다가오는 일정' → [{name, url, type, course, start, end, cmid, mod}]."""
     events: list[dict] = []
@@ -326,13 +390,15 @@ def parse_calendar(soup: BeautifulSoup, today: date) -> list[dict]:
         icon = div.select_one("img.icon")
         parts = [x.strip() for x in text_of(div.select_one(".date")).split("»")]
         url = urljoin(C.BASE_URL, a.get("href", ""))
+        start = parse_kdate(parts[0], today) if len(parts) > 1 else ""
+        mod = mod_of(url)
         ev = {
             "name": text_of(a), "url": url,
             "type": (icon.get("title") or icon.get("alt") or "") if icon is not None else "",
             "course": text_of(div.select_one(".course a")),
-            "start": parse_kdate(parts[0], today) if len(parts) > 1 else "",
-            "end": parse_kdate(parts[-1], today),
-            "cmid": cmid_of(url), "mod": mod_of(url),
+            "start": start,
+            "end": _event_end(parts[-1], start, today) if mod in OPEN_CLOSE else parse_kdate(parts[-1], today),
+            "cmid": cmid_of(url), "mod": mod,
         }
         if ev not in events:
             events.append(ev)
@@ -342,8 +408,9 @@ def parse_calendar(soup: BeautifulSoup, today: date) -> list[dict]:
 class Client:
     """레이트리밋 + 세션 만료 감지가 붙은 얇은 HTTP 클라이언트."""
 
-    def __init__(self, req):
+    def __init__(self, req, renew=None):
         self.req = req
+        self._renew = renew             # 로그인 화면으로 튕기면 부른다 — 로그인된 요청 창구를 돌려준다(정말 풀렸으면 새것)
         self._last = 0.0
         self.requests = 0
 
@@ -359,14 +426,38 @@ class Client:
         if "sso.jnu.ac.kr" in url or "idpm.jnu.ac.kr" in url or "/login/" in url:
             raise SessionExpired(url)
 
-    def get(self, url: str):
+    def _logged_in(self, call):
+        """call() — 도중에 로그인이 풀렸으면 다시 로그인하고 같은 요청부터 이어 간다. 앞서 읽은 것은 그대로 쓴다 (F6-R13, 2026-12-31)."""
+        try:
+            return call()
+        except SessionExpired:
+            if self._renew is None:
+                raise
         self._throttle()
-        r = self.req.get(url)
+        req = self._renew(self.req)
+        if req is not self.req:
+            self.req = req
+            self._throttle()
+            req.get(C.COURSE_LIST_URLS[0])          # 새 세션도 한국어 화면으로 (config.LANG)
+        try:
+            return call()
+        except SessionExpired:
+            raise RuntimeError("로그인은 되어 있는데 이 화면만 로그인 화면으로 넘어갑니다") from None
+
+    def get(self, url: str, timeout: float | None = None):
+        return self._logged_in(lambda: self._get(url, timeout))
+
+    def _get(self, url: str, timeout: float | None):
+        self._throttle()
+        r = self.req.get(url, timeout=timeout) if timeout else self.req.get(url)
         self._check_session(r.url)
         return r
 
     def head(self, url: str) -> dict:
         """본문 없이 응답 머리만 (파일 올린 시각용)."""
+        return self._logged_in(lambda: self._head(url))
+
+    def _head(self, url: str) -> dict:
         self._throttle()
         r = self.req.fetch(url, method="HEAD")
         self._check_session(r.url)
@@ -377,10 +468,21 @@ class Client:
     def resolve(self, url: str, hops: int = 5):
         """리다이렉트를 한 단계씩 따라가되, 목적지가 파일(pluginfile.php)이면
         내려받지 않고 ("file", url, None) 을 돌려준다. 확장자 검사를 다운로드
-        전에 하기 위함. 일반 페이지면 ("page", url, response)."""
+        전에 하기 위함. 일반 페이지면 ("page", url, response).
+        오류 화면(4xx · 5xx)은 페이지로 돌려주지 않고 오류를 올린다 — 그대로 읽으면 과목이 비고 과제가 '사라짐'이 되고 빈 글이
+        저장됐다 (2026-12-31)."""
+        return self._logged_in(lambda: self._resolve(url, hops))
+
+    def _resolve(self, start: str, hops: int):
+        url = start
         for _ in range(hops):
             self._throttle()
-            r = self.req.get(url, max_redirects=0)
+            try:
+                r = self.req.get(url, max_redirects=0)
+            except Exception as e:
+                if is_network_error(e) and network_error_kind(e) == "timeout":
+                    raise PageUnavailable(start, "응답이 시간 안에 오지 않았습니다 (timeout)") from e
+                raise
             if 300 <= r.status < 400:
                 loc = urljoin(url, r.headers.get("location", ""))
                 self._check_session(loc)
@@ -389,6 +491,10 @@ class Client:
                 url = loc
                 continue
             self._check_session(r.url)
+            if server_busy(r.status):
+                raise PageUnavailable(start, f"서버 응답 {r.status}")
+            if r.status >= 400:
+                raise PageRefused(f"화면을 열지 못했습니다 (응답 {r.status})")
             return "page", url, r
         raise RuntimeError(f"리다이렉트 과다: {url}")
 
@@ -436,7 +542,11 @@ class CourseList(list):
 def find_courses(c: Client) -> CourseList | None:
     """수강 과목. [] = 이번 학기 수강 과목 없음(정상), None = 과목 목록 화면을 알아보지 못함(오류)."""
     for list_url in C.COURSE_LIST_URLS:
-        soup = c.page(list_url)
+        try:
+            soup = c.page(list_url)
+        except RuntimeError as e:                   # 이 주소만 안 열린다(4xx) — 다음 후보로. 연결·서버 오류와 로그인 만료는 위로 올라간다
+            print(f"   ! 과목 목록: {e}")
+            continue
         if soup is None:
             continue
         courses = parse_course_list(soup)
@@ -503,9 +613,13 @@ def parse_activities(soup: BeautifulSoup) -> dict[str, dict]:
 
 
 def find_activities(c: Client, course: dict) -> dict[str, dict]:
-    """과목 페이지의 모든 활동 — parse_activities."""
+    """과목 페이지의 모든 활동 — parse_activities. 활동이 있던 과목인데 과목 화면이 아닌 것(점검 안내 등)이 왔으면 오류를 올린다 —
+    '활동이 없는 과목'으로 읽으면 그 과목의 과제가 모두 '사라짐'이 된다 (2026-12-31)."""
     soup = c.page(course["url"])
-    return parse_activities(soup) if soup is not None else {}
+    acts = parse_activities(soup) if soup is not None else {}
+    if not acts and not (soup and soup.select_one('[id^="section-"], .course-content')) and _saved_activities(course["id"]):
+        raise RuntimeError("과목 화면이 아닙니다")
+    return acts
 
 
 PERIOD_RE = re.compile(r"(\d{4}-\d{1,2}-\d{1,2} \d{1,2}:\d{2})(?::\d{2})?\s*~\s*(\d{4}-\d{1,2}-\d{1,2} \d{1,2}:\d{2})(?::\d{2})?")
@@ -694,13 +808,39 @@ def file_urls_for(c: Client, act: dict) -> list[str]:
 
 # ---------------------------------------------------------------- 저장
 
+def _read_manifest(path: Path) -> dict | None:
+    """목록 파일 → dict, 없거나 내용이 깨졌으면 None. 열지 못한 것(OSError)은 깨진 것이 아니므로 그대로 올린다."""
+    try:
+        m = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None
+    return m if isinstance(m, dict) else None
+
+
+def _manifest_backup() -> Path:
+    return C.MANIFEST_FILE.with_name("manifest.backup.json")
+
+
+def _set_aside_manifest() -> dict:
+    """깨진 목록 파일(저장하다 PC 가 꺼짐 등) — 이름을 붙여 남겨 두고, 지난 수집을 시작할 때의 사본에서 잇는다. 사본도 없으면 처음부터
+    다시 받는다. 예전에는 여기서 오류로 끝나 그 뒤 모든 수집이 멈췄다 (2026-12-31)."""
+    kept = C.MANIFEST_FILE.with_name(f"manifest.broken-{datetime.now():%Y%m%d-%H%M%S}.json")
+    shutil.copyfile(C.MANIFEST_FILE, kept)
+    saved = _read_manifest(_manifest_backup())
+    print(f"받아 둔 자료 목록이 깨져 있어 {'지난 수집 때의 사본에서 이어 갑니다' if saved else '처음부터 다시 받습니다'}.")
+    return saved or {}
+
+
 def load_manifest() -> dict:
     m = {"files": {}, "posts": {}}
-    if C.MANIFEST_FILE.exists():
-        m.update(json.loads(C.MANIFEST_FILE.read_text(encoding="utf-8")))
+    saved = _read_manifest(C.MANIFEST_FILE)
+    broken = saved is None and C.MANIFEST_FILE.exists()
+    m.update(_set_aside_manifest() if broken else saved or {})
     m.setdefault("files", {})
     m.setdefault("posts", {})
     m.setdefault("pending_files", {})
+    if broken:
+        save_json(C.MANIFEST_FILE, m)
     return m
 
 
@@ -724,7 +864,7 @@ def uploaded_at(headers: dict) -> str | None:
 
 def download(c: Client, url: str, dest: Path) -> tuple[int, str | None]:
     """파일을 받는다 → (크기, 올린 시각)."""
-    r = c.get(url)
+    r = c.get(url, timeout=C.DOWNLOAD_TIMEOUT_MS)
     if r.status >= 400:
         raise RuntimeError("첨부파일 응답 오류")
     ct = r.headers.get("content-type", "")
@@ -760,16 +900,45 @@ class Sync:
         self._attachment_attempts: set[tuple[str, str]] = set()
         self._active_course_ids: set[str] | None = None
         self._selected_parts: set[str] = set(ALL_PARTS)
+        self.unread: set[str] = set()           # 이번에 화면을 읽지 못한 활동 번호 — 원장이 전에 알던 값을 지킨다
+        self.calendar_rows: int | None = None   # 캘린더 화면에 있던 일정 수 (못 읽었으면 None)
+        self._past_acts: list[tuple[dict, dict]] = []
+        self._past_down = False
+        self._assign_files: list[tuple[dict, list[str], Path, dict]] = []
+        self._listed_posts: dict[str, str] = {}     # 이번에 게시판 목록에서 본, 이미 받아 둔 글 → 작성일
+        self._busy_now: set[str] = set()
 
     def save_manifest(self):
         save_json(C.MANIFEST_FILE, self.manifest)
 
     def _soft(self, what: str, e: Exception):
         """활동 하나가 실패해도 나머지는 계속 — 단 세션 만료·네트워크 오류는 위로 올린다."""
-        if isinstance(e, SessionExpired) or is_network_error(e):
+        if isinstance(e, SessionExpired) or (is_network_error(e) and not self._always_busy(e)):
             raise e
         print(f"   ! {what}: {e}")
         self.stats["error"] += 1
+
+    def _always_busy(self, e: Exception) -> bool:
+        """같은 종류의 화면이 지난 수집에도 안 열렸는가 — 그러면 그 화면만 건너뛴다. 처음에는 e클래스가 잠깐 멈춘 것으로 보고 수집을 멈춰
+        잠시 뒤 다시 하게 한다. 종류(과제 · 퀴즈 · 진도 현황 …)로 세는 까닭: 활동마다 세면 고장 난 화면의 수만큼 수집이 실패한다 (2026-12-31)."""
+        if not isinstance(e, PageUnavailable):
+            return False
+        busy, kind = self.manifest.setdefault("busy_pages", {}), urlparse(e.url).path
+        if kind not in self._busy_now:              # 한 수집에서는 한 번만 센다
+            self._busy_now.add(kind)
+            if busy.get(kind, 0) <= C.BUSY_PAGE_LIMIT:
+                busy[kind] = busy.get(kind, 0) + 1
+                if not self.dry:
+                    self.save_manifest()
+        return busy[kind] > C.BUSY_PAGE_LIMIT
+
+    def forget_busy_pages(self) -> None:
+        """끝까지 돈 수집에서 다시 열린 화면은 센 것을 지운다."""
+        busy = self.manifest.get("busy_pages") or {}
+        left = {u: n for u, n in busy.items() if u in self._busy_now}
+        if left != busy and not self.dry:
+            self.manifest["busy_pages"] = left
+            self.save_manifest()
 
     def _defer_file(self, url: str, dest: Path, meta: dict, operation: str, reason: str) -> None:
         """재시도 정보는 기존 비공개 manifest에만 보관하고 URL·파일명은 로그에 쓰지 않는다."""
@@ -865,6 +1034,8 @@ class Sync:
             return None
         entry = self.manifest["files"].get(key)
         if entry and abs_path(entry["path"]).exists():
+            if not self.dry:
+                self._restore_suffix(entry, url)
             self.stats["exists"] += 1
             if "uploaded_at" not in entry and not self.dry:
                 self._backfill_uploaded(entry)
@@ -900,6 +1071,21 @@ class Sync:
         print(f"   v {rel} ({size // 1024} KB)")
         return self.manifest["files"][key]["path"]
 
+    def _restore_suffix(self, entry: dict, url: str) -> None:
+        """예전에 80자에서 잘려 확장자 없이 저장된 파일 — 자료 화면은 확장자로 고르므로 보이지 않았다. 다시 받지 않고 이름만 고친다 (2026-12-31)."""
+        old = abs_path(entry["path"])
+        if old.suffix.lower() == ext_of(url):
+            return
+        new = old.with_name(filename_of(url))
+        if new.exists():
+            return
+        try:
+            old.rename(new)
+        except OSError:
+            return                      # 열려 있는 파일 — 다음 수집에서 다시 해 본다
+        entry["path"] = rel_path(new)
+        self.save_manifest()
+
     def _backfill_uploaded(self, entry: dict) -> None:
         """올린 시각을 모르는 예전에 받은 파일 — 본문 없이 머리(HEAD)만 한 번 물어 Last-Modified 를 적는다(파일마다 한 번)."""
         url, dest = entry["url"], abs_path(entry["path"])
@@ -922,10 +1108,22 @@ class Sync:
         except Exception as e:
             self._soft(act["name"], e)
             return
-        cdir = C.DATA_DIR / sanitize(course["name"]) / sanitize(act["name"])
+        cdir = C.DATA_DIR / folder_name(course["name"]) / folder_name(act["name"])
         meta = {"course_id": course["id"], "course": course["name"], "cmid": act["cmid"], "activity": act["name"], "part": "files"}
+        self._fetch_all(urls, cdir, meta)
+
+    def _fetch_all(self, urls: list[str], folder: Path, meta: dict) -> list[str]:
+        """파일 여러 개 → 받아 둔 것의 경로. 이름·경로 문제가 있는 파일 하나가 나머지를 막지 않게 한다."""
+        out = []
         for u in urls:
-            self.fetch_file(u, cdir / filename_of(u), meta)
+            try:
+                path = self.fetch_file(u, folder / filename_of(u), meta)
+            except Exception as e:
+                self._soft(meta.get("activity", ""), e)
+                continue
+            if path:
+                out.append(path)
+        return out
 
     # -- 게시판 ---------------------------------------------------------
     def collect_board(self, course: dict, act: dict):
@@ -933,7 +1131,7 @@ class Sync:
         if soup is None:
             return
         rows = [tr for tr in soup.select("table tr") if tr.select_one('a[href*="article.php"]')]
-        bdir = C.DATA_DIR / sanitize(course["name"]) / "게시판" / sanitize(act["name"])
+        bdir = C.DATA_DIR / folder_name(course["name"]) / "게시판" / folder_name(act["name"])
         for tr in rows[: C.BOARD_MAX_POSTS]:
             a = tr.select_one('a[href*="article.php"]')
             href = urljoin(C.BASE_URL, a["href"])
@@ -945,39 +1143,148 @@ class Sync:
             entry = self.manifest["posts"].get(key)
             if entry and abs_path(entry["path"]).exists():
                 self.stats["post_exists"] += 1
+                self._listed_posts[key] = posted or self._post_day(entry)
                 continue
             if self.dry:
                 print(f"   + [글] {act['name']} / {posted} {title}")
                 self.stats["post_planned"] += 1
                 continue
-            asoup = self.c.page(href)
-            if asoup is None:
-                continue
-            post = self.parse_article(asoup)
-            md_path = bdir / f"{posted or 'nodate'}_{sanitize(title, 60)}.md"
             meta = {"course_id": course["id"], "course": course["name"], "cmid": act["cmid"],
                     "activity": act["name"], "post": title, "part": "boards"}
-            attached = [p for u in post["attachments"] if (p := self.fetch_file(u, bdir / filename_of(u), meta))]
-            lines = [f"# {post['title'] or title}", "",
-                     f"- 과목: {course['name']}", f"- 게시판: {act['name']}",
-                     f"- 작성자: {post['writer']}", f"- 작성일: {post['date'] or posted}", f"- 링크: {href}", ""]
-            if attached:
-                lines += ["## 첨부", *[f"- {Path(p).name}  (`{p}`)" for p in attached], ""]
-            lines += ["## 본문", "", post["body"], ""]
-            md_path.parent.mkdir(parents=True, exist_ok=True)
-            md_path.write_text("\n".join(lines), encoding="utf-8")
-            self.manifest["posts"][key] = {
-                "url": href, "path": rel_path(md_path), "title": title, "date": post["date"] or posted,
-                "attachments": attached, "fetched_at": datetime.now().isoformat(timespec="seconds"), **meta,
-                "attachment_keys": [file_key(u) for u in post["attachments"] if ext_of(u) in C.ALLOWED_EXT],
-            }
+            try:
+                post = self._read_post(href)
+                md_path = self._post_path(bdir / f"{posted or 'nodate'}_{sanitize(title, 60)}.md", key)
+                entry = {
+                    "url": href, "path": rel_path(md_path), "title": title, "date": post["date"] or posted,
+                    "attachments": self._fetch_all(post["attachments"], bdir, meta), "fetched_at": datetime.now().isoformat(timespec="seconds"), **meta,
+                    "attachment_keys": self._post_file_keys(post),
+                }
+                md_path.parent.mkdir(parents=True, exist_ok=True)
+                md_path.write_text(self._post_text(entry, post), encoding="utf-8")
+            except Exception as e:              # 글 하나가 안 열려도 다음 글은 받는다. 못 읽은 글은 저장하지 않는다 — 다음 수집에서 다시 본다
+                self._soft(title, e)
+                continue
+            self.manifest["posts"][key] = entry
             self.save_manifest()
             self.stats["post_saved"] += 1
             print(f"   v [글] {md_path.relative_to(C.DATA_DIR)}")
 
+    def _read_post(self, url: str) -> dict:
+        """글 화면 하나. 글이 아닌 화면(안내·오류)이면 오류를 올린다 — 빈 글로 저장하지 않게."""
+        soup = self.c.page(url)
+        post = self.parse_article(soup) if soup is not None else None
+        if not post or not post["found"]:
+            raise RuntimeError("글 화면이 아닙니다")
+        return post
+
+    @staticmethod
+    def _post_file_keys(post: dict) -> list[str]:
+        return [file_key(u) for u in post["attachments"] if ext_of(u) in C.ALLOWED_EXT]
+
+    @staticmethod
+    def _post_day(entry: dict) -> str:
+        m = re.search(r"(\d{4})-(\d{1,2})-(\d{1,2})", entry.get("date") or "")
+        return f"{m[1]}-{m[2]:0>2}-{m[3]:0>2}" if m else ""
+
+    def _post_path(self, path: Path, key: str) -> Path:
+        """글 파일의 자리. 같은 날 같은 제목의 글이 먼저 그 이름을 쓰고 있으면 글 번호를 붙인다 — 예전에는 한 파일에 번갈아 덮어써
+        한 글을 열면 다른 글이 나왔다 (2026-12-31)."""
+        mine = _path_key(rel_path(path))
+        if any(k != key and _path_key(p.get("path", "")) == mine for k, p in self.manifest["posts"].items()):
+            return path.with_name(f"{path.stem}_{key.partition(':')[2]}{path.suffix}")
+        return path
+
+    @staticmethod
+    def _post_text(entry: dict, post: dict) -> str:
+        lines = [f"# {post['title'] or entry['title']}", "",
+                 f"- 과목: {entry['course']}", f"- 게시판: {entry['activity']}",
+                 f"- 작성자: {post['writer']}", f"- 작성일: {entry['date']}", f"- 링크: {entry['url']}", ""]
+        if entry["attachments"]:
+            lines += ["## 첨부", *[f"- {Path(p).name}  (`{p}`)" for p in entry["attachments"]], ""]
+        lines += ["## 본문", "", post["body"], ""]
+        return "\n".join(lines)
+
+    def recheck_posts(self) -> None:
+        """이미 받은 글을 다시 읽는다 — 교수가 같은 글에서 시험 날짜를 고쳐도 게시판 목록에는 표시가 없다 (F6-R06, 2026-12-31).
+        이번 학기 과목의 최근 RECHECK_DAYS 일 글을 오래 안 본 것부터 RECHECK_MAX_POSTS 개까지. 내용이 달라졌을 때만 파일과 목록을 고치고,
+        같은 글이라 '새 글'로 알리지 않는다. 예전 판이 잘못 저장한 글(_flag_suspect_posts)은 날짜와 상관없이 먼저 본다."""
+        if self.dry:
+            return
+        self._flag_suspect_posts()
+        posts = self.manifest["posts"]
+        try:
+            checked = _read_manifest(C.POSTS_CHECKED_FILE) or {}
+        except OSError:
+            checked = {}
+        now = datetime.now()
+        since = (now - timedelta(days=C.RECHECK_DAYS)).date().isoformat()
+        recent = (now - timedelta(hours=C.RECHECK_HOURS)).isoformat(timespec="seconds")
+
+        def seen_at(key: str) -> str:
+            return checked.get(key) or posts[key].get("fetched_at") or ""
+
+        due = sorted((k for k, p in posts.items() if p.get("recheck")), key=seen_at)
+        due += sorted((k for k, day in self._listed_posts.items() if k not in due and day >= since and seen_at(k) < recent), key=seen_at)
+        try:
+            for key in due[:C.RECHECK_MAX_POSTS]:
+                entry = posts[key]
+                try:
+                    self._update_post(key, entry, self._read_post(entry["url"]))
+                except SessionExpired:
+                    raise
+                except Exception as e:                      # noqa: BLE001
+                    if is_network_error(e) and not self._always_busy(e):
+                        print("   ! 받아 둔 글을 다시 읽다가 연결이 끊겼습니다 — 다음 수집에서 이어 봅니다.")
+                        break
+                    print(f"   ! {entry.get('title', '')}: {e}")      # 지웠거나 열리지 않는 글 — 받아 둔 내용은 그대로 둔다
+                finally:
+                    checked[key] = now.isoformat(timespec="seconds")      # 안 열린 글도 맨 뒤로 — 다음 수집이 같은 글에서 또 멈추지 않게
+                if entry.pop("recheck", None):
+                    self.save_manifest()
+                self.stats["post_rechecked"] += 1
+        finally:
+            if due:
+                save_json(C.POSTS_CHECKED_FILE, {k: at for k, at in checked.items() if k in posts})
+
+    def _update_post(self, key: str, entry: dict, post: dict) -> None:
+        """다시 읽은 글이 받아 둔 것과 다르면 파일과 목록을 고친다. 빈 화면이면 받아 둔 글을 지킨다."""
+        path = abs_path(entry["path"])
+        old = path.read_text(encoding="utf-8") if path.exists() else ""
+        if not post["body"] and old.partition("## 본문\n")[2].strip():
+            return
+        to = self._post_path(path, key)
+        meta = {k: entry[k] for k in ("course_id", "course", "cmid", "activity", "post", "part") if k in entry}
+        new = {**entry, "path": rel_path(to), "title": post["title"] or entry["title"], "date": post["date"] or entry["date"],
+               "attachments": self._fetch_all(post["attachments"], path.parent, meta), "attachment_keys": self._post_file_keys(post)}
+        text = self._post_text(new, post)
+        if to == path and _plain_lines(text) == _plain_lines(old):
+            return
+        to.write_text(text, encoding="utf-8")
+        entry.update(new)
+        self.save_manifest()
+        self.stats["post_updated"] += 1
+        print(f"   v [글 고침] {to.relative_to(C.DATA_DIR)}")
+
+    def _flag_suspect_posts(self) -> None:
+        """예전 판이 잘못 저장했을 수 있는 글에 표시를 단다 (한 번) — 오류 화면을 읽어 비어 있는 글, 이름이 같아 한 파일을 나눠 쓰는 글."""
+        if self.manifest.get("posts_version") == POSTS_VERSION:
+            return
+        posts = self.manifest["posts"]
+        owners = Counter(_path_key(p.get("path", "")) for p in posts.values())
+        for p in posts.values():
+            try:
+                empty = not abs_path(p["path"]).read_text(encoding="utf-8").partition("## 본문\n")[2].strip()
+            except (OSError, ValueError, KeyError):
+                empty = False
+            if empty or owners[_path_key(p.get("path", ""))] > 1:
+                p["recheck"] = True
+        self.manifest["posts_version"] = POSTS_VERSION
+        self.save_manifest()
+
     @staticmethod
     def parse_article(soup) -> dict:
-        view = soup.select_one(".ubboard_view") or soup
+        box = soup.select_one(".ubboard_view")
+        view = box or soup
 
         def info(cls: str) -> str:
             el = view.select_one(f".info .{cls}")
@@ -989,13 +1296,15 @@ class Sync:
             return text_of(el)
 
         content = view.select_one(".content")
-        return {
+        post = {
             "title": text_of(view.select_one(".subject h3") or view.select_one(".subject")),
             "writer": info("writer"),
             "date": info("date"),
             "body": content.get_text("\n", strip=True) if content else "",
             "attachments": extract_pluginfiles(view),
         }
+        post["found"] = box is not None or bool(post["title"] or post["date"])      # 글 화면인가 — 글에는 늘 제목과 작성일이 있다
+        return post
 
     # -- 과제 -----------------------------------------------------------
     def collect_assignment(self, course: dict, act: dict):
@@ -1011,11 +1320,11 @@ class Sync:
             return
         intro = soup.select_one("#intro")
         status = parse_assignment_status(soup)
-        adir = C.DATA_DIR / sanitize(course["name"]) / "과제"
+        md_path = C.DATA_DIR / folder_name(course["name"]) / "과제" / f"{sanitize(act['name'])}.md"
         meta = {"course_id": course["id"], "course": course["name"], "cmid": act["cmid"], "activity": act["name"], "part": "assign"}
-        attached = []
-        if intro is not None:
-            attached = [p for u in extract_pluginfiles(intro) if (p := self.fetch_file(u, adir / filename_of(u), meta))]
+        urls = extract_pluginfiles(intro) if intro is not None else []
+        have = [self.manifest["files"].get(file_key(u)) for u in urls]       # 이미 받아 둔 첨부 — 새 첨부는 마감을 저장한 뒤에 받는다
+        attached = [e["path"] for e in have if e and abs_path(e["path"]).exists()]
         done = assignment_done(st["state"], st["graded"])
         label = assignment_label(st["state"], st["graded"])
         info = {
@@ -1031,19 +1340,34 @@ class Sync:
             "attachments": attached, "fetched_at": datetime.now().isoformat(timespec="seconds"),
         }
         self.assignments.append(info)
+        self._assign_files.append((info, urls, md_path, meta))
         self.stats["assign"] += 1
         print(f"   * [과제] {title} — 마감 {info['due'] or '?'} / {label}")
-        if self.dry:
-            return
-        lines = [f"# {title}", "", f"- 과목: {course['name']}",
+        if not self.dry:
+            self._write_assignment(md_path, info)
+
+    @staticmethod
+    def _write_assignment(path: Path, info: dict) -> None:
+        lines = [f"# {info['name']}", "", f"- 과목: {info['course']}",
                  f"- 마감: {info['due'] or '?'}  (남은 기한: {info['remaining'] or '?'})",
-                 f"- 제출 여부: {label} / 채점: {info['graded'] or '?'}",
-                 f"- 링크: {act['url']}", f"- 확인 시각: {info['fetched_at']}", ""]
-        if attached:
-            lines += ["## 첨부", *[f"- {Path(p).name}  (`{p}`)" for p in attached], ""]
+                 f"- 제출 여부: {info['label']} / 채점: {info['graded'] or '?'}",
+                 f"- 링크: {info['url']}", f"- 확인 시각: {info['fetched_at']}", ""]
+        if info["attachments"]:
+            lines += ["## 첨부", *[f"- {Path(p).name}  (`{p}`)" for p in info["attachments"]], ""]
         lines += ["## 설명", "", info["description"] or "(없음)", ""]
-        adir.mkdir(parents=True, exist_ok=True)
-        (adir / f"{sanitize(act['name'])}.md").write_text("\n".join(lines), encoding="utf-8")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines), encoding="utf-8")
+
+    def collect_assignment_files(self) -> bool:
+        """과제 설명에 붙은 파일. 새로 받은 것이 있으면 과제 글에 이어 적고 True."""
+        changed = False
+        for info, urls, md_path, meta in self._assign_files:
+            attached = self._fetch_all(urls, md_path.parent, meta)
+            if attached != info["attachments"] and not self.dry:
+                info["attachments"] = attached
+                self._write_assignment(md_path, info)
+                changed = True
+        return changed
 
     # -- 퀴즈 (마감 일시만, F6-R07 · 미결 Q1) ------------------------------
     def collect_quiz(self, course: dict, act: dict):
@@ -1052,6 +1376,7 @@ class Sync:
             soup = self.c.page(act["url"])
         except Exception as e:
             self._soft(act["name"], e)
+            self.unread.add(act["cmid"])
             return
         if soup is None:
             return
@@ -1085,7 +1410,7 @@ class Sync:
                 desc = f"출석인정 요구시간 {p['required']} / 콘텐츠 길이 {p['length']} · 진도율 {p['progress']:g}%"
             else:
                 # 진도 현황에서 이 동영상을 못 찾았다 — '미시청'이라고 단정하지 않는다 (이름이 달라 짝을 못 지은 경우가 있었다)
-                status = "시청 확인 불가"
+                status = C.VOD_UNKNOWN
                 desc = f"콘텐츠 길이 {a.get('length') or '?'}" + (" · 진도 현황에서 이 동영상을 찾지 못했습니다" if rows
                                                                   else " · 진도 현황을 읽지 못했습니다")
             if a.get("vodStart"):
@@ -1097,12 +1422,34 @@ class Sync:
             print(f"   * [동영상] {title} — 출석인정 마감 {a.get('vodEnd') or '?'} / {status or '?'}")
 
     # -- 과목 하나 -------------------------------------------------------
-    def visit(self, course: dict, only: set[str]) -> dict[str, dict]:
-        """과목 화면의 활동을 훑어 자료·글·과제·퀴즈·동영상을 모은다 → 활동 목록."""
+    def visit(self, course: dict, only: set[str]) -> dict[str, dict] | None:
+        """과목 화면의 활동을 훑어 과제·퀴즈·동영상을 모은다 → 활동 목록 (과목 화면을 못 읽었으면 None). 파일·글은 마감을 저장한 뒤에
+        받는다(collect_materials)."""
         print(f"\n== [{course['id']}] {course['name']}")
-        acts = find_activities(self.c, course)
+        try:
+            acts = find_activities(self.c, course)
+        except Exception as e:
+            self._soft(course["name"], e)
+            return None
         counts = Counter(a["mod"] for a in acts.values())
         print("   활동:", ", ".join(f"{k}x{v}" for k, v in counts.most_common()) or "없음")
+        if "assign" not in only:
+            return acts
+        for act in acts.values():
+            if act["mod"] == "assign":
+                try:
+                    self.collect_assignment(course, act)
+                except Exception as e:
+                    self._soft(act["name"], e)
+                    self.unread.add(act["cmid"])
+            elif act["mod"] == "quiz":
+                self.collect_quiz(course, act)
+        self.collect_videos(course, list(acts.values()))
+        return acts
+
+    def collect_materials(self, course: dict, acts: dict[str, dict], only: set[str]) -> None:
+        """과목의 자료 파일과 게시판 글."""
+        print(f"\n-- [{course['id']}] {course['name']} 자료·글")
         for act in acts.values():
             mod = act["mod"]
             if mod in C.RESOURCE_MODULES and "files" in only:
@@ -1115,44 +1462,54 @@ class Sync:
                         self._soft(act["name"], e)
                 else:
                     self.stats["board_excluded"] += 1
-            elif mod == "assign" and "assign" in only:
-                try:
-                    self.collect_assignment(course, act)
-                except Exception as e:
-                    self._soft(act["name"], e)
-            elif mod == "quiz" and "assign" in only:
-                self.collect_quiz(course, act)
-        if "assign" in only:
-            self.collect_videos(course, list(acts.values()))
-        return acts
 
     def visit_past(self, courses: list[dict], only: set[str]) -> None:
         """방금 끝난 학기의 과목도 성적 정정 기간까지 계속 본다 (F6-R63) — 늦은 제출 · 채점 · 성적 공고.
         덤으로 보는 것이라 실패해도 이번 학기 수집을 막지 않는다. 끝까지 읽은 과목만 past_index 에 남긴다 — 못 읽은 과목의 과제를
         원장이 '사라짐'으로 보지 않게."""
         for course in courses:
-            before = self.stats["error"]
-            try:
-                acts = self.visit(course, only)
-            except SessionExpired:
-                raise
-            except Exception as e:                          # noqa: BLE001
-                print(f"   ! 지난 학기 과목을 보지 못했습니다: {'네트워크 오류' if is_network_error(e) else type(e).__name__}")
-                self.stats["past_error"] += 1
-                if is_network_error(e):
-                    break                                   # 연결이 끊긴 것이면 나머지도 다음 수집에서
-                continue
-            finally:
-                failed, self.stats["error"] = self.stats["error"] - before, before
-                self.stats["past_error"] += failed
-            if acts and not failed:
-                self.past_index.append({**course, "activities": list(acts.values())})
+            acts, failed = self._past_work(lambda: self.visit(course, only))
+            if self._past_down:
+                break                                       # 연결이 끊긴 것이면 나머지도 다음 수집에서
+            if acts:
+                self._past_acts.append((course, acts))
+                if not failed:
+                    self.past_index.append({**course, "activities": list(acts.values())})
+
+    def collect_past_materials(self, only: set[str]) -> None:
+        """지난 학기 과목의 자료·글 (성적 공고가 여기 올라온다)."""
+        for course, acts in self._past_acts:
+            if self._past_down:
+                break
+            self._past_work(lambda: self.collect_materials(course, acts, only))
+
+    def _past_work(self, work) -> tuple[dict | None, bool]:
+        """지난 학기 과목의 일 하나 → (결과, 실패했는가). 실패는 past_error 로만 센다."""
+        before, out = self.stats["error"], None
+        try:
+            out = work()
+        except SessionExpired:
+            raise
+        except Exception as e:                              # noqa: BLE001
+            self._past_down = is_network_error(e)
+            print(f"   ! 지난 학기 과목을 보지 못했습니다: {'네트워크 오류' if self._past_down else type(e).__name__}")
+            self.stats["past_error"] += 1
+            return None, True
+        finally:
+            failed, self.stats["error"] = self.stats["error"] - before, before
+            self.stats["past_error"] += failed
+        return out, bool(failed)
 
     # -- 캘린더 ---------------------------------------------------------
     def collect_calendar(self) -> list[dict]:
-        soup = self.c.page(C.CALENDAR_URL)
+        try:
+            soup = self.c.page(C.CALENDAR_URL)
+        except Exception as e:
+            self._soft("캘린더", e)
+            return []
         if soup is None:
             return []
+        self.calendar_rows = len(soup.select("div.event"))
         events = parse_calendar(soup, date.today())
         self.stats["calendar_events"] = len(events)
         return events
@@ -1160,8 +1517,15 @@ class Sync:
     # -- 마감 일정 통합 --------------------------------------------------
     def write_deadlines(self, events: list[dict]):
         items = merge_deadlines(events, self.assignments, self.quizzes, [*self.courses_index, *self.past_index], self.videos)
+        # 화면이 안 열리는 과제는 전에 읽은 마감을 지킨다(캘린더에는 나에게만 늦춰 준 마감이 없다). 그래도 캘린더의 날짜가 지난 수집과
+        # 달라졌으면 마감이 옮겨진 것이다 — 원장이 새 날짜를 쓴다 (2026-12-31)
+        was = _saved_calendar_dates()
+        for i in items:
+            if i["cmid"] in self.unread and was.get(i["cmid"], i.get("calendar")) != i.get("calendar"):
+                i["moved"] = True
         now = datetime.now().strftime("%Y-%m-%d %H:%M")
-        save_json(C.DEADLINES_FILE, {"updated_at": now, "semester": self.semester, "items": items})
+        save_json(C.DEADLINES_FILE, {"updated_at": now, "semester": self.semester, "calendarRows": self.calendar_rows,
+                                     "unread": sorted(self.unread), "items": items})
         lines = [f"# 마감 일정  (갱신: {now})", "", "| 마감 | 과목 | 종류 | 항목 | 상태 |", "|---|---|---|---|---|"]
         for i in items:
             flag = "(지남) " if i["due"] < now else ""
@@ -1195,10 +1559,14 @@ def _done_of(x: dict) -> dict:
 def merge_deadlines(events: list[dict], assignments: list[dict], quizzes: list[dict], courses: list[dict],
                     videos: list[dict] | None = None) -> list[dict]:
     """캘린더 일정 + 과제 + 퀴즈 + 동영상 → 마감 목록. 같은 활동(cmid)은 한 줄 — 과제 화면의 마감·상태가 캘린더보다 우선하고,
-    동영상은 과목 화면의 출석인정 마감이 캘린더(시청 기간 전체)보다 우선한다.
+    동영상은 과목 화면의 출석인정 마감이 캘린더(시청 기간 전체)보다 우선한다. 퀴즈도 퀴즈 화면의 종료 일시가 우선한다 —
+    오래 열어 두는 퀴즈는 캘린더에 '시작'·'종료' 일정이 따로 있어, 먼저 오는 '시작'이 마감으로 올라갔다 (2026-12-31).
+    여닫는 활동(OPEN_CLOSE)이 아니면 줄마다 따로 두고 원장이 가장 이른 것을 쓴다 — 상호평가는 제출 마감 뒤에 평가 마감이 또 있다.
     status 는 화면에 보일 상태(과제는 label), done 은 끝났는가(과제: 제출·채점 / 동영상: 시청, 모르면 없음) — 원장이 이것을 믿는다."""
     by_url = {a["url"]: a for a in assignments}
     vids = {v["url"]: v for v in videos or []}
+    closes = {q["url"]: q for q in quizzes if q["due"]}
+    rows: dict[str, dict] = {}                  # 활동 주소 → 캘린더에서 온 줄
     items = []
     for v in videos or []:
         if v["due"]:
@@ -1211,12 +1579,22 @@ def merge_deadlines(events: list[dict], assignments: list[dict], quizzes: list[d
             continue
         a = by_url.get(e["url"]) or {}
         v = vids.get(e["url"]) or {}            # 출석인정 기간을 못 읽은 동영상 — 캘린더 일정에 시청 여부를 얹는다
+        q = closes.get(e["url"]) or {}
         c = resolve_course(e["course"], courses)
-        items.append({"due": a.get("due") or e["end"], "start": e["start"],
-                      "course": a.get("course") or (c or {}).get("name") or e["course"],
-                      "course_id": a.get("course_id") or (c or {}).get("id", ""),
-                      "type": e["type"], "name": e["name"], "url": e["url"], "cmid": e.get("cmid") or cmid_of(e["url"]),
-                      "status": _status_of(a) or v.get("status", ""), "source": "calendar", **_done_of(a or v)})
+        row = {"due": a.get("due") or q.get("due") or e["end"], "start": e["start"],
+               "course": a.get("course") or (c or {}).get("name") or e["course"],
+               "course_id": a.get("course_id") or (c or {}).get("id", ""),
+               "type": e["type"], "name": q.get("name") or e["name"], "url": e["url"], "cmid": e.get("cmid") or cmid_of(e["url"]),
+               "status": _status_of(a) or v.get("status", ""), "source": "calendar", **_done_of(a or v)}
+        mod = mod_of(e["url"])
+        twin = rows.get(e["url"])
+        if mod == "assign" and twin is None:
+            row["calendar"] = e["end"]          # 캘린더가 말한 마감 — 과제 화면을 못 읽는 동안 옮겨졌는지 본다 (write_deadlines)
+        if twin is None or mod not in OPEN_CLOSE:
+            items.append(row)
+            rows.setdefault(e["url"], row)
+        elif DUE_FMT.fullmatch(row["due"]) and (not DUE_FMT.fullmatch(twin["due"]) or row["due"] > twin["due"]):
+            twin.update(row)                    # 여닫는 활동의 일정이 둘이면 한 줄 — 늦게 끝나는 쪽이 마감이다
     seen = {i["url"] for i in items}
     for a in assignments:
         if a["url"] in seen or not a["due"]:
@@ -1258,6 +1636,16 @@ def _c3_login():
     return login
 
 
+def _path_key(rel: str) -> str:
+    """manifest 의 상대경로를 견주는 꼴 — 구분자와 대소문자를 맞춘다 (Windows 는 대소문자만 다른 두 이름이 한 파일이다)."""
+    return str(rel).replace("\\", "/").casefold()
+
+
+def _plain_lines(text: str) -> list[str]:
+    """글을 견주는 꼴 — 줄 끝 공백과 빈 줄은 저장하고 다시 읽는 사이에 달라진다."""
+    return [" ".join(line.split()) for line in (text or "").splitlines() if line.strip()]
+
+
 def past_courses(courses: list[dict], header: dict | None) -> list[dict]:
     """함께 볼 지난 학기 과목 — 원장에서 읽는다. 원장 문제로 이번 학기 수집이 막히지 않게 실패하면 빈 목록."""
     from . import semesters, store
@@ -1269,19 +1657,42 @@ def past_courses(courses: list[dict], header: dict | None) -> list[dict]:
         return []
 
 
-def _probe(p) -> None:
-    """e클래스에 닿는지 먼저 본다 — 인터넷이 없을 때 '세션 만료'로 잘못 알리지 않게."""
+def _probe(p, url: str = "") -> None:
+    """e클래스(또는 url)에 닿는지 먼저 본다 — 인터넷이 없거나 서버가 멈춘 것을 '세션 만료'로 잘못 알리지 않게."""
+    url = url or C.BASE_URL
     req = p.request.new_context(user_agent=C.USER_AGENT, timeout=20_000)
     try:
-        req.get(C.BASE_URL, max_redirects=0)
+        r = req.get(url, max_redirects=0)
     except Exception as e:
         raise NetworkError(str(e)[:200]) from e
     finally:
         req.dispose()
+    if server_busy(r.status):
+        raise PageUnavailable(url, f"서버 응답 {r.status}")
+
+
+def _saved_activities(course_id: str) -> list[dict]:
+    """지난 수집이 적어 둔 그 과목의 활동 — 이번에 과목 화면을 못 읽었을 때 빈 목록으로 덮어쓰지 않으려고 쓴다."""
+    try:
+        courses = json.loads(C.COURSES_FILE.read_text(encoding="utf-8"))
+        return next((c.get("activities") or [] for c in courses if c.get("id") == course_id), [])
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def _saved_calendar_dates() -> dict[str, str]:
+    """지난 수집에서 캘린더가 말한 과제 마감 {활동 번호: 날짜}."""
+    try:
+        items = json.loads(C.DEADLINES_FILE.read_text(encoding="utf-8"))["items"]
+        return {i["cmid"]: i["calendar"] for i in items if i.get("calendar")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
 
 
 def run(dry_run: bool = False, courses_only: list[str] | None = None, only: set[str] | None = None) -> Result:
-    """수집 한 번. 잠금·기록은 runner 몫이고 여기서는 결과(code·건수)만 돌려준다."""
+    """수집 한 번. 잠금·기록은 runner 몫이고 여기서는 결과(code·건수)만 돌려준다.
+    과제·퀴즈·동영상·캘린더를 먼저 다 읽어 저장하고, 오래 걸리는 파일·글은 그 뒤에 받는다 — 파일이 많은 첫 수집이 도중에 끊겨도
+    마감은 남는다 (2026-12-31)."""
     only = set(only or ALL_PARTS)
     login = _c3_login()
     login.config.use_browsers()     # C3 의 Chromium — Playwright 드라이버가 뜨기 전에 정해야 자식 프로세스가 물려받는다
@@ -1299,21 +1710,45 @@ def run(dry_run: bool = False, courses_only: list[str] | None = None, only: set[
 
             def new_req():
                 kw = {"user_agent": C.USER_AGENT, "timeout": 60_000}
-                if login.STATE_FILE.exists():
-                    kw["storage_state"] = str(login.STATE_FILE)
+                st = login.saved_state()             # 세션 파일이 깨졌으면 None — 로그인한 적 없는 것처럼 다시 로그인한다
+                if st is not None:
+                    kw["storage_state"] = st
                 return p.request.new_context(**kw)
 
-            req = new_req()
-            if not login.session_ok(req):
-                req.dispose()
-                print("e클래스 로그인이 풀려 다시 로그인합니다...")
-                if not login.reauthenticate(p):
-                    _probe(p)        # 재인증 도중 네트워크가 끊긴 것이면 로그인 문제로 알리지 않는다
-                    print("자동으로 로그인하지 못했습니다. '로그인 창 열기'로 한 번 로그인하세요.")
-                    return Result(C.EXIT_LOGIN, error="로그인이 풀렸고 자동으로 다시 로그인하지 못했습니다")
+            def connect():
+                """로그인된 요청 창구. 다시 로그인하지 못하면 SessionExpired, 서버에 닿지 못한 것이면 NetworkError —
+                e클래스나 로그인 서버가 멈춘 것을 '로그인이 필요합니다'로 알리지 않는다 (2026-12-31)."""
                 req = new_req()
-            c = Client(req)
+                state = login.session_state(req, 60_000)
+                if state == "ok":
+                    return req
+                req.dispose()
+                if state == "unreachable":
+                    raise NetworkError("e클래스가 응답하지 않습니다")
+                print("e클래스 로그인이 풀려 다시 로그인합니다...")
+                if login.reauthenticate(p):
+                    return new_req()
+                _probe(p)
+                _probe(p, login.config.SSO_LOGIN_URL)
+                raise SessionExpired()
+
+            renewed = False
+
+            def renew(req):
+                """수집 도중 로그인 화면으로 튕겼다 — 로그인이 정말 풀렸을 때만, 한 수집에 한 번 다시 로그인한다."""
+                nonlocal renewed
+                if login.session_state(req, 60_000) == "ok":
+                    return req
+                if renewed:
+                    raise SessionExpired()
+                renewed = True
+                req.dispose()
+                return connect()
+
+            c = Client(connect(), renew)
             s = Sync(c, load_manifest(), dry_run)
+            if not dry_run and (s.manifest["files"] or s.manifest["posts"]):
+                save_json(_manifest_backup(), s.manifest)       # 이번 수집에서 목록이 깨지면 다음 수집이 여기서 잇는다
 
             courses = find_courses(c)
             if courses is None:
@@ -1332,14 +1767,29 @@ def run(dry_run: bool = False, courses_only: list[str] | None = None, only: set[
                 print(f"방금 끝난 학기 과목 {len(past)}개도 함께 봅니다 (끝난 뒤 {C.TERM_GRACE_DAYS}일까지 — 늦은 제출·채점·성적 공고).")
             watched = [*courses, *past]
 
-            # 이전 실패 중 시도 횟수가 적은 파일부터 처리해 특정 파일이 뒤의 대기를 독점하지 않게 한다.
-            s.retry_pending_files(watched, only)
-
+            # ① 과제 · 마감
+            read: list[tuple[dict, dict]] = []
             for course in courses:
-                s.courses_index.append({**course, "activities": list(s.visit(course, only).values())})
+                acts = s.visit(course, only)
+                if acts is None:                    # 과목 화면을 못 읽었다 — 전에 알던 활동을 그대로 둔다
+                    known = _saved_activities(course["id"])
+                    s.unread.update(a["cmid"] for a in known if a.get("cmid"))
+                else:
+                    known = list(acts.values())
+                    read.append((course, acts))
+                s.courses_index.append({**course, "activities": known})
             s.visit_past(past, only)
+            if courses and not read and not s._past_acts:
+                print("과목 화면이 하나도 열리지 않습니다 — 잠시 뒤 다시 시도하세요. 받아 둔 과제·자료는 그대로 있습니다.")
+                if s._busy_now:                     # e클래스가 답하지 않는 것이면 연결 실패처럼 잠시 뒤 다시 한다
+                    return Result(C.EXIT_NETWORK, _counts(s, c), error="e클래스 서버 연결 요청에 실패했습니다.", error_kind="network")
+                return Result(C.EXIT_ERROR, _counts(s, c), error="과목 화면을 열지 못했습니다 — 잠시 뒤 다시 시도하세요")
 
+            # '사라진 과제'는 캘린더까지 읽었을 때 판정한다. 못 읽은 과목 · 과제 · 퀴즈 화면은 unread 가 하나씩 지키므로 판정을 막지 않는다 —
+            # 닫힌 화면 하나가 늘 있으면 다른 과목에서 지워진 과제가 끝까지 남아 알림까지 갔다 (2026-12-31)
+            before = s.stats["error"]
             events = s.collect_calendar() if "deadlines" in only else []
+            core_errors = s.stats["error"] - before
             if not courses_only:
                 save_json(C.COURSES_FILE, s.courses_index)
                 save_json(C.PAST_COURSES_FILE, s.past_index)
@@ -1352,11 +1802,24 @@ def run(dry_run: bool = False, courses_only: list[str] | None = None, only: set[
                 print(f"\n== 마감 일정 {len(items)}건 -> data/deadlines.md")
                 for i in items[:10]:
                     print(f"   {i['due']}  {i['course'][:18]:18s} {i['type']:6s} {i['name'][:40]}  {i['status']}")
+
+            # ② 파일 · 글 — 받은 것까지는 manifest 에 남아, 끊겨도 다음 수집이 이어 받는다
+            # 이전 실패 중 시도 횟수가 적은 파일부터 처리해 특정 파일이 뒤의 대기를 독점하지 않게 한다.
             s.retry_pending_files(watched, only)
-            req.dispose()
+            if s.collect_assignment_files() and not courses_only:
+                save_json(C.ASSIGNMENTS_FILE, s.assignments)
+            if only & {"files", "boards"}:
+                for course, acts in read:
+                    s.collect_materials(course, acts, only)
+                if "boards" in only:
+                    s.recheck_posts()
+                s.collect_past_materials(only)
+            s.retry_pending_files(watched, only)
+            s.forget_busy_pages()
+            c.req.dispose()
     except SessionExpired:
-        print("\n수집 도중 로그인이 풀렸습니다. 다음 수집 때 자동으로 다시 로그인합니다.")
-        return Result(C.EXIT_LOGIN, _counts(s, c), error="수집 도중 로그인이 풀렸습니다")
+        print("\n자동으로 로그인하지 못했습니다. '로그인 창 열기'로 한 번 로그인하세요.")
+        return Result(C.EXIT_LOGIN, _counts(s, c), error="로그인이 풀렸고 자동으로 다시 로그인하지 못했습니다")
     except Exception as e:                                  # noqa: BLE001
         if is_network_error(e):
             kind = network_error_kind(e)
@@ -1368,7 +1831,7 @@ def run(dry_run: bool = False, courses_only: list[str] | None = None, only: set[
     counts = _counts(s, c)
     counts["deadlines"] = len(items)
     print("\n완료:", ", ".join(f"{k}={v}" for k, v in sorted(s.stats.items())) or "변경 없음", f"(요청 {c.requests}회)")
-    full = not courses_only and {"assign", "deadlines"} <= only and not s.stats["error"]
+    full = not courses_only and {"assign", "deadlines"} <= only and not core_errors     # 파일·글에서 난 오류는 과제 판정과 상관없다
     pending = counts["attachmentPending"]
     warnings = [f"과목·과제 정보는 저장했습니다. 첨부파일 {pending}건은 다음 동기화에서 다시 시도합니다."] if pending else []
     return Result(C.EXIT_OK, counts, full=full, partial=bool(pending), warnings=warnings)

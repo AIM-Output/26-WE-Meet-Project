@@ -13,7 +13,7 @@ import re
 from urllib.parse import urlencode, urljoin
 
 from ..textutil import parse_board_url  # noqa: F401  (주소 해석은 백엔드도 쓰므로 표준 라이브러리 쪽에 둔다)
-from .base import FormatChanged, Http, Post, finish, recent
+from .base import FormatChanged, Http, Post, check_opened, check_rows, finish, list_page, recent
 from .jnu_board import is_academic
 
 
@@ -27,11 +27,14 @@ def _list_url(cfg: dict, page: int) -> str:
 def list_posts(cfg: dict, http: Http, pages: int) -> list[Post]:
     posts: dict[str, Post] = {}
     for page in range(1, pages + 1):
-        soup = http.soup(_list_url(cfg, page))
+        soup = list_page(http, _list_url(cfg, page), page)
+        if soup is None:
+            break
         if page == 1 and not soup.select_one("table.board-table"):
             raise FormatChanged("K2Web 게시판 목록 표(table.board-table)를 찾지 못했습니다")
         found = 0
-        for tr in soup.select("table.board-table tbody tr"):
+        rows = soup.select("table.board-table tbody tr")
+        for tr in rows:
             a = tr.select_one("td.td-subject a[href]")
             if a is None:
                 continue
@@ -47,6 +50,7 @@ def list_posts(cfg: dict, http: Http, pages: int) -> list[Post]:
                                               url=urljoin(cfg["base"], a["href"]), posted_at=posted,
                                               pinned="notice" in (tr.get("class") or [])))
             found += 1
+        check_rows(rows, found, page)
         if found == 0:
             break
     return list(posts.values())
@@ -55,11 +59,13 @@ def list_posts(cfg: dict, http: Http, pages: int) -> list[Post]:
 def fetch_detail(post: Post, http: Http, cfg: dict | None = None) -> Post:
     soup = http.soup(post.url)
     t = soup.select_one(".view-info h2.view-title") or soup.select_one("h2.view-title")
+    body = soup.select_one(".view-con")
+    check_opened(t, body)
     if t:
         post.title = re.sub(r"\s+", " ", t.get_text(" ", strip=True))
     post.attachments = [{"name": a.get_text(" ", strip=True), "url": urljoin(post.url, a["href"])}
                         for a in soup.select(".view-file a[href]") if "download" in a["href"]]
-    return finish(post, soup.select_one(".view-con"))
+    return finish(post, body)
 
 
 def select(posts: list[Post], cfg: dict) -> list[Post]:

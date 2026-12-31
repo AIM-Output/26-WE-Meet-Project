@@ -128,6 +128,7 @@ def cmd_add(a) -> int:
 def cmd_clear(_a) -> int:
     with store.connect() as con:
         service.clear_all(con)
+    jobs.forget()
     print("이수 내역·내 지정·수정본·계획을 지웠습니다")
     return 0
 

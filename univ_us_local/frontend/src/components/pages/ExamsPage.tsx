@@ -15,6 +15,7 @@ import { useToast } from "@/components/ui/Toast";
 import { CourseExamsModal } from "@/components/exams/CourseExamsModal";
 import { DifficultyModal } from "@/components/exams/DifficultyModal";
 import { ExamCard } from "@/components/exams/ExamCard";
+import { NoticeNotes } from "@/components/exams/NoticeNotes";
 import { StudyMaterialsModal } from "@/components/exams/StudyMaterialsModal";
 import { ExamForm } from "@/components/exams/ExamForm";
 import { PlanOptions } from "@/components/exams/PlanOptions";
@@ -63,6 +64,8 @@ export default function ExamsPage() {
   const examId = useQueryValue("exam");
   const editId = useQueryValue("edit");
   const adding = useQueryValue("new") === "exam";
+  const newCourse = useQueryValue("course");    // 날짜를 찾지 못한 공지에서 '시험 추가'를 열 때 미리 고를 과목·유형 (2026-12-31)
+  const newType = useQueryValue("type");
   const setup = useQueryValue("setup");
   const studyId = useQueryValue("study");      // 자료 체크 창 (2026-10-06)
   const settingUp = setup === "courses";
@@ -155,6 +158,7 @@ export default function ExamsPage() {
             공지에서 찾은 시험 {data.counts.review}건 — 확인이 필요합니다
           </Banner>
         )}
+        {!semester && review !== "1" && <NoticeNotes notes={data?.notes ?? []} busy={busy} onDismiss={(key) => void ex.dismissNote(key)} />}
         {!semester && data?.defaults?.hints.map((h) => (
           <Banner key={h} tone="neutral">
             {h}
@@ -209,6 +213,7 @@ export default function ExamsPage() {
                   active={e.id === examId}
                   busy={busy}
                   onConfirm={() => void ex.confirmExam(e.id)}
+                  onOffer={(a) => void ex.answerOffer(e.id, a)}
                   onReady={(r) => void ex.setReady(e.id, r)}
                   onEdit={() => navigateQuery({ edit: e.id }, "push")}
                   onDelete={() => setPendingDelete(e)}
@@ -227,6 +232,7 @@ export default function ExamsPage() {
                       active={e.id === examId}
                       busy={busy}
                       onConfirm={() => void ex.confirmExam(e.id)}
+                      onOffer={(a) => void ex.answerOffer(e.id, a)}
                       onReady={(r) => void ex.setReady(e.id, r)}
                       onEdit={() => navigateQuery({ edit: e.id }, "push")}
                       onDelete={() => setPendingDelete(e)}
@@ -291,7 +297,15 @@ export default function ExamsPage() {
         onChange={(cid, body) => void ex.setCourseExams(cid, body)}
       />
 
-      <ExamForm open={adding || !!editing} exam={editing} busy={busy} onClose={() => closeQuery([editing ? "edit" : "new"])} onSubmit={submitExam} />
+      <ExamForm
+        open={adding || !!editing}
+        exam={editing}
+        course={newCourse}
+        type={newType}
+        busy={busy}
+        onClose={() => closeQuery(editing ? ["edit"] : ["new", "course", "type"])}
+        onSubmit={submitExam}
+      />
 
       <Modal
         open={!!pendingDelete}

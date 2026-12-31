@@ -5,7 +5,7 @@
 
 import type { Tone } from "@/components/ui/Chip";
 import type { Interests } from "./profile";
-import type { SchSource, SchSources, SchSync } from "./scholarships";
+import type { BrokenBoard, SchSource, SchSources, SchSync } from "./scholarships";
 
 export type ActGrade = "match" | "related" | "other";
 export type ActStatus = "open" | "expired" | "result" | "stale" | "not_for_me";
@@ -57,8 +57,9 @@ export interface ActItem {
   by: "keyword" | "llm" | "affiliation" | "exclude" | "none" | null;
   status: ActStatus;
   statusLabel: string;
-  deadline: string | null;
+  deadline: string | null; // isEvent 이면 신청 마감이 아니라 행사가 열리는 날
   daysLeft: number | null;
+  isEvent: boolean;
   period: { start: string | null; end: string | null; raw: string | null } | null;
   target: string | null;
   place: string | null;
@@ -126,6 +127,7 @@ export interface ActOverview {
   lastOkAt: string | null;
   baselineAt: string | null;
   llm: boolean;
+  broken: BrokenBoard[];
   sync: ActSync;
   log: string[];
 }
@@ -146,6 +148,7 @@ export interface ActHistory {
 /** /api/status 의 activity 칸 — 기능 타일 */
 export interface ActivityStatus {
   available: boolean;
+  rereading?: boolean; // 새 버전으로 바꾼 뒤 처음 — 모아 둔 공지를 다시 읽는 몇 초 동안은 건수가 없다
   error?: string;
   updatedAt?: string | null;
   lastOkAt?: string | null;

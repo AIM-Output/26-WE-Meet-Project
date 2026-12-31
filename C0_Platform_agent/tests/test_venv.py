@@ -52,6 +52,20 @@ def test_reinstalls_when_requirements_change(fake):
     assert kinds(calls) == ["pip"]
 
 
+def test_reinstalls_when_the_pinned_versions_change(fake):
+    calls, venv, req = fake
+    pins = req.parent / "constraints.txt"
+    req.write_text("-c constraints.txt\nrequests\n")
+    pins.write_text("requests==2.34.2\n")
+    V.ensure(venv, req)
+    calls.clear()
+    V.ensure(venv, req)
+    assert calls == []
+    pins.write_text("requests==2.34.3\n")                   # 목록은 그대로이고 판만 올렸다
+    V.ensure(venv, req)
+    assert kinds(calls) == ["pip"]
+
+
 def test_pip_failure_raises_and_keeps_stamp_unset(fake, monkeypatch):
     calls, venv, req = fake
     V.ensure(venv, None)                                    # venv 만

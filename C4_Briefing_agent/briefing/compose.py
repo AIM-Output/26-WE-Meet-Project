@@ -5,7 +5,7 @@
     events        C1 합친 캘린더(오늘 ~ D-3)   [CalEvent] — 내 일정·할 일·학사·시험·과제 마감(kind=deadline)
     priority      F7 먼저 할 것                {items: [{id, title, courseShort, kindLabel, reason}], totalText, overdue}
     academic      F1 D-3 이내 학사 일정         [{id, title, start, daysLeft, reminders: [{enabled}]}]
-    study         F5 오늘 공부 분량             {blocks: [{course, text, done, examId}], nextExam: {examId, course, typeLabel, dday, ddayLabel}}
+    study         F5 오늘 공부 · 사흘 안의 시험  {blocks: [{course, text, done, examId}], soon: [{examId, course, typeLabel, dday, time, place, unsure}]}
     blocks        F8 오늘 학습 블록             {blocks: [{id, title, start, end, done, href, taskType}]}
     scholarships  F11 마감 임박 장학            [{id, title, daysLeft}]
     activities    F12 담아 둔 것의 마감         [{id, title, daysLeft}]
@@ -18,7 +18,7 @@ D-n 은 화면의 D-day 칩과 같은 '달력 날짜 차이'로 센다. 00:00 �
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from . import config as C
 
@@ -71,7 +71,7 @@ def _on_day(ev: dict, today: date) -> bool:
         return s.date() <= today < e.date()
     e = _dt(ev.get("end"))
     if e and e.date() > s.date():
-        return s.date() <= today <= e.date()
+        return s.date() <= today and datetime.combine(today, datetime.min.time()) < e       # 24:00 에 끝난 일정은 다음 날 것이 아니다
     return s.date() == today
 
 
@@ -128,6 +128,11 @@ def no_class_reason(ing: dict) -> Optional[str]:
     return (t.get("reason") or {}).get("title")
 
 
+def _exam_text(x: dict) -> str:
+    """시험 이름 — 확정되지 않은 날짜면 그 말을 붙인다: '운영체제 중간고사 (예상)'. 작은 창에서는 sub 가 보이지 않아 글 안에 넣는다."""
+    return f"{x.get('course')} {x.get('typeLabel') or '시험'}" + (f" ({x['unsure']})" if x.get("unsure") else "")
+
+
 def _events(ing: dict, today: date) -> list[Item]:
     """C4-R11 오늘 일정 — 내 일정 · 할 일 · 학습 블록(F8) · 오늘 공부(F5) · 시험 · 그날의 학사 일정. 종일이 먼저, 그다음 시각 순."""
     out: list[Item] = []
@@ -148,6 +153,11 @@ def _events(ing: dict, today: date) -> list[Item]:
             href, tag, tone = f"/?event={ev.get('id')}", ("할 일" if p.get("isTodo") else None), None
         out.append({"time": "" if all_day else t, "text": f"{t} {ev.get('title')}", "href": href, "tag": tag,
                     "tone": tone, "sub": p.get("place") or None})
+    for x in (ing.get("study") or {}).get("soon") or []:
+        if x.get("dday") == 0 and x.get("unsure"):          # 날짜가 확정된 시험만 캘린더에 있다 — 아직 아닌 것은 여기서 (2026-12-31)
+            t = x.get("time") or ""
+            out.append({"time": t, "text": f"{t or '종일'} {_exam_text(x)}", "href": f"/exams?exam={x.get('examId')}",
+                        "tag": "시험", "tone": "warn", "sub": x.get("place") or None})
     for b in (ing.get("blocks") or {}).get("blocks") or []:
         if b.get("done"):
             continue
@@ -197,13 +207,14 @@ def _deadlines(ing: dict, now: datetime) -> list[Item]:
             continue
         rows.append(((d, "99:99"), {"text": text, "href": f"/academic?event={a.get('id')}",
                                      "tag": "학사", "dday": d, "tone": "danger" if d == 0 else ("warn" if d == 1 else None)}))
-    nxt = (ing.get("study") or {}).get("nextExam")
-    if nxt and nxt.get("dday") is not None and 1 <= nxt["dday"] <= C.SOON_DAYS:
-        n = nxt["dday"]
-        rows.append(((n, nxt.get("time") or "99:98"), {
-            "text": f"D-{n} {nxt.get('course')} {nxt.get('typeLabel') or '시험'}",
-            "sub": " · ".join(x for x in (nxt.get("time") or "", nxt.get("place") or "") if x) or None,
-            "href": f"/exams?exam={nxt.get('examId')}", "tag": "시험", "dday": n, "tone": "warn"}))
+    for x in (ing.get("study") or {}).get("soon") or []:    # 시험 주간에는 하루에도 여럿이다 — 가장 가까운 하나만 실으면 나머지를 놓친다 (2026-12-31)
+        n = x.get("dday")
+        if n is None or not 1 <= n <= C.SOON_DAYS:
+            continue                                        # 오늘 시험은 '오늘 일정'에
+        rows.append(((n, x.get("time") or "99:98"), {
+            "text": f"D-{n} {_exam_text(x)}",
+            "sub": " · ".join(v for v in (x.get("time") or "", x.get("place") or "") if v) or None,
+            "href": f"/exams?exam={x.get('examId')}", "tag": "시험", "dday": n, "tone": "warn"}))
     for key, tag, path in (("scholarships", "장학", "/scholarships"), ("activities", "대외활동", "/opportunities")):
         for x in ing.get(key) or []:
             n = x.get("daysLeft")
@@ -250,16 +261,17 @@ ALERT_TAGS = {"academic": "학사", "change": "마감 변경", "system": "시스
 
 # ---------------------------------------------------------------- 묶기
 
-def summary_of(counts: dict) -> str:
+def summary_of(counts: dict, gaps: Sequence[str] = ()) -> str:
     """'수업 3 · 일정 2 · 마감 3 · 먼저 할 것 3' — 접힌 카드·알림 본문·로그용 규칙 한 줄 (LLM 아님)."""
     words = (("attention", "주의"), ("classes", "수업"), ("events", "일정"), ("deadlines", "마감"),
              ("priority", "먼저 할 것"), ("alerts", "새 알림"))
     parts = [f"{w} {counts[k]}" for k, w in words if counts.get(k)]
-    return " · ".join(parts) if parts else C.ALL_EMPTY_TEXT
+    return " · ".join(parts) if parts else C.UNREAD_TEXT if gaps else C.ALL_EMPTY_TEXT
 
 
-def build(ing: dict, now: datetime, alerts_since: Optional[datetime] = None) -> dict:
-    """{sections, counts, summary, empty} — sections 는 보일 것만, 화면 순서대로."""
+def build(ing: dict, now: datetime, alerts_since: Optional[datetime] = None, gaps: Sequence[str] = ()) -> dict:
+    """{sections, counts, summary, empty} — sections 는 보일 것만, 화면 순서대로.
+    gaps = 읽지 못한 재료의 이름. 있으면 '없습니다'라고 말하지 않는다 — 못 읽은 과제가 있는데 '사흘 안에 마감이 없습니다'라고 했다 (2026-12-31)."""
     today = now.date()
     pri_items, pri_footer = _priority(ing)
     lists: dict[str, list[Item]] = {
@@ -278,7 +290,7 @@ def build(ing: dict, now: datetime, alerts_since: Optional[datetime] = None) -> 
     for key in C.SECTION_ORDER:
         meta = C.SECTIONS[key]
         items = lists[key]
-        none = why if key == "classes" else None if empty else meta["empty"]
+        none = why if key == "classes" else None if empty or gaps else meta["empty"]
         if not items and none is None:
             continue                                        # 5절 섹션 규칙 — 비면 숨긴다 (마감 임박만 한 줄 남긴다)
         sections.append({
@@ -287,12 +299,25 @@ def build(ing: dict, now: datetime, alerts_since: Optional[datetime] = None) -> 
             "empty": none if not items else None,
             "footer": pri_footer if key == "priority" else None,
         })
-    return {"sections": sections, "counts": counts, "summary": summary_of(counts), "empty": empty,
-            "emptyText": empty_text(sections) if empty else None}
+    return {"sections": sections, "counts": counts, "summary": summary_of(counts, gaps), "empty": empty,
+            "emptyText": empty_text(sections, gaps) if empty else None}
 
 
-def empty_text(sections: list[dict]) -> str:
-    """항목이 하나도 없는 날의 한 줄 (C4-R16) — 방학이면 까닭까지. 저장된 스냅샷도 이 규칙으로 읽는다."""
+def outlook(events: list[dict], at: datetime) -> dict:
+    """합친 캘린더만으로 센 그날의 건수 — 며칠 앞의 브리핑을 미리 만들 때 (service.preview). 휴강은 갈 수업이 아니라서 빼고 센다."""
+    ing = {"events": events}
+    return {
+        "classes": sum(1 for ev in events if _props(ev).get("kind") == "class" and _props(ev).get("state") != "canceled"
+                       and _on_day(ev, at.date())),
+        "events": len(_events(ing, at.date())),
+        "deadlines": len(_deadlines(ing, at)),
+    }
+
+
+def empty_text(sections: list[dict], gaps: Sequence[str] = ()) -> str:
+    """항목이 하나도 없는 날의 한 줄 (C4-R16) — 방학이면 까닭까지, 못 읽은 것이 있으면 없다고 하지 않는다. 저장된 스냅샷도 이 규칙으로 읽는다."""
+    if gaps:
+        return C.UNREAD_TEXT
     why = next((s.get("empty") for s in sections if s.get("key") == "classes"), None)
     return f"{C.ALL_EMPTY_TEXT}. {why}" if why else C.ALL_EMPTY_TEXT
 

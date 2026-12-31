@@ -14,7 +14,7 @@ from typing import Any, Optional
 from . import config as C  # noqa: F401 — C1 폴더를 sys.path 에 넣는다 (아래 calendar_core)
 from . import master
 from .schema import (AFFILIATION, ENROLLMENT, FIELDS, FORBIDDEN, IMPORTABLE, REGIONS, REQUIRED, SENSITIVE, Invalid)
-from .store import dumps, get_meta, loads, now_iso, rows, set_meta
+from .store import dumps, get_meta, loads, now_iso, rows, scrub, set_meta
 
 from calendar_core import terms  # noqa: E402
 
@@ -172,12 +172,14 @@ def delete_all(con: sqlite3.Connection) -> None:
     con.execute("DELETE FROM fields")
     con.execute("DELETE FROM meta WHERE key IN ('imported_at', 'onboarding_skipped', 'checked_at')")
     set_meta(con, "updated_at", now_iso())
+    scrub(con)
 
 
 def delete_sensitive(con: sqlite3.Connection) -> None:
     """장학용 민감정보만 지우기 (C2-R07)."""
     con.execute(f"DELETE FROM fields WHERE key IN ({','.join('?' * len(SENSITIVE))})", SENSITIVE)
     set_meta(con, "updated_at", now_iso())
+    scrub(con)
 
 
 # ── 학사정보시스템 가져오기 결과 반영 (C2-R04) ───────────────
@@ -227,12 +229,15 @@ def apply_import(con: sqlite3.Connection, fetched: dict) -> dict:
 
 # ── 옛 저장 방식에서 옮기기 ──────────────────────────────────
 
+def _names(v: Any) -> set:
+    return {x for x in v if isinstance(x, str)} if isinstance(v, list) else set()
+
+
 def migrate_legacy(con: sqlite3.Connection, legacy: dict) -> dict:
     """브라우저 저장(univus:profile)·옛 /api/profile(univus.db kv) 모양 → 이 저장소. 이미 프로필이 있으면 하지 않는다."""
     if rows(con) or not isinstance(legacy, dict):
         return {"migrated": False}
-    auto = set(legacy.get("auto") or [])
-    edited = set(legacy.get("edited") or [])
+    auto, edited = _names(legacy.get("auto")), _names(legacy.get("edited"))
     pairs = {"admissionYear": legacy.get("admissionYear"), "track": legacy.get("track"),
              "grade": legacy.get("grade"), "enrollmentStatus": legacy.get("enrollment") or legacy.get("enrollmentStatus"),
              "earnedCredits": legacy.get("credits"), "semestersCompleted": legacy.get("semesters")}
@@ -241,7 +246,7 @@ def migrate_legacy(con: sqlite3.Connection, legacy: dict) -> dict:
         pairs["gpa"] = {"value": g, "scale": 4.5, "basis": "전체"}
     elif isinstance(g, dict):
         pairs["gpa"] = g
-    sens = legacy.get("sensitive") or {}
+    sens = legacy["sensitive"] if isinstance(legacy.get("sensitive"), dict) else {}
     try:
         pairs["incomeBracket"] = int(str(sens.get("income", "")).strip()) if str(sens.get("income", "")).strip() else None
     except ValueError:

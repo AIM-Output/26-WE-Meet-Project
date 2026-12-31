@@ -20,7 +20,7 @@ import {
 import { CategoryIcon, labelMark, markOf } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader, Section, Group, Toggle } from "@/components/ui/Layout";
 import { Tabs } from "@/components/ui/Tabs";
-import { Banner, EmptyState, ErrorPanel, SkeletonList, SyncBanner } from "@/components/ui/Feedback";
+import { Banner, BrokenBoards, EmptyState, ErrorPanel, SkeletonList, SyncBanner } from "@/components/ui/Feedback";
 import { Chip, DdayChip, StatusBadge } from "@/components/ui/Chip";
 import { Modal } from "@/components/ui/Modal";
 import { OcrText } from "@/components/ui/OcrText";
@@ -118,6 +118,7 @@ export default function OpportunitiesPage() {
 
       <div className="mb-5 space-y-3">
         {sync?.running && <SyncBanner state="running">{actSyncText(sync)} 게시판마다 1.5초 간격으로 읽어 처음에는 몇 분 걸립니다.</SyncBanner>}
+        {tab !== "sources" && <BrokenBoards boards={data?.broken} onShow={() => navigateQuery({ tab: "sources", item: null, view: null, show: null, cat: null }, "replace")} />}
         {data && !graded && (
           <Banner
             tone="info"
@@ -271,7 +272,7 @@ function ItemRow({ o, active }: { o: ActItem; active: boolean }) {
       <button
         type="button"
         onClick={() => navigateQuery({ item: o.id, view: null }, "push")}
-        className={`flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 text-left transition-colors hover:bg-surface-2 ${active ? "bg-primary-soft" : ""} ${dim ? "opacity-75" : ""}`}
+        className={`flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 text-left transition-colors hover:bg-surface-2 ${active ? "bg-primary-soft" : ""} ${dim ? "opacity-85" : ""}`}
       >
         <CategoryIcon of={markOf("activity", o.category, "activity.other")} quiet={dim} className="size-7" />
         <span className="min-w-0 flex-1 basis-[50%]">
@@ -313,7 +314,7 @@ function Detail({ d, a, bare }: { d: ActDetail; a: Act; bare?: boolean }) {
             {d.categoryLabel}
           </Chip>
         )}
-        <span>· 신청 ~{fmtDl(d.deadline)}</span>
+        <span>{d.isEvent ? `· 행사 ${fmtDl(d.deadline)}` : `· 신청 ~${fmtDl(d.deadline)}`}</span>
         {d.deadline && isOpen(d) && <DdayChip date={deadlineDate(d.deadline)} />}
         {d.grade ? <StatusBadge tone={GRADE_TONE[d.grade]}>{d.gradeLabel}</StatusBadge> : null}
         {!isOpen(d) && <StatusBadge tone="neutral">{d.statusLabel}</StatusBadge>}
@@ -359,7 +360,7 @@ function InfoView({ d, a, onApply }: { d: ActDetail; a: Act; onApply: () => void
     void a.run(() => api.patchOpportunity(d.id, { grade }), grade ? `${grade === "match" ? "내 관심사" : "관심 밖"}로 표시했습니다` : "시스템 판단으로 되돌렸습니다");
   const rows: [string, string | null][] = [
     ["대상", d.target ?? (d.grades ? `${d.grades.join("·")}학년` : null)],
-    ["신청 기간", d.period?.raw ?? null],
+    [d.isEvent ? "행사 기간" : "신청 기간", d.period?.raw?.replace(/^기간\s*:\s*/, "") ?? null],
     ["활동·교육", d.eventPeriod],
     ["장소", d.place],
     ["혜택", d.benefit],
@@ -487,7 +488,7 @@ function SaveButton({ d, a }: { d: ActDetail; a: Act }) {
       onClick={() =>
         void a.run(
           () => api.patchOpportunity(d.id, { saved: !d.saved }),
-          d.saved ? "담기를 풀었습니다" : d.deadline ? "담았습니다 — 신청 마감을 캘린더에 넣고 D-3 에 알려 드립니다" : "담았습니다 (마감을 못 읽어 캘린더에는 넣지 않았습니다)",
+          d.saved ? "담기를 풀었습니다" : d.deadline ? `담았습니다 — ${d.isEvent ? "행사 날짜를" : "신청 마감을"} 캘린더에 넣고 D-3 에 알려 드립니다` : "담았습니다 (마감을 못 읽어 캘린더에는 넣지 않았습니다)",
         )
       }
     >
@@ -513,7 +514,7 @@ function ApplyView({ d, a }: { d: ActDetail; a: Act }) {
             <ArrowSquareOutIcon aria-hidden />
           </a>
         </dd>
-        <dt className="text-muted">마감</dt>
+        <dt className="text-muted">{d.isEvent ? "행사 날짜" : "마감"}</dt>
         <dd className="flex flex-wrap items-center gap-2">
           <span className="num">{d.deadline ? d.deadline.replace("T", " ") : "기간 미정 — 원문 확인"}</span>
           {d.deadline &&
@@ -717,7 +718,7 @@ function InterestsModal({ open, onClose, data }: { open: boolean; onClose: () =>
           </div>
         ))}
         <p className="hint">쉼표로 여러 개를 한 번에 넣을 수 있습니다(예: 반도체, 해커톤). 칸에 적어 두고 &lsquo;추가&rsquo;를 안 눌러도 저장할 때 같이 넣습니다.</p>
-        <p className="hint">공백·대소문자는 무시하고, 영문 세 글자 이하(AI·SW)는 앞에 영문이 붙으면 걸리지 않습니다(RAIN 의 AI). 관심사는 내 프로필에 저장되고 이 PC 밖으로 나가지 않습니다.</p>
+        <p className="hint">공백·대소문자는 무시하고, 영문 세 글자 이하(AI·SW)는 앞에 영문이 붙으면 걸리지 않습니다(RAIN 의 AI). 관심사는 내 프로필에 저장됩니다. 휴대폰에서 대외활동을 보기로 골랐다면, 맞은 관심사가 새 공지 알림에 적혀 유니버스 서버를 거쳐 휴대폰으로 갑니다.</p>
       </div>
     </Modal>
   );

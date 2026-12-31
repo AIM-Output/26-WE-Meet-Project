@@ -131,6 +131,16 @@ export function splitByToday(items: AcademicEvent[], today: string) {
   return { past, now, next };
 }
 
+/** 보고 있는 학기보다 뒤 학기의 일정 가운데 n일 안에 시작하는(이미 시작해 안 끝난 것도) 것 — 가장 가까운 뒤 학기와 그 수.
+ *  1월에는 전과 · 재입학 · 복수전공 신청처럼 코앞의 일정이 대부분 다음 학기로 적혀 있어, 이 학기 목록만 보면 놓친다. */
+export function comingSemester(items: AcademicEvent[], sem: string, today: string, days = 30): { semester: string; count: number } | null {
+  const until = toDateStr(addDays(parseLocal(today), days));
+  const soon = items.filter((e) => e.semester > sem && !!e.start && e.start.slice(0, 10) <= until && toDateStr(lastDay(e)!) >= today);
+  if (!soon.length) return null;
+  const semester = soon.map((e) => e.semester).sort()[0];
+  return { semester, count: soon.filter((e) => e.semester === semester).length };
+}
+
 /** 시작한 달끼리 묶는다 — [['2026-12', …], ['', 날짜 미확인]] */
 export function byMonth(items: AcademicEvent[]): [string, AcademicEvent[]][] {
   const m = new Map<string, AcademicEvent[]>();

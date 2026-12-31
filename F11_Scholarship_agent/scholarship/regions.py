@@ -91,6 +91,9 @@ _REST_OK = re.compile(r"^(?:$|민?" + _LOCAL_FOLLOW + r"|[가-힣]{1,4}[구군])
 RESIDENCY_WORDS = re.compile(r"거주|주소|주민등록|출신|연고|관내|전입|졸업|태어난|원적|고등학교")
 # 같은 줄에 이런 말이 있으면 조건이 아니라 접수처·문의처 주소다
 _NOT_CONDITION = re.compile(r"접수처|제출처|보내|우편|방문|소재지|위치|홈페이지|이메일|e-?mail|문의|☎|팩스|FAX", re.I)
+# 우편 주소 — '서류접수 주소: 서울시 종로구 청계천로 11' · '(13557) 경기도 성남시 …'. '주소를 둔'·'거주' 같은 말이 있으면 조건이다
+_POSTAL = re.compile(r"\(\s*\d{5}\s*\)|[가-힣]+(?:로|길)\s*\d+|\d+\s*층|번지|\(우\.?")
+_LIVES = re.compile(r"거주|주민등록|출신|주소(?:지)?[를가]|졸업")
 NATIONWIDE = re.compile(r"전국\s*(?:의|소재)?\s*(?:대학|대학생|대학교)|지역\s*(?:제한|무관)\s*(?:없|무)")
 
 
@@ -155,7 +158,8 @@ def detect(title: str, body: str = "") -> Optional[dict]:
     from_title = bool(provs)
     body_lines: list[str] = []
     for ln in (body or "").splitlines():                     # ③ 본문의 거주·출신 조건 줄
-        if len(ln) > 220 or not RESIDENCY_WORDS.search(ln) or _NOT_CONDITION.search(ln):
+        if (len(ln) > 220 or not RESIDENCY_WORDS.search(ln) or _NOT_CONDITION.search(ln)
+                or _POSTAL.search(ln) and not _LIVES.search(ln)):
             continue
         hits = _scan(ln)
         if not hits:

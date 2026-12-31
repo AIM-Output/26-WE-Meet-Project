@@ -16,7 +16,7 @@ import {
 import { CategoryIcon, labelMark } from "@/components/ui/CategoryIcon";
 import { Page, PageHeader, Section, Group, Toggle } from "@/components/ui/Layout";
 import { Tabs } from "@/components/ui/Tabs";
-import { Banner, EmptyState, ErrorPanel, SkeletonList, SyncBanner } from "@/components/ui/Feedback";
+import { Banner, BrokenBoards, EmptyState, ErrorPanel, SkeletonList, SyncBanner } from "@/components/ui/Feedback";
 import { Chip, DdayChip, StatusBadge, type Tone } from "@/components/ui/Chip";
 import { Modal } from "@/components/ui/Modal";
 import { OcrText } from "@/components/ui/OcrText";
@@ -101,6 +101,7 @@ export default function ScholarshipsPage() {
 
       <div className="mb-5 space-y-3">
         {sync?.running && <SyncBanner state="running">{syncText(sync)} 게시판마다 1.5초 간격으로 읽어 처음에는 몇 분 걸립니다.</SyncBanner>}
+        {tab !== "sources" && <BrokenBoards boards={data?.broken} onShow={() => navigateQuery({ tab: "sources", item: null, view: null, show: null }, "replace")} />}
         {data && !data.profile.exists && (
           <Banner tone="warn" action={<a className="btn btn-sm" href="/settings/profile">프로필 넣기</a>}>
             학년·학과를 넣으면 나에게 맞는 장학을 골라 드립니다. 학과에 맞는 사업단·학과 게시판도 그때 켜집니다.
@@ -226,7 +227,7 @@ function ItemRow({ o, active }: { o: SchItem; active: boolean }) {
       <button
         type="button"
         onClick={() => navigateQuery({ item: o.id, view: null }, "push")}
-        className={`flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 text-left transition-colors hover:bg-surface-2 ${active ? "bg-primary-soft" : ""} ${dim ? "opacity-70" : ""}`}
+        className={`flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 text-left transition-colors hover:bg-surface-2 ${active ? "bg-primary-soft" : ""} ${dim ? "opacity-85" : ""}`}
       >
         <CategoryIcon of={labelMark(o.scholarshipKind, "scholarship.etc")} quiet={dim} className="size-7" />
         <span className="min-w-0 flex-1 basis-[50%]">

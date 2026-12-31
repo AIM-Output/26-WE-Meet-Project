@@ -65,6 +65,13 @@ def touch() -> None:
         store.touch(con)
 
 
+def clear_all() -> None:
+    """프로필의 '내 정보 전부 지우기' — 가져온 이수 과목·성적과 졸업요건에 직접 넣은 것을 모두 지운다 (C2-S07, 2026-12-31)."""
+    with store.connect() as con:
+        service.clear_all(con)
+    jobs.forget()
+
+
 def build_router(get_profile: Callable[[], Optional[dict]], on_change: Optional[Callable[[], None]] = None,
                  on_profile: Optional[Callable[[dict], Any]] = None) -> APIRouter:
     r = APIRouter(prefix="/api/graduation", tags=["F2 졸업요건"])

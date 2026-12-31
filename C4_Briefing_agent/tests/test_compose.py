@@ -78,6 +78,40 @@ def test_deadlines_d3_all_sources_nearest_first():
     assert items[7]["href"] == "/opportunities?item=act1"
 
 
+def exam(dday, time="", kind="중간고사", course="운영체제", unsure="", place=""):
+    return {"examId": f"ex:{course}:{dday}", "course": course, "typeLabel": kind, "dday": dday, "time": time, "place": place, "unsure": unsure}
+
+
+def test_every_exam_of_the_next_three_days():
+    """시험 주간 — 오늘 시험이 있으면 내일 두 과목이 빠지고 '사흘 안에 마감이 없습니다'라고 했다 (2026-12-31)."""
+    ing = {"events": [ev("ex:os", "운영체제 중간고사", "2026-10-26T13:00:00", kind="exam", examId="ex:os")],
+           "study": {"blocks": [], "soon": [exam(0, "13:00"), exam(1, "09:00", kind="퀴즈"), exam(1, "15:00", course="컴퓨터네트워크"),
+                                            exam(3, course="소프트웨어공학론")]}}
+    b = compose.build(ing, NOW)
+    assert _texts(b, "events") == ["13:00 운영체제 중간고사"]            # 확정된 오늘 시험은 캘린더에서 한 번만
+    assert _texts(b, "deadlines") == ["D-1 운영체제 퀴즈", "D-1 컴퓨터네트워크 중간고사", "D-3 소프트웨어공학론 중간고사"]
+
+
+def test_an_unsure_exam_date_says_so():
+    """앱이 임의로 잡은 날짜 · 확인하지 않은 날짜를 확정된 것처럼 적지 않는다. 캘린더에는 없으니 오늘 것도 여기서 온다."""
+    ing = {"study": {"blocks": [], "soon": [exam(0, "13:00", unsure="예상", place="공7-101"), exam(0, course="컴퓨터네트워크", unsure="확인 필요"),
+                                            exam(2, "15:00", course="소프트웨어공학론", unsure="확인 필요")]}}
+    b = compose.build(ing, NOW)
+    assert _texts(b, "events") == ["종일 컴퓨터네트워크 중간고사 (확인 필요)", "13:00 운영체제 중간고사 (예상)"]
+    assert _texts(b, "deadlines") == ["D-2 소프트웨어공학론 중간고사 (확인 필요)"]
+    first = _sec(b, "events")["items"][1]
+    assert (first["href"], first["tag"], first["sub"]) == ("/exams?exam=ex:운영체제:0", "시험", "공7-101")
+
+
+def test_an_event_that_ended_at_midnight_is_yesterdays():
+    """22:00~24:00 일정이 다음 날 아침 브리핑에 또 나왔다."""
+    def events(start, end):
+        return [s["items"] for s in compose.build({"events": [ev("1", "동아리", start, end=end)]}, NOW)["sections"] if s["key"] == "events"]
+    assert events("2026-10-25T22:00:00", "2026-10-26T00:00:00") == []
+    assert len(events("2026-10-25T22:00:00", "2026-10-26T00:30:00")[0]) == 1
+    assert len(events("2026-10-26T22:00:00", "2026-10-27T00:00:00")[0]) == 1
+
+
 def test_priority_keeps_f7_order_with_reason_and_total():
     """C4-R13 — F7 상위 3건 그대로, 이유 한 줄과 함께."""
     b = compose.build(ingredients(), NOW)
@@ -109,6 +143,13 @@ def test_empty_deadlines_keeps_one_line_others_hidden():
     assert [s["key"] for s in b["sections"]] == ["events", "deadlines"]
     d = _sec(b, "deadlines")
     assert d["items"] == [] and d["empty"] == "사흘 안에 마감이 없습니다"
+
+
+def test_nothing_is_not_claimed_when_something_was_not_read():
+    b = compose.build({"events": [ev("1", "스터디", "2026-10-26T19:00:00")]}, NOW, None, ["과제"])
+    assert [s["key"] for s in b["sections"]] == ["events"]                # '사흘 안에 마감이 없습니다'라고 하지 않는다
+    b = compose.build({}, NOW, None, ["과제"])
+    assert b["emptyText"] == b["summary"] == "오늘 일정을 다 읽지 못했습니다"
 
 
 def test_midnight_due_counts_as_previous_day():

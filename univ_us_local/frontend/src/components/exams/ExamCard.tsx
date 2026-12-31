@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/icons";
 import { CategoryIcon, markOf } from "@/components/ui/CategoryIcon";
 import { Chip, CourseChip, StatusBadge } from "@/components/ui/Chip";
+import { Banner } from "@/components/ui/Feedback";
 import { CarryChip } from "@/components/term/TermParts";
 import { ProgressBar, StackedBar } from "@/components/ui/Progress";
 import { navigateQuery } from "@/lib/useQueryState";
@@ -25,12 +26,14 @@ import { useTerm } from "@/lib/useTerm";
 // 범위를 정하지 않은 시험은 e클래스에 올라온 강의자료 전체가 범위다 — 기말고사는 **중간고사 날짜부터 올라온 자료**만(2026-11-28).
 // 2026-11-28: 시험이 없다고 해 둔 과목의 공지 날짜는 발표로 들어온다 — 카드가 그 까닭(공지는 기말고사라고 적었다)을 보여 준다.
 // 2026-10-06: **발표**는 범위·진도 그래프·자료 체크·계획 만들기 없이 '준비 완료' 버튼 하나만 둔다.
+// 2026-12-31: 직접 적은 날짜가 공지와 다르면 어느 쪽으로 할지 묻는다 · 보지 않는다는 공지가 나온 시험은 '맞아요' 대신 그대로 볼지·지울지를 묻는다.
 
 export function ExamCard({
   e,
   active,
   busy,
   onConfirm,
+  onOffer,
   onReady,
   onEdit,
   onDelete,
@@ -39,6 +42,8 @@ export function ExamCard({
   active?: boolean;
   busy?: boolean;
   onConfirm: () => void;
+  /** 직접 적은 날짜와 공지의 날짜가 다를 때 — 공지대로 바꾸기 · 그대로 두기 */
+  onOffer: (answer: "take" | "keep") => void;
   /** 발표 준비 완료 체크·해제 */
   onReady: (ready: boolean) => void;
   onEdit: () => void;
@@ -66,7 +71,7 @@ export function ExamCard({
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-[16px] font-bold">{e.course}</h3>
+            <h2 className="text-[16px] font-bold">{e.course}</h2>
             <Chip tone={TYPE_TONE[e.type]} square icon={<CategoryIcon of={markOf("exam", e.type, "exam.etc")} look="line" />}>
               {e.typeLabel}
             </Chip>
@@ -85,9 +90,12 @@ export function ExamCard({
             )}
             {e.changed &&
               (e.changed.kind === "confirmed" ? (
-                <Chip tone="ok" square title={`임의로 잡아 둔 ${e.changed.from} 대신 공지의 일정이 들어왔습니다`}>
-                  일정 확정
-                </Chip>
+                // '확인 필요' 옆에 '일정 확정'이 나란히 서지 않게 한다 (2026-12-31)
+                !e.needsReview && (
+                  <Chip tone="ok" square title={`임의로 잡아 둔 ${e.changed.from} 대신 공지의 일정이 들어왔습니다`}>
+                    일정 확정
+                  </Chip>
+                )
               ) : (
                 <Chip tone="accent" square title={`공지에서 ${e.changed.from} → ${e.changed.to} 로 바뀌었습니다`}>
                   날짜 변경됨
@@ -128,7 +136,36 @@ export function ExamCard({
           {e.needsReview && e.evidence[0] && (
             <p className="mt-2 rounded-lg bg-surface-2 px-3 py-2 text-[13px] text-muted">
               공지 원문: “{e.evidence[0].quote}”
+              {e.calledOff && (
+                <span className="mt-1 block text-text">이 시험을 보지 않는다는 공지일 수 있습니다. 공지를 확인하고 아래에서 골라 주세요.</span>
+              )}
             </p>
+          )}
+          {e.offer && (
+            <Banner
+              tone="warn"
+              className="mt-2"
+              action={
+                <>
+                  <button type="button" className="btn btn-sm" onClick={() => onOffer("keep")} disabled={busy}>
+                    적은 날짜 그대로
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => onOffer("take")} disabled={busy}>
+                    공지 날짜로 바꾸기
+                  </button>
+                </>
+              }
+            >
+              {e.offer.text}
+              {e.offer.noticeUrl && (
+                <>
+                  {" · "}
+                  <a href={e.offer.noticeUrl} target="_blank" rel="noopener noreferrer" className="underline">
+                    {e.offer.noticeTitle || "공지 보기"}
+                  </a>
+                </>
+              )}
+            </Banner>
           )}
           {prep ? null : st ? (
             <div className="mt-3 space-y-1.5">
@@ -241,7 +278,16 @@ export function ExamCard({
         <button type="button" className="btn btn-ghost btn-icon btn-sm btn-danger" aria-label="시험 삭제" onClick={onDelete} disabled={busy}>
           <TrashIcon aria-hidden />
         </button>
-        {e.needsReview ? (
+        {e.calledOff ? (
+          <>
+            <button type="button" className="btn btn-sm" onClick={onDelete} disabled={busy}>
+              시험이 없어요
+            </button>
+            <button type="button" className="btn btn-sm" onClick={onConfirm} disabled={busy}>
+              그대로 봐요
+            </button>
+          </>
+        ) : e.needsReview ? (
           <button type="button" className="btn btn-primary btn-sm" onClick={onConfirm} disabled={busy}>
             <CheckIcon aria-hidden />
             맞아요

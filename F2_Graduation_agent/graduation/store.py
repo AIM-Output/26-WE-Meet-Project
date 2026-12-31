@@ -146,6 +146,13 @@ def set_meta(con: sqlite3.Connection, key: str, value: Optional[str]) -> None:
                 (key, value))
 
 
+def scrub(con: sqlite3.Connection) -> None:
+    """'지우기' 뒤에 부른다 — DELETE 만으로는 지운 성적도, 예전에 가져왔던 성적도 파일의 빈자리에 글자 그대로 남는다.
+    파일을 새로 써서(VACUUM) 빈자리째 없앤다. secure_delete 는 지금 지우는 줄만 덮어 예전 조각이 남는다 (2026-12-31)."""
+    con.commit()
+    con.execute("VACUUM")
+
+
 def touch(con: sqlite3.Connection) -> str:
     """무언가 바뀌었다 — 화면이 /api/status 의 updatedAt 을 보고 다시 부른다."""
     t = datetime.now().isoformat(timespec="milliseconds")

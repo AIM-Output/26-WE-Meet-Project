@@ -20,11 +20,13 @@ import http.client
 import json
 import re
 import socket
+import sys
 import urllib.error
 import urllib.request
 from typing import Any, Optional
 
 from . import config as C
+from . import loopback
 
 TOOL_CALL_OPEN = "<tool_call>"
 TOOL_CALL_CLOSE = "</tool_call>"
@@ -50,6 +52,17 @@ class AuthFailed(LLMError):
 
 class BadResponse(LLMError):
     pass
+
+
+def whole(value: Any) -> Any:
+    """반쪽짜리 글자(짝을 잃은 서로게이트)를 '?' 로 — 이모지 한가운데서 잘린 답이나 글이 들어오면 DB 에 쓸 때 예외가 난다."""
+    if isinstance(value, str):
+        return value if value.isascii() else value.encode("utf-8", "replace").decode("utf-8")
+    if isinstance(value, dict):
+        return {k: whole(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [whole(v) for v in value]
+    return value
 
 
 # ---------------------------------------------------------------- 보낼 때 — 학습 때의 글로
@@ -185,6 +198,15 @@ def _endpoint() -> tuple[str, str, str, float, str]:
     raise NotConfigured(C.MSG["not_configured"])
 
 
+def _no_answer(base: str, why: object) -> None:
+    """모델이 답하지 못했다 — 내장 모델이면 끈다. 프로세스는 살아 있는데 답을 못 하는 때(응답 없음 · 5xx)가 있어, 그대로 두면
+    앱을 다시 켤 때까지 '잠시 뒤 다시 보내 주세요'만 되풀이한다. 끄면 다음 질문이 새로 띄운다 (2026-12-31)."""
+    print(f"[대화] 모델 호출 실패 — {why}", file=sys.stderr, flush=True)
+    if C.llm_mode() == "local":
+        from . import local_llm
+        local_llm.drop(base)
+
+
 def complete(messages: list[dict], tools: list[dict]) -> dict:
     """한 번 부르고 choices[0].message 를 돌려준다 ({content?, tool_calls?})."""
     base, key, model, timeout, unreachable = _endpoint()
@@ -196,15 +218,18 @@ def complete(messages: list[dict], tools: list[dict]) -> dict:
                                  method="POST", headers={"Content-Type": "application/json",
                                                          "Authorization": f"Bearer {key}"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with loopback.open_url(req, timeout=timeout) as r:
             raw = r.read().decode("utf-8")
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
             raise AuthFailed(C.MSG["auth"]) from e
         if e.code >= 500:
+            _no_answer(base, f"HTTP {e.code}")
             raise Unreachable(unreachable) from e
-        raise BadResponse(f"{C.MSG['bad_response']} (HTTP {e.code})") from e
+        print(f"[대화] 모델이 요청을 거절함 — HTTP {e.code}", file=sys.stderr, flush=True)
+        raise BadResponse(C.MSG["bad_response"]) from e
     except (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError, OSError, http.client.HTTPException) as e:
+        _no_answer(base, repr(e))
         raise Unreachable(unreachable) from e
     try:
         data = json.loads(raw)

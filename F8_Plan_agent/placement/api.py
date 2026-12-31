@@ -30,6 +30,7 @@ from . import settings as S
 EventsLoader = Callable[[Optional[str], Optional[str]], list[dict]]     # 수업 · 내 일정·할 일 · 시험 (/api/events 모양, 학사 제외)
 ExamsLoader = Callable[[bool], list[dict]]                              # F5 공강 공부 대상 (with_progress) — 시험 · 진도율
 PriorityLoader = Callable[[], list[dict]]                               # F7 순위 목록 (순서 그대로)
+TodosLoader = Callable[[], list[dict]]                                  # C1 내 일정·할 일 전부 — 날짜를 가리지 않고
 
 
 def _safe(fn: Optional[Callable[..., Any]], default: Any, *args: Any) -> Any:
@@ -59,37 +60,41 @@ def _window(range_days: Optional[int]) -> tuple[str, str]:
     return (t - timedelta(days=C.TODO_LOOKBACK_DAYS)).isoformat(), (t + timedelta(days=max(n, 1) - 1)).isoformat()
 
 
-def _refs(events: Optional[list[dict]], load_exams: Optional[ExamsLoader],
-          load_priority: Optional[PriorityLoader]) -> Optional[dict]:
-    exams, pri = _safe(load_exams, None, False), _safe(load_priority, None)
-    if exams is None or pri is None or events is None:
+def _refs(load_exams: Optional[ExamsLoader], load_priority: Optional[PriorityLoader],
+          load_todos: Optional[TodosLoader]) -> Optional[dict]:
+    """아직 남은 작업 {ref: 기한}. 할 일은 **날짜와 상관없이 전부** 본다 — 블록은 가장 이른 공강에 들어가서 할 일의 날짜와 다르다
+    (2026-12-31: 블록이 있는 날의 일정만 보다가, 방금 배치한 남은 할 일을 '끝낸 할 일 — 지워도 됩니다'라고 했다)."""
+    exams, pri, todos = _safe(load_exams, None, False), _safe(load_priority, None), _safe(load_todos, None)
+    if exams is None or pri is None or todos is None:
         return None                                     # 하나라도 못 읽으면 '끝낸 작업' 표시는 하지 않는다
-    return service.open_refs_of(exams, pri, events)
+    return service.open_refs_of(exams, pri, todos)
 
 
 # ---------------------------------------------------------------- 백엔드가 직접 부르는 것
 
 def calendar_events(start: Optional[str], end: Optional[str], load_events: Optional[EventsLoader] = None,
-                    load_exams: Optional[ExamsLoader] = None, load_priority: Optional[PriorityLoader] = None) -> list[dict]:
+                    load_exams: Optional[ExamsLoader] = None, load_priority: Optional[PriorityLoader] = None,
+                    load_todos: Optional[TodosLoader] = None) -> list[dict]:
     """/api/events 의 과제·할 일 블록(kind=study — 공부 블록은 빼고). 앞으로 남은 블록이 있을 때만 다른 일정을 읽어 충돌을 단다."""
     with store.connect() as con:
         span = service.active_span(con, start, end)
         events = refs = None
         if span:
             events = _safe(load_events, None, span[0], span[1])
-            refs = _refs(events, load_exams, load_priority)
+            refs = _refs(load_exams, load_priority, load_todos)
         return service.calendar_events(con, start, end, events, refs)
 
 
 def study_blocks(start: str, end: str, load_events: Optional[EventsLoader] = None,
-                 load_exams: Optional[ExamsLoader] = None, load_priority: Optional[PriorityLoader] = None) -> list[dict]:
+                 load_exams: Optional[ExamsLoader] = None, load_priority: Optional[PriorityLoader] = None,
+                 load_todos: Optional[TodosLoader] = None) -> list[dict]:
     """F5 공부 캘린더에 섞을 공강 공부 블록 (2026-10-07) — 전체 캘린더에는 없다. 앞으로 남은 공부 블록이 있으면 충돌을 단다."""
     with store.connect() as con:
         span = service.active_span(con, start, end, study=True)
         events = refs = None
         if span:
             events = _safe(load_events, None, span[0], span[1])
-            refs = _refs(events, load_exams, load_priority)
+            refs = _refs(load_exams, load_priority, load_todos)
         return service.study_blocks(con, start, end, events, refs)
 
 
@@ -111,7 +116,7 @@ def touch() -> None:
 # ---------------------------------------------------------------- 라우터
 
 def build_router(load_events: EventsLoader, load_exams: Optional[ExamsLoader] = None,
-                 load_priority: Optional[PriorityLoader] = None,
+                 load_priority: Optional[PriorityLoader] = None, load_todos: Optional[TodosLoader] = None,
                  on_change: Optional[Callable[[], None]] = None) -> APIRouter:
     r = APIRouter(tags=["F8 공강 학습 플랜"])
 
@@ -152,7 +157,7 @@ def build_router(load_events: EventsLoader, load_exams: Optional[ExamsLoader] = 
             first = date.today().isoformat()
             last = (date.today() + timedelta(days=60)).isoformat()
             ev = _safe(load_events, [], first, last)
-            refs = _refs(ev, load_exams, load_priority)
+            refs = _refs(load_exams, load_priority, load_todos)
             with store.connect() as con:
                 return service.conflicts(con, ev, refs)
         return _errors(run)

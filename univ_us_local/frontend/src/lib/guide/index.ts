@@ -1,10 +1,10 @@
 // 사용 설명서의 차례 — 묶음과 순서가 그대로 화면의 순서다. 기능 네 묶음은 대시보드 기능 판(features.ts)과 같다.
 
-import { DATA, LOGIN, NOTIFICATIONS, PLACEMENT, SEMESTER, TROUBLE } from "./topics/app";
+import { DATA, LOGIN, NOTIFICATIONS, PHONE, PLACEMENT, SEMESTER, TROUBLE } from "./topics/app";
 import { CALENDAR, DASHBOARD, START } from "./topics/basics";
 import { OPPORTUNITIES, SCHOLARSHIPS } from "./topics/chances";
 import { ASSIGNMENTS, ATTENDANCE, COURSES, EXAMS } from "./topics/classes";
-import { BRIEFING, CHAT } from "./topics/helpers";
+import { BRIEFING, CHAT, TEAM } from "./topics/helpers";
 import { ACADEMIC, GRADUATION } from "./topics/school";
 import type { Topic, TopicKey } from "./types";
 
@@ -16,8 +16,8 @@ export const GUIDE_GROUPS: { label: string; topics: Topic[] }[] = [
   { label: "수업", topics: [ASSIGNMENTS, ATTENDANCE, EXAMS, COURSES] },
   { label: "학교", topics: [ACADEMIC, GRADUATION] },
   { label: "기회", topics: [SCHOLARSHIPS, OPPORTUNITIES] },
-  { label: "도우미", topics: [BRIEFING, CHAT] },
-  { label: "앱 전체", topics: [PLACEMENT, LOGIN, NOTIFICATIONS, SEMESTER, DATA, TROUBLE] },
+  { label: "도우미", topics: [BRIEFING, CHAT, TEAM] },
+  { label: "앱 전체", topics: [PLACEMENT, LOGIN, NOTIFICATIONS, PHONE, SEMESTER, DATA, TROUBLE] },
 ];
 
 export const TOPICS: Topic[] = GUIDE_GROUPS.flatMap((g) => g.topics);

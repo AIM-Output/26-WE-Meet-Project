@@ -6,6 +6,7 @@ univ_us_local/frontend/design/logo-concepts/): 종이 판 + 솔빛 별 여섯을
     npm run icon   (desktop/ 에서)  → 모든 크기(ico·icns·png). 생긴 android/·ios/ 폴더는 쓰지 않아 지운다
     python make_source.py --small  → 32px 이하 자리(32x32.png · Square30x30Logo.png · icon.ico 의 16·24·32)와
                                      대시보드 파비콘(univ_us_local/frontend/src/app/favicon.ico)을 작은 판으로 다시 쓴다
+    python make_source.py --phone  → 휴대폰 화면(server/public/m/)의 홈 화면 아이콘과 알림 표시줄 그림
 
 작은 판 = 별자리를 1.2배 키우고 선·별을 굵게 한 것. 큰 판 그대로 16px 로 줄이면 선이 1px 아래로 녹는다."""
 import math
@@ -16,6 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FAVICON = HERE.parents[2] / "univ_us_local" / "frontend" / "src" / "app" / "favicon.ico"
+PHONE = HERE.parents[2] / "server" / "public" / "m"
 
 PAPER = (251, 248, 243)       # #fbf8f3 종이 판
 EDGE = (216, 204, 188)        # #d8ccbc 판 테두리 — 밝은 바탕에서 가장자리가 묻히지 않게
@@ -28,6 +30,11 @@ REGULAR = dict(pts=[(29, 29), (31, 51), (39, 67), (58, 71), (68, 57), (71, 31)],
                r=(7.5, 4.5, 5.5, 4.5, 5.5, 6), line=3, halo=12.5, edge=0.75)
 SMALL = dict(pts=[(24.8, 24.8), (27.2, 51.2), (36.8, 70.4), (59.6, 75.2), (71.6, 58.4), (75.2, 27.2)],
              r=(10.4, 6.2, 7.6, 6.2, 7.6, 8.3), line=5.5, halo=16.5, edge=2)
+# 휴대폰이 저마다의 모양(둥근 네모 · 원)으로 자르는 아이콘 — 종이가 끝까지 차고 테두리가 없다
+FULL = dict(REGULAR, full=True, edge=0)
+# 안드로이드 알림 표시줄 — 색은 휴대폰이 입히므로 모양만 (흰 별자리, 바탕 없음)
+BADGE = dict(SMALL, pts=[(50 + (x - 50) * 1.45, 50 + (y - 50) * 1.45) for x, y in SMALL["pts"]],
+             r=tuple(r * 1.25 for r in SMALL["r"]), line=8, flat=(255, 255, 255))
 
 
 def d_tile(x: float, y: float) -> float:
@@ -58,7 +65,13 @@ def render(n: int, g: dict) -> list:
         row = []
         for i in range(m):
             x = (i + 0.5) * px
-            dt = d_tile(x, y)
+            star = cov(min(math.hypot(x - sx, y - sy) - r for (sx, sy), r in zip(g["pts"], g["r"])))
+            line = cov(min(d_segment(x, y, a, b) for a, b in segs) - g["line"] / 2)
+            if "flat" in g:
+                a = max(star, line)
+                row.append(tuple(c * a for c in g["flat"]) + (a,))
+                continue
+            dt = -RX if g.get("full") else d_tile(x, y)
             c_tile = cov(dt)
             if c_tile == 0:
                 row.append((0.0, 0.0, 0.0, 0.0))
@@ -67,8 +80,8 @@ def render(n: int, g: dict) -> list:
             layers = (
                 (EDGE, max(0.0, c_tile - cov(dt + g["edge"]))),
                 (HALO, cov(math.hypot(x - hx, y - hy) - g["halo"]) * c_tile),
-                (LINE, cov(min(d_segment(x, y, a, b) for a, b in segs) - g["line"] / 2)),
-                (STAR, cov(min(math.hypot(x - sx, y - sy) - r for (sx, sy), r in zip(g["pts"], g["r"])))),
+                (LINE, line),
+                (STAR, star),
             )
             for color, a in layers:
                 if a > 0:
@@ -123,6 +136,13 @@ def main() -> None:
         (HERE / "icon.ico").write_bytes(ico([(n, icon_png(n)) for n in (16, 24, 32, 48, 64, 256)]))
         FAVICON.write_bytes(ico([(n, icon_png(n)) for n in (16, 32, 48)]))
         print("작은 판: 32x32.png · Square30x30Logo.png · icon.ico ·", FAVICON)
+        return
+    if "--phone" in sys.argv:
+        for name, n, g in (("icon-192.png", 192, REGULAR), ("icon-512.png", 512, REGULAR),
+                           ("icon-full-512.png", 512, FULL), ("apple-touch-icon.png", 180, FULL),
+                           ("badge.png", 96, BADGE)):
+            (PHONE / name).write_bytes(png(render(n, g)))
+        print("휴대폰 화면 아이콘:", PHONE)
         return
     out = HERE / "source.png"
     out.write_bytes(png(render(1024, REGULAR)))

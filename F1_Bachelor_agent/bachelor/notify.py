@@ -11,13 +11,14 @@
     m30       시각이 있는 일정의 시작 30분 전         '30분 후 시작 · 수강신청'
     - 알림 시점이 일정을 처음 본 시각(또는 승인·담기·알림을 켠 시각)보다 앞이면 만들지 않는다
       (공지가 D-2 에 올라오면 D-1 알림만 — 5절 '이미 지난 시점의 알림은 만들지 않는다')
+    - 기준 시각을 바꾸면 그때부터의 알림만 새 시각으로 만든다 (id 에 시각이 들어 있어, 가리지 않으면 지난 알림이 모두 다시 나온다)
     - id 에 (일정, 코드, 울릴 시각)을 넣어 재동기화해도 중복되지 않는다. 날짜가 바뀌면 새 시각으로 다시 만든다.
 """
 from __future__ import annotations
 
 import sqlite3
 from datetime import date, datetime, timedelta
-from typing import Optional
+from typing import Iterator, Optional
 
 from . import config as C
 from .service import list_events
@@ -96,12 +97,11 @@ def _when_text(e: dict) -> str:
     return t
 
 
-def deliver_due(con: sqlite3.Connection, profile: Optional[dict], now: Optional[datetime] = None) -> int:
-    """때가 된 알림을 notifications 에 넣는다. 넣은 개수."""
-    now = now or datetime.now()
+def _reminders(con: sqlite3.Connection, profile: Optional[dict], now: datetime) -> Iterator[dict]:
+    """켜 둔 알림 전부 (지난 것 · 앞으로 울릴 것) — 배달(deliver_due)과 미리 보기(planned)가 같은 줄을 만든다."""
     at = _alert_time(con)
+    moved = _parse(get_meta(con, "alert_time_at"))        # 기준 시각을 바꾼 때 — '시작 30분 전'은 기준 시각과 상관없다
     profile_since = _parse((profile or {}).get("updatedAt"))
-    added = 0
     for e in list_events(con, profile, now.date()):
         if not e["onCalendar"]:
             continue
@@ -114,17 +114,35 @@ def deliver_due(con: sqlite3.Connection, profile: Optional[dict], now: Optional[
             set_at = _parse(opts.get(code, {}).get("setAt"))
             if set_at and set_at > g:
                 g = set_at
-            if fire > now or fire < g:
+            if moved and moved > g and code != "m30":
+                g = moved
+            if fire < g:
                 continue
-            nid = f"rem:{e['id']}:{code}:{fire:%Y%m%d%H%M}"
-            missed = (now - fire) > timedelta(minutes=C.MISSED_AFTER_MIN)
-            cur = con.execute(
-                "INSERT OR IGNORE INTO notifications(id, kind, ref_id, title, body, fire_at, delivered_at, missed, href) "
-                "VALUES (?, 'academic', ?, ?, ?, ?, ?, ?, ?)",
-                (nid, e["id"], title, f"{_when_text(e)} · {e['typeLabel']}", fire.isoformat(timespec="seconds"),
-                 now.isoformat(timespec="seconds"), int(missed), f"/academic?event={e['id']}"))
-            added += cur.rowcount
+            yield {"id": f"rem:{e['id']}:{code}:{fire:%Y%m%d%H%M}", "eventId": e["id"], "title": title,
+                   "body": f"{_when_text(e)} · {e['typeLabel']}", "at": fire,
+                   "until": datetime.fromisoformat(e["start"]) if code == "m30" else None}    # '30분 후 시작'은 시작하면 끝난 말이다
+
+
+def deliver_due(con: sqlite3.Connection, profile: Optional[dict], now: Optional[datetime] = None) -> int:
+    """때가 된 알림을 notifications 에 넣는다. 넣은 개수."""
+    now = now or datetime.now()
+    added = 0
+    for r in _reminders(con, profile, now):
+        if r["at"] > now:
+            continue
+        missed = (now - r["at"]) > timedelta(minutes=C.MISSED_AFTER_MIN)
+        cur = con.execute(
+            "INSERT OR IGNORE INTO notifications(id, kind, ref_id, title, body, fire_at, delivered_at, missed, href) "
+            "VALUES (?, 'academic', ?, ?, ?, ?, ?, ?, ?)",
+            (r["id"], r["eventId"], r["title"], r["body"], r["at"].isoformat(timespec="seconds"),
+             now.isoformat(timespec="seconds"), int(missed), f"/academic?event={r['eventId']}"))
+        added += cur.rowcount
     return added
+
+
+def planned(con: sqlite3.Connection, profile: Optional[dict], start: datetime, end: datetime) -> list[dict]:
+    """start 뒤 end 까지 울릴 학사 알림 — 휴대폰에 미리 맡겨 두면 PC 가 꺼져 있어도 제때 울린다 (C5). id 는 배달될 줄과 같다."""
+    return [r for r in _reminders(con, profile, start) if start < r["at"] <= end]
 
 
 def push(con: sqlite3.Connection, kind: str, ref_id: Optional[str], title: str, body: str = "", href: Optional[str] = None,
@@ -171,6 +189,16 @@ def list_notifications(con: sqlite3.Connection, profile: Optional[dict], unread_
             break
     unread = sum(1 for r in rows if not r["read_at"] and r["ref_id"] not in hidden)
     return {"items": items, "unread": unread, "bundleOver": C.BUNDLE_OVER}
+
+
+def since(con: sqlite3.Connection, profile: Optional[dict], start: datetime) -> list[dict]:
+    """start 이후 알림 센터의 줄 전부 (먼저 배달할 것을 배달한다 · 숨긴 일정의 것은 뺀다) — 휴대폰으로 옮길 때 쓴다 (C5)."""
+    deliver_due(con, profile)
+    rows = con.execute(
+        "SELECT id, kind, title, body, fire_at, delivered_at, read_at, missed FROM notifications "
+        "WHERE delivered_at >= ? AND (ref_id IS NULL OR ref_id NOT IN (SELECT id FROM events WHERE user_status = 'hidden')) "
+        "ORDER BY delivered_at DESC, id", (start.isoformat(timespec="seconds"),))
+    return [dict(r) for r in rows]
 
 
 def mark_read(con: sqlite3.Connection, nid: str) -> bool:

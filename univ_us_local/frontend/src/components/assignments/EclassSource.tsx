@@ -224,7 +224,7 @@ export function EclassSourceSection() {
         {src && src.log.length > 0 && (
           <details className="mt-3">
             <summary className="cursor-pointer text-[13px] font-semibold text-muted">자세히 — 실행 기록 끝부분</summary>
-            <pre className="thin-scroll mt-2 max-h-48 overflow-auto rounded-lg bg-surface-2 p-3 text-[12px] leading-relaxed whitespace-pre-wrap">{src.log.map(redactSyncDetails).map(plainLog).join("\n")}</pre>
+            <pre tabIndex={0} className="thin-scroll mt-2 max-h-48 overflow-auto rounded-lg bg-surface-2 p-3 text-[12px] leading-relaxed whitespace-pre-wrap">{src.log.map(redactSyncDetails).map(plainLog).join("\n")}</pre>
           </details>
         )}
       </div>

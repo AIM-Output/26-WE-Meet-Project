@@ -385,7 +385,8 @@ export function useTimetableImport(onDone: () => Promise<void> | void) {
         if (st.ok && r) {
           const parts = [`${r.found}/${r.total}과목을 찾았습니다`];
           if (r.kept.length) parts.push(`내가 고친 ${r.kept.length}과목은 그대로 두었습니다`);
-          if (r.missing.length + r.errors.length) parts.push(`못 찾은 ${r.missing.length + r.errors.length}과목은 직접 넣어 주세요`);
+          if (r.missing.length) parts.push(`못 찾은 ${r.missing.length}과목은 직접 넣어 주세요`);
+          if (r.errors.length) parts.push(`${r.errors.length}과목은 조회하지 못했습니다 — 잠시 뒤 다시 시도하세요`);
           toast(parts.join(" · "), { tone: r.missing.length + r.errors.length ? "default" : "success", duration: 7000 });
         } else if (st.error) toast(st.error, { tone: "error" });
       } catch (e) {

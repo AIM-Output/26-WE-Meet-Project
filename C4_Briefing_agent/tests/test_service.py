@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 
 import pytest
-from conftest import NOW, FakeSources
+from conftest import NOW, FakeSources, ev
 
 from briefing import service, store
 
@@ -126,6 +126,14 @@ def test_missing_ingredient_becomes_gap():
     assert "classes" not in [s["key"] for s in b["sections"]] and b["counts"]["deadlines"] == 8
 
 
+def test_a_day_that_was_not_read_is_not_an_empty_day():
+    """과제 · 시험을 못 읽었는데 '오늘은 일정이 없습니다'라고 했다 — 화면도 알림도, 지난 브리핑으로 다시 열 때도 (2026-12-31)."""
+    f = FakeSources(ing={}, fail=("priority", "study"))
+    b = service.ensure_today(f.src, NOW)["briefing"]
+    assert b["gaps"] == ["과제", "시험·발표"] and b["empty"] and b["emptyText"] == "오늘 일정을 다 읽지 못했습니다"
+    assert f.notified[0][2] == "오늘 일정을 다 읽지 못했습니다" and service.get("2026-10-26")["emptyText"] == b["emptyText"]
+
+
 def test_old_snapshots_lose_their_feature_codes():
     """예전 스냅샷에는 'F3 출결(수업)'처럼 저장돼 있다 — 지난 브리핑을 열어도 번호가 보이지 않는다."""
     f = FakeSources()
@@ -166,3 +174,35 @@ def test_status_block():
     assert s["state"] == "before" and s["today"] is None and s["time"] == "08:00"
     s = service.status(f.src, NOW)
     assert s["state"] == "ready" and s["today"]["summary"].startswith("주의 2") and s["updatedAt"]
+
+
+# ---------------------------------------------------------------- 며칠 앞의 브리핑 (휴대폰에 미리 맡기는 것 — C5)
+
+def test_preview_counts_what_is_known_ahead():
+    f = FakeSources()
+    f.ing["events"].append(ev("cl:net:2026-10-27", "컴퓨터네트워크", "2026-10-27T09:00:00", kind="class", state="canceled"))
+    f.ing["events"].append(ev("cl:os:2026-10-27", "운영체제", "2026-10-27T13:00:00", kind="class", state="scheduled"))
+    got = service.preview(f.src, NOW, NOW + timedelta(days=30))
+    first = got[0]
+    assert first["id"] == "briefing:2026-10-27" and first["at"] == datetime(2026, 10, 27, 8)      # 오늘 8시는 '앞으로'가 아니다
+    # 갈 수업 1(휴강은 뺀다) · 중간고사 기간 · 사흘 안의 과제 2(자정 마감 · 품질 보고서) — 낸 것과 지난 것은 뺀다
+    assert first["body"] == "수업 1 · 일정 1 · 마감 2. PC를 켜면 새로 만듭니다"
+    days = [p["id"][-5:] for p in got]
+    assert days == sorted(days) and days[-1] == "11-02"                                            # 아무것도 없는 날은 만들지 않는다
+    assert f.notified == [] and service.ensure_today(f.src, NOW)["created"]                       # 저장하거나 알리지 않는다
+
+
+def test_preview_of_today_until_it_is_made():
+    f = FakeSources()
+    ids = lambda: [p["id"] for p in service.preview(f.src, NOW - timedelta(minutes=15), NOW + timedelta(hours=1))]    # noqa: E731
+    assert ids() == ["briefing:2026-10-26"]
+    service.ensure_today(f.src, NOW)
+    assert ids() == []                                                                             # 진짜가 생기면 그것이 알림이다
+
+
+def test_preview_follows_the_settings():
+    f = FakeSources()
+    service.save_settings({"time": "07:30"})
+    assert service.preview(f.src, NOW, NOW + timedelta(days=1))[0]["at"] == datetime(2026, 10, 27, 7, 30)
+    service.save_settings({"enabled": False})
+    assert service.preview(f.src, NOW, NOW + timedelta(days=7)) == []

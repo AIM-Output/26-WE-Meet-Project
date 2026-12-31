@@ -133,6 +133,36 @@ def test_4_same_term_manual_duplicate_counts_once(rs):
     assert dup["id"] == "m1" and "두 번" in dup["excludedReason"]           # 학사시스템 것이 남는다
 
 
+def hand(name, credits=3, **kw):
+    """학수번호 없이 직접 넣은 과목."""
+    return course(name, credits, None, kw.pop("grade", None), source="manual", id=kw.pop("id", "mine"),
+                  areaOverride="major_elective", **kw)
+
+
+def test_4b_hand_typed_without_a_code_is_the_same_as_the_imported_one(rs):
+    """2026-12-31 — 학수번호 없이 먼저 넣어 둔 과목을 나중에 가져오면 두 번 세었다(번호 열쇠와 이름 열쇠가 달라서)."""
+    got = course("운영체제", 3, "전선", "A0", code="AI2001", year=2026, sem="2")
+    for mine in (hand("운영체제", year=2026, sem="2"), hand("운영 체제", year=None, sem=None)):      # 띄어쓰기·학기 없음
+        res = calc.calculate([mine, got], rs)
+        assert res["total"]["earned"] == 3
+        dup = next(c for c in res["courses"] if c["excluded"])
+        assert dup["id"] == "mine" and "두 번" in dup["excludedReason"]                             # 가져온 것이 남는다
+    assert calc.calculate([hand("운영체제", year=2026, sem="2", keepByUser=True), got], rs)["total"]["earned"] == 6   # '넣기'는 그대로
+    assert calc.calculate([hand("운영체제", year=2026, sem="2"), dict(got, grade="F")], rs)["total"]["earned"] == 0   # 학교 성적이 맞다
+    assert calc.calculate([hand("운영체제", year=2026, sem="2"), dict(got, grade="")], rs)["total"]["earned"] == 3    # 성적이 아직 없으면 내가 넣은 것
+
+
+def test_4c_different_courses_are_not_merged(rs):
+    """이름이나 학점이 다르면 다른 과목. 이름이 같은 다른 과목이 둘이면 같은 학기에 들은 것만 보고, 모르면 묶지 않는다."""
+    got = course("운영체제", 3, "전선", "A0", code="AI2001", year=2026, sem="2")
+    assert calc.calculate([hand("운영체제", 2, year=2026, sem="2"), got], rs)["total"]["earned"] == 5
+    assert calc.calculate([hand("운영체제실습", year=2026, sem="2"), got], rs)["total"]["earned"] == 6
+    two = [course("세미나", 3, "전선", "A0", code="AI3001", year=2025, sem="1"),
+           course("세미나", 3, "전선", "A0", code="AI3002", year=2025, sem="2")]
+    assert calc.calculate([hand("세미나", year=2024, sem="1"), *two], rs)["total"]["earned"] == 9
+    assert calc.calculate([hand("세미나", year=2025, sem="2"), *two], rs)["total"]["earned"] == 6
+
+
 def test_5_unknown_category_goes_unmapped_and_lowers_verdict(rs):
     cs = graduate(rs) + [course("교직실무", 2, "교직", "A0", code="EDU0001")]
     res = calc.calculate(cs, rs, DONE, GPA)

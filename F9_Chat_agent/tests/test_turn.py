@@ -2,7 +2,9 @@
 import json
 import urllib.error
 
-from conftest import EXT_OFF, NOW, Script, call, calls, ev, text
+import pytest
+
+from conftest import EXT_OFF, NOW, Script, call, calls, client, ev, text
 
 
 def post(c, t):
@@ -168,6 +170,82 @@ def test_two_step_caps_llm_calls_at_three(world, make):
     assert len(llm.seen) == 3
 
 
+def _busy_term(world):
+    """한 학기 — 수업 · 학사일정 · 마감 300건 사이에 내 일정 둘. 다 실으면 내장 모델이 한 번에 읽는 양(8,192 토큰)의 세 배가 넘는다."""
+    from datetime import date, timedelta
+    world.others = [ev(f"cl:{i}", f"캡스톤 디자인 수업 {i}", (date(2026, 9, 1) + timedelta(days=i % 100)).isoformat() + "T09:00:00", "class",
+                       (date(2026, 9, 1) + timedelta(days=i % 100)).isoformat() + "T10:30:00") for i in range(300)]
+    world.c1.add("스터디", "2026-11-04T19:00:00", "2026-11-04T21:00:00", category="study")
+    world.c1.add("치과", "2026-11-05T15:00:00", "2026-11-05T16:00:00")
+
+
+def test_a_long_period_sends_only_my_events_to_the_model(world, make):
+    from chat import config as C
+    _busy_term(world)
+    llm = Script(call("list_events", **{"from": "2026-09-01", "to": "2026-12-21"}), call("delete_event", id="1"))
+    out = post(make(llm), "이번 학기 스터디 일정 지워줘").json()["messages"]
+    content = llm.seen[1][0][3]["content"]
+    assert len(content) <= C.LOCAL_RESULT_CHARS
+    assert [r["title"] for r in json.loads(content)["items"]] == ["스터디", "치과"]      # 바꿀 수 있는 것은 내 일정뿐이다
+    assert out[1]["role"] == "preview" and out[1]["title"] == "스터디"
+    week = Script(call("list_events", **{"from": "2026-11-02", "to": "2026-11-08"}), call("delete_event", id="1"))
+    post(make(week), "이번 주 스터디 지워줘")
+    kinds = {r["kind"] for r in json.loads(week.seen[1][0][3]["content"])["items"]}
+    assert kinds == {"class", "user"}                            # 다 실을 수 있으면 학습 때와 같이 전부 싣는다
+
+
+def test_too_many_of_my_own_events_asks_for_a_shorter_period(world, make):
+    for i in range(120):
+        world.c1.add(f"영어 회화 동아리 정기 모임 {i}", "2026-11-04T19:00:00", "2026-11-04T21:00:00")
+    llm = Script(call("list_events", **{"from": "2026-09-01", "to": "2026-12-21"}))
+    out = post(make(llm), "이번 학기 동아리 모임 지워줘").json()["messages"]
+    assert len(llm.seen) == 1 and [m["role"] for m in out] == ["user", "assistant"]      # 일부만 보고 고르게 하지 않는다
+    assert "기간을 좁혀" in out[1]["text"] and out[1]["link"]["href"] == "/"
+
+
+def _tc(name, arguments):
+    return {"tool_calls": [{"id": "c1", "type": "function", "function": {"name": name, "arguments": arguments}}]}
+
+
+@pytest.mark.parametrize("reply", [
+    {"tool_calls": ["x"]}, {"tool_calls": [None]}, {"tool_calls": {"a": 1}}, {"tool_calls": [{"id": "c", "function": "x"}]},
+    _tc(["x"], {}), _tc({"a": 1}, {}), _tc(None, None), _tc("list_events", "[1]"), _tc("list_events", "{"),
+    _tc("create_event", {"title": "약속", "start": "2026-12-31T10:00", "category": ["study"]}),
+    _tc("create_event", {"title": "\ud83d 약속", "start": "2026-12-31"}),
+    _tc("update_event", {"id": "\u00b2", "patch": {"title": "x"}}),
+    _tc("update_event", {"id": "1", "patch": {"category": {"x": 1}}}),
+    {"content": "\ud83d 네"}, {"content": 1}, {},
+])
+@pytest.mark.parametrize("engine", ["local", "external"])
+def test_odd_replies_never_break_the_chat(world, vault, reply, engine):
+    """모델이 어긋난 모양으로 답해도 500 이 아니라 문장이나 카드로 끝난다."""
+    from chat import external as X
+    world.c1.add("팀 회의", "2026-11-03T19:00:00", "2026-11-03T20:00:00")
+    if engine == "external":
+        X.agree(NOW)
+        X.save("custom", "http://127.0.0.1:9/v1", "m")
+    script = Script(*[reply] + [text("끝")] * 9)
+    c = client(world.deps(chat=script, external_chat=script))
+    for said in ("내일 일정 알려줘", "팀 회의 지워줘"):
+        script.responses = [reply] + [text("끝")] * 9
+        r = c.post("/api/chat", json={"text": said, "engine": engine})
+        assert r.status_code == 200 and len(r.json()["messages"]) >= 2, r.text
+    assert c.get("/api/chat/messages").status_code == 200
+
+
+def test_half_an_emoji_in_my_question_is_kept_out(make):
+    r = make(Script(text("네"))).post("/api/chat", content=b'{"text": "\\ud83d \\ub0b4\\uc77c"}', headers={"Content-Type": "application/json"})
+    assert r.status_code == 200 and r.json()["messages"][0]["text"] == "? 내일"
+
+
+def test_dates_no_calendar_can_hold_are_asked_again(make):
+    for start in ("9999-12-31", "9999-12-31T23:30", "0001-01-01"):       # 하루 · 한 시간을 더하는 계산이 넘치던 값
+        m = post(make(Script(call("create_event", title="약속", start=start))), "약속 잡아줘").json()["messages"][1]
+        assert m["role"] == "assistant" and m["text"].startswith("다시 말씀해 주세요")
+    m = post(make(Script(call("list_events", **{"from": "0001-01-01", "to": "9999-12-31"}))), "일정 다 보여줘").json()["messages"][1]
+    assert m["text"].startswith("다시 말씀해 주세요")
+
+
 def test_multiple_writes_stack_cards(make):
     llm = Script(calls(("create_event", {"title": "A", "start": "2026-11-10T10:00", "end": "2026-11-10T11:00",
                                          "allDay": False, "category": "etc"}),
@@ -246,12 +324,15 @@ def test_assignments(world, make):
 
 def test_exams(world, make):
     world.exam_view = {"exams": [{"id": 3, "title": "중간고사", "course": "운영체제", "date": "2026-11-06", "time": "10:00"},
-                                 {"id": 4, "title": "기말고사", "course": "소공", "date": "2026-12-15", "time": ""}],
+                                 {"id": 4, "title": "기말고사", "course": "소공", "date": "2026-12-15", "time": ""},
+                                 {"id": 5, "title": "기말고사", "course": "자료구조", "date": "2026-12-16", "time": "", "isAuto": True},
+                                 {"id": 6, "title": "발표", "course": "자료구조", "date": "2026-12-17", "time": "18:00", "needsReview": True}],
                        "past": []}
     m = post(make(Script(call("get_exams", upcoming=True))), "시험 언제야").json()["messages"][1]
-    assert m["text"] == "다가오는 시험 2건"
+    assert m["text"] == "다가오는 시험 4건"
     assert m["list"][0] == {"title": "중간고사", "when": "11/6(금) 10:00", "sub": "운영체제", "href": "/exams?exam=3"}
-    assert m["list"][1]["when"] == "12/15(화)"
+    # 임의로 잡은 날짜 · 아직 확인하지 않은 날짜는 확정된 것처럼 말하지 않는다
+    assert [x["when"] for x in m["list"][1:]] == ["12/15(화)", "12/16(수) · 예상", "12/17(목) 18:00 · 확인 필요"]
     m = post(make(Script(call("get_exams", upcoming=False))), "지난 시험").json()["messages"][1]
     assert m["text"] == "지난 시험이 없습니다"
 
@@ -301,7 +382,7 @@ def test_503_when_llm_not_configured(make):
 
 def _configure(monkeypatch):
     from chat import config as C
-    monkeypatch.setattr(C, "LLM_BASE_URL", "http://127.0.0.1:9/v1")
+    monkeypatch.setattr(C, "LLM_BASE_URL", "http://llm.example.invalid/v1")
     monkeypatch.setattr(C, "LLM_API_KEY", "k")
     monkeypatch.setattr(C, "LLM_MODEL", "univus-f9")
 
@@ -354,7 +435,7 @@ def test_llm_complete_request_and_parse(monkeypatch):
     monkeypatch.setattr(llm.urllib.request, "urlopen", fake)
     msg = llm.complete([{"role": "user", "content": "x"}], [{"type": "function"}])
     assert msg["tool_calls"][0]["function"]["name"] == "get_graduation"
-    assert seen["url"] == "http://127.0.0.1:9/v1/chat/completions" and seen["auth"] == "Bearer k"
+    assert seen["url"] == "http://llm.example.invalid/v1/chat/completions" and seen["auth"] == "Bearer k"
     assert seen["body"]["temperature"] == 0 and seen["body"]["max_tokens"] == 256 and seen["body"]["model"] == "univus-f9"
     assert seen["body"]["tools"] == [{"type": "function"}]
     assert seen["timeout"] == C.LLM_TIMEOUT == 5.0

@@ -71,6 +71,9 @@ def _collecting() -> list[str]:
                 out.append(name)
         except Exception:                       # noqa: BLE001
             continue
+    for name, feature in (("장학", scholarship.f11), ("대외활동", activity.f12)):     # 새 버전으로 바꾼 뒤 처음 켜면 모아 둔 공지를 다시 읽는다
+        if name not in out and feature and feature.rereading():
+            out.append(name)
     return out
 
 

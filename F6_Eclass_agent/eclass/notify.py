@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import date, datetime, timedelta
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 from . import config as C
 from . import runs as R
@@ -101,19 +101,34 @@ def _parse(ts: Optional[str]) -> Optional[datetime]:
         return None
 
 
+def _reminders(con: sqlite3.Connection, now: datetime) -> Iterator[dict]:
+    """아직 남은 과제의 켜 둔 마감 알림 전부 (지난 것 · 앞으로 울릴 것) — 배달과 미리 보기가 같은 줄을 만든다."""
+    st = settings(con)
+    set_at = _parse(st["setAt"])
+    for r in con.execute("SELECT * FROM items WHERE removed_at IS NULL AND due != '' AND submitted = 0 AND user_done = 0"):
+        due = service.parse_due(r["due"])
+        if not due or now > due:
+            continue
+        gate = max(t for t in (_parse(r["first_seen"]), _parse(r["changed_at"]), set_at, datetime.min) if t)
+        parts = service.split_course(r["course"])
+        for code, fire, title in fire_times(due, r["name"], st["reminders"]):
+            if fire >= gate:
+                yield {"id": f"dl:{r['id'][3:]}:{code}:{fire:%Y%m%d%H%M}", "itemId": r["id"], "code": code, "title": title,
+                       "body": f"{parts['short'] or r['course']} · {r['type']} · {_when(due)} 마감", "at": fire, "due": due}
+
+
 def planned(con: sqlite3.Connection, now: Optional[datetime] = None) -> list[dict]:
     """앞으로 울릴 알림 (상세 창·명령줄 확인용)."""
     now = now or datetime.now()
-    codes = settings(con)["reminders"]
-    out = []
-    for r in con.execute("SELECT * FROM items WHERE removed_at IS NULL AND due != '' AND submitted = 0 AND user_done = 0"):
-        due = service.parse_due(r["due"])
-        if not due or due < now:
-            continue
-        for code, fire, title in fire_times(due, r["name"], codes):
-            if fire > now:
-                out.append({"id": r["id"], "code": code, "at": fire.isoformat(timespec="seconds"), "title": title})
+    out = [{"id": r["itemId"], "code": r["code"], "at": r["at"].isoformat(timespec="seconds"), "title": r["title"]}
+           for r in _reminders(con, now) if r["at"] > now]
     return sorted(out, key=lambda x: x["at"])
+
+
+def planned_notices(con: sqlite3.Connection, start: datetime, end: datetime) -> list[dict]:
+    """start 뒤 end 까지 울릴 마감 알림 — 휴대폰에 미리 맡겨 두면 PC 가 꺼져 있어도 제때 울린다 (C5). id 는 배달될 줄과 같다."""
+    return [{"id": r["id"], "title": r["title"], "body": r["body"], "at": r["at"], "until": r["due"]}
+            for r in _reminders(con, start) if start < r["at"] <= end]
 
 
 # ---------------------------------------------------------------- 배달
@@ -126,28 +141,32 @@ def deliver(con: sqlite3.Connection, push: Optional[Push], now: Optional[datetim
     now = now or datetime.now()
     n = _deliver_changes(con, push, now)
     n += _deliver_reminders(con, push, now)
-    n += _deliver_failures(push, run_list if run_list is not None else R.list_runs(30))
+    runs = run_list if run_list is not None else R.list_runs()
+    n += _deliver_failures(push, runs, _failing_since(con, runs))
     return n
 
 
+def _failing_since(con: sqlite3.Connection, runs: list[dict]) -> Optional[str]:
+    """이번 연속 실패가 시작된 때. 실행 이력은 최근 것만 남아 오래 실패하면 '첫 실패'가 계속 뒤로 밀린다 — 실패 알림의 id 가 그 시각이라
+    수집할 때마다 같은 알림이 다시 울렸다. 처음 본 시각을 적어 두고 성공할 때까지 쓴다 (2026-12-31)."""
+    s = R.failure_streak(runs)
+    kept = store.get_meta(con, "failing_since")
+    if kept and s["since"] and (s["lastOkAt"] or "") < kept <= s["since"]:
+        return kept
+    if kept != s["since"]:
+        with store.writing(con):
+            store.set_meta(con, "failing_since", s["since"])
+    return s["since"]
+
+
 def _deliver_reminders(con: sqlite3.Connection, push: Push, now: datetime) -> int:
-    st = settings(con)
-    set_at = _parse(st["setAt"])
     added = 0
-    for r in con.execute("SELECT * FROM items WHERE removed_at IS NULL AND due != '' AND submitted = 0 AND user_done = 0"):
-        due = service.parse_due(r["due"])
-        if not due or now > due:
+    for r in _reminders(con, now):
+        if r["at"] > now:
             continue
-        gate = max(t for t in (_parse(r["first_seen"]), _parse(r["changed_at"]), set_at, datetime.min) if t)
-        parts = service.split_course(r["course"])
-        for code, fire, title in fire_times(due, r["name"], st["reminders"]):
-            if fire > now or fire < gate:
-                continue
-            nid = f"dl:{r['id'][3:]}:{code}:{fire:%Y%m%d%H%M}"
-            body = f"{parts['short'] or r['course']} · {r['type']} · {_when(due)} 마감"
-            missed = (now - fire) > timedelta(minutes=C.MISSED_AFTER_MIN)
-            if push(nid, "deadline", r["id"], title, body, f"/?event={r['id']}", fire, missed, False):
-                added += 1
+        missed = (now - r["at"]) > timedelta(minutes=C.MISSED_AFTER_MIN)
+        if push(r["id"], "deadline", r["itemId"], r["title"], r["body"], f"/?event={r['itemId']}", r["at"], missed, False):
+            added += 1
     return added
 
 
@@ -190,21 +209,22 @@ def _deliver_changes(con: sqlite3.Connection, push: Push, now: datetime) -> int:
     return added
 
 
-def _deliver_failures(push: Push, run_list: list[dict]) -> int:
+def _deliver_failures(push: Push, run_list: list[dict], since: Optional[str] = None) -> int:
     if not run_list:
         return 0
     s = R.failure_streak(run_list)
     if s["count"] == 0 or not s["since"]:
         return 0
     added = 0
+    since = since or s["since"]
     ok = f" · 마지막 성공 {s['lastOkAt'][:16].replace('T', ' ')}" if s["lastOkAt"] else ""
     if s["lastCode"] == C.EXIT_LOGIN:
-        if push(f"dl-sys:login:{s['since']}", "system", None, "e클래스 로그인이 필요합니다",
+        if push(f"dl-sys:login:{since}", "system", None, "e클래스 로그인이 필요합니다",
                 f"자동 재로그인이 되지 않았습니다 — 수집 원천에서 '로그인 창 열기'로 한 번 로그인하세요{ok}",
                 "/settings/sources", None, False, False):
             added += 1
     if s["count"] >= C.FAILURE_STREAK_WARN:
-        if push(f"dl-sys:streak:{s['since']}", "system", None, f"e클래스 수집이 {s['count']}회 연속 실패했습니다",
+        if push(f"dl-sys:streak:{since}", "system", None, f"e클래스 수집이 {s['count']}회 연속 실패했습니다",
                 f"{s['lastError'] or '원인 불명'}{ok}", "/settings/sources", None, False, False):
             added += 1
     return added

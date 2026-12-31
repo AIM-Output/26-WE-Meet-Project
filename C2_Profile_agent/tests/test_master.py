@@ -3,7 +3,9 @@ import copy
 
 from conftest import MASTER, write_master
 
-from student import master
+import pytest
+
+from student import jobs, master, master_crawl
 from student.master_crawl import build_departments, parse_selects
 
 PAGE = """<select name="x" id="ctl00_ctl00_ContentPlaceHolder1_PageContent_ddl_sch_COLL">
@@ -69,6 +71,52 @@ def test_entries_and_find(db):
     assert master.find("99999999") is None
     assert master.find_by_names("AI융합대학", "인공지능학부")["deptCode"] == "30001265"
     assert master.find_by_names(None, "컴퓨터공학과")["collegeCode"] == "30000088"
+
+
+def _page(coll: str = "", dept: str = "") -> str:
+    box = '<select id="x_ddl_sch_{}"><option value="">선택하세요</option>{}</select>'
+    return box.format("COLL", coll) + box.format("DEPT", dept)
+
+
+COLLEGES = _page('<option value="30001229">AI융합대학</option><option value="30000088">공과대학</option><option value="30000999">옛 대학</option>')
+AI = _page(dept='<option value="30001265">인공지능학부</option><option value="30001300">새 학과</option>')
+ENGINEERING = _page(dept='<option value="30000150">컴퓨터공학과</option>')
+
+
+@pytest.fixture
+def site(monkeypatch):
+    """교육과정검색 흉내 — 단과대 코드마다 화면 하나 ('' = 첫 화면). 옛 대학은 원래 학과가 없다."""
+    pages = {"": COLLEGES, "30001229": AI, "30000088": ENGINEERING, "30000999": _page()}
+    monkeypatch.setattr(master_crawl, "Http", lambda: type("Http", (), {
+        "get": lambda self, url: pages[url.split("aColl=")[1] if "aColl=" in url else ""]})())
+    return pages
+
+
+def _sync() -> tuple[dict, list]:
+    jobs._run_master(2026)
+    return jobs.state("master"), [e["path"] for e in master.entries() if not e.get("retired")]
+
+
+def test_missing_college_page_keeps_the_whole_list(db, site):
+    """단과대 하나의 화면이 오지 않으면 그만둔다 — 예전에는 그 단과대 학과가 모두 '없어진 학과'로 저장되고 '성공'이라 했다 (2026-12-31)."""
+    before = [e["path"] for e in master.entries()]
+    for broken in ("<html>점검 중</html>", ""):
+        site["30000088"] = broken
+        st, paths = _sync()
+        assert st["ok"] is False and "공과대학" in st["error"] and paths == before
+    site["30000088"] = ENGINEERING
+    st, paths = _sync()
+    assert st["ok"] and "AI융합대학 › 새 학과" in paths and "공과대학 › 컴퓨터공학과" in paths
+
+
+def test_empty_college_keeps_its_old_departments(db, site):
+    """화면은 왔는데 학과 칸만 비었다 — 있던 학과는 그대로 두고 다른 단과대는 새로 받는다. 전부 비었으면(새 학년도 자료가 아직 없음) 저장하지 않는다."""
+    site["30000088"] = _page()
+    st, paths = _sync()
+    assert st["ok"] and "공과대학 › 컴퓨터공학과" in paths and "AI융합대학 › 새 학과" in paths
+    site["30001229"] = _page()
+    st, after = _sync()
+    assert st["ok"] is False and after == paths
 
 
 def test_merge_retired_keeps_old_codes():
@@ -208,13 +256,13 @@ def test_old_lines_still_resolve_by_code(db, set_status):
 
 
 def test_past_becomes_old_as_years_pass(db, set_status, monkeypatch):
-    """past 는 '프로필에서 고를 수 있는 입학년도(올해부터 10개)' 안에 모집한 곳 — 해가 지나면 저절로 old 가 된다."""
+    """past 는 최근 10개 학년도 안에 모집한 곳 — 해가 지나면 저절로 old 가 된다."""
     from student import config as C
     write_master(DUPLICATES)
     set_status(FACTS)
     line = lambda: master.find("30000316")                          # noqa: E731  2023학년도까지 모집
     assert (line()["status"], line()["until"]) == ("past", 2023)
-    monkeypatch.setattr(C, "current_year", lambda: 2032)             # 고를 수 있는 입학년도 2023~2032
+    monkeypatch.setattr(C, "current_year", lambda: 2032)             # 기본 목록에 남는 학년도 2023~2032
     assert line()["status"] == "past"
     monkeypatch.setattr(C, "current_year", lambda: 2033)             # 2024~2033
     assert (line()["status"], line()["until"], line()["why"]) == ("old", 2023, "closed")

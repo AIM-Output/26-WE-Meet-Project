@@ -162,7 +162,7 @@ def test_user_makeup_add_delete(db):
         service.add_makeup(db, {"courseId": "74245", "date": "2026-10-17", "periods": [3]}, now=NOW)
     with pytest.raises(service.Conflict):                                   # 학교 보강일과 같은 날
         service.add_makeup(db, {"courseId": "74245", "date": "2026-12-09", "periods": [3]}, now=NOW)
-    with pytest.raises(service.Invalid):
+    with pytest.raises(service.Invalid, match="하루에 두 번 모여도 출결은 1회로"):           # '두 번 추가'하라던 안내는 두 번째에서 막혔다
         service.add_makeup(db, {"courseId": "74245", "date": "2026-10-24", "periods": [1, 3]}, now=NOW)
     service.patch_session(db, res["id"], {"attendance": "absent"}, now=NOW)
     service.delete_makeup(db, res["id"], now=NOW)
@@ -170,6 +170,32 @@ def test_user_makeup_add_delete(db):
     school = [s for s in view(db)["sessions"] if s["origin"] == "school"][0]["id"]
     with pytest.raises(service.NotFound):
         service.delete_makeup(db, school)
+
+
+def test_same_weekday_makeup_day_is_edited_as_one(db):
+    """12/10(목) = 9/24(목)의 학교 보강일 (2026-12-31) — 한 줄이고, 고치면 예전에 다른 자리에 적은 기록이 되살아나지 않는다."""
+    setup(db)
+    after = NOW.replace(month=12, day=30)
+    see = lambda: service.course_view(db, "2026-2", "74261", after)                 # noqa: E731
+    day = lambda: [s for s in see()["sessions"] if s["date"] == "2026-12-10"]        # noqa: E731
+    for sid in ("cl:74261:2026-12-10", "cl:74261:2026-12-10:mk"):                      # 예전 판에서 두 줄에 따로 적은 결석
+        db.execute("INSERT INTO marks(id, semester, course_id, date, attendance, updated_at) VALUES (?, '2026-2', '74261', "
+                   "'2026-12-10', 'absent', '')", (sid,))
+    assert [s["attendance"] for s in day()] == ["absent"] and see()["summary"]["absentCount"] == 1
+    total, mk = see()["summary"]["totalCount"], day()[0]["id"]
+    res = service.patch_session(db, mk, {"attendance": "present"}, now=after)
+    assert res["session"]["attendance"] == "present" and res["course"]["summary"]["absentCount"] == 0
+    res = service.patch_session(db, mk, {"state": "canceled"}, now=after)              # 휴강 한 번이면 그날이 빠진다
+    assert res["course"]["summary"]["totalCount"] == total - 1 and [s["state"] for s in day()] == ["canceled"]
+    res = service.patch_session(db, mk, {"state": "scheduled"}, now=after)
+    assert res["course"]["summary"]["totalCount"] == total and day()[0]["attendance"] == "present"
+    res = service.patch_session(db, "cl:74261:2026-12-10", {"attendance": "late"}, now=after)      # 합친 정규 회차 id 로도 찾는다
+    assert res["session"]["id"] == mk and res["session"]["attendance"] == "late"
+    service.patch_session(db, mk, {"attendance": None}, now=after)
+    assert day()[0]["attendance"] is None and not db.execute("SELECT 1 FROM marks WHERE date = '2026-12-10'").fetchone()
+    service.set_default_present(db, True, now=after)                                   # 기본값은 한 번만 적는다
+    assert db.execute("SELECT COUNT(*) FROM marks WHERE course_id = '74261' AND date = '2026-12-10'").fetchone()[0] == 1
+    assert day()[0]["filledBy"] == "default"
 
 
 def test_patch_course_settings_and_adjust(db):
@@ -236,6 +262,34 @@ def test_semester_override_and_missing_f1(db):
                                                                  "2026-10-09": "fixed"}
     with pytest.raises(service.Invalid):
         service.set_semester(db, "2026-2", {"start": "2026-12-01", "end": "2026-09-01"})
+
+
+def test_semester_dates_need_the_right_year(db):
+    """2026-12-31 — 날짜 칸에 해를 '26'으로 치면 0026년. 2000년어치 회차를 만드느라 화면이 멈췄다."""
+    setup(db)
+    for body in ({"start": "0026-09-01"}, {"end": "2062-12-21"}, {"start": "2025-09-01"}, {"start": "2027-09-01", "end": "2027-12-21"}):
+        with pytest.raises(service.Invalid, match="연도를 확인해 주세요"):
+            service.set_semester(db, "2026-2", body)
+    service.set_semester(db, "2026-2", {"start": "2026-08-24", "end": "2027-01-15"})      # 일찍 열고 늦게 끝나는 학사력은 된다
+    assert view(db)["sessions"][0]["date"] == "2026-08-24"
+    service.set_semester(db, "2026-W", {"start": "2026-12-23", "end": "2027-02-10"})      # 겨울 계절학기는 다음 해까지
+    # 예전 판에서 이미 저장한 값은 없는 셈 치고 학사일정대로
+    db.execute("UPDATE semesters SET user_start = '0026-09-01', user_end = NULL WHERE id = '2026-2'")
+    sem = service.overview(db, "2026-2", now=NOW)["semester"]
+    assert (sem["start"], sem["startSource"], sem["end"]) == ("2026-09-01", "academic", "2026-12-21")
+    service.set_semester(db, "2026-2", {"end": "2026-12-18"})                             # 다른 칸을 고칠 때 그 값에 걸리지 않는다
+    assert service.overview(db, "2026-2", now=NOW)["semester"]["end"] == "2026-12-18"
+
+
+def test_course_missing_from_the_eclass_list(db):
+    """2026-12-31 — 수강을 취소한 과목이 말없이 계속 세졌다. e클래스 목록에서 빠지면 카드가 '계산에서 빼기'를 권한다."""
+    now_list = [{**c, "semester": "2026-2"} for c in ECLASS]
+    assert service.overview(db, eclass=now_list, now=NOW)["notListed"] == []
+    service.add_manual_course(db, {"name": "특강"}, semester="2026-2", now=NOW)
+    o = service.overview(db, eclass=now_list[:1], now=NOW)
+    assert o["notListed"] == ["74261"] and len(o["courses"]) == 3                        # 저절로 빼지는 않는다 · 수기 과목은 묻지 않는다
+    for eclass in (None, [], [{**ECLASS[0], "id": "90001", "semester": "2026-W"}]):     # 목록을 못 읽었거나 다음 학기로 바뀐 것은 취소가 아니다
+        assert service.overview(db, "2026-2", eclass=eclass, now=NOW)["notListed"] == []
 
 
 def test_period_map_edit_changes_times(db):
@@ -312,6 +366,37 @@ def test_import_job_pipeline(db):
     assert service.course_view(db, "2026-2", "74245", NOW)["timetable"]["filledBy"] == "auto"
     assert jobs.start_import("2026-2", [])["error"]
     assert notices.load()["available"]
+
+
+def test_import_offline_stops_at_once(db, monkeypatch):
+    """2026-12-31 — 인터넷이 끊겨 있으면 과목마다 13초씩 기다린 끝에 '0/7과목을 찾았습니다'로 끝났다."""
+    import urllib.error
+    from attendance import timetable
+    service.sync_courses(db, "2026-2", ECLASS)
+    targets = service.import_targets(db, "2026-2")
+    db.commit()
+    tried = []
+
+    class Offline:
+        def open(self, req, timeout=0):
+            tried.append(req.full_url)
+            raise urllib.error.URLError(OSError(11001, "getaddrinfo failed"))
+    monkeypatch.setattr(timetable.urllib.request, "build_opener", lambda *a: Offline())
+    monkeypatch.setattr(timetable.time, "sleep", lambda s: None)
+    st = jobs.start_import("2026-2", targets, 3, background=False)
+    assert st["ok"] is False and st["error"] == "학교 시간표에 연결하지 못했습니다 — 인터넷 연결을 확인하고 잠시 뒤 다시 시도하세요"
+    assert len(tried) == 3                                                                # 한 번의 조회와 다시 시도 두 번뿐
+    assert view(db)["timetable"]["status"] is None                                        # 과목은 건드리지 않는다
+
+
+def test_import_failure_text_has_no_error_words(db):
+    class Broken:
+        def search(self, name):
+            raise MemoryError("0x7ff")
+    db.commit()
+    jobs._begin("2026-2")
+    jobs._run("2026-x-y", ECLASS, 1, Broken())
+    assert jobs.state()["error"] == "시간표를 가져오지 못했습니다 — 잠시 뒤 다시 시도하거나 요일·교시를 직접 넣어 주세요"
 
 
 # ── 종강 (F3-R18, 2026-11-27) ──

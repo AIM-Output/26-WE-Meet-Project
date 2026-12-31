@@ -14,6 +14,7 @@
   ① 수강 기록   사용자가 뺀 과목 · 포기·취소·철회·W(수강하지 않은 것) · 성적이 아직 없는 과목을 먼저 뺀다
   ② 재수강      같은 과목(학수번호, 없으면 과목명+학점)을 여러 번 들었으면 **마지막 수강분만** 인정한다 —
                 「교학규정」: 재수강하면 재수강 성적과 상관없이 원래 취득한 학점은 무효. 마지막이 F 면 0학점이다.
+                학수번호 없이 직접 넣은 과목은 이름·학점이 같은 가져온 과목과 같은 과목이다 (2026-12-31, _twin_key).
                 둘 다 인정되는 과목(같은 번호로 반복 이수)이면 사용자가 '넣기'(keepByUser)로 살린다.
   ③ 취득 여부   F·NP·U 는 취득하지 못한 것
   ④ 영역 배정   사용자 지정 > 교과구분 매핑. 못 하면 미분류 (F2-R23)
@@ -54,6 +55,17 @@ def course_key(c: dict) -> str:
 
 def _when(c: dict) -> tuple:
     return (int(c.get("year") or 0), SEM_ORDER.get(str(c.get("semester") or ""), 0))
+
+
+def _twin_key(c: dict, imported: list[dict]) -> str:
+    """학수번호 없이 직접 넣은 과목의 열쇠 — 이름·학점이 같은 가져온 과목의 것 (2026-12-31 — 먼저 넣어 두고 나중에 가져오면 두 번 세었다).
+    이름이 같은 다른 과목이 여럿이면(학수번호가 다름) 같은 학기에 들은 것만 보고, 그래도 어느 것인지 모르면 묶지 않는다."""
+    mine = course_key(c)
+    if c.get("source") != "manual" or not mine.startswith("name:"):
+        return mine
+    same = [o for o in imported if course_key({**o, "code": None}) == mine]
+    keys = {course_key(o) for o in [o for o in same if _when(o) == _when(c)] or same}
+    return keys.pop() if len(keys) == 1 else mine
 
 
 def not_taken(c: dict) -> Optional[str]:
@@ -165,9 +177,10 @@ def calculate(courses: list[dict], ruleset: Optional[dict], certs: Optional[dict
             c["excluded"], c["excludedReason"] = True, why
     # ② 재수강 — 마지막 수강분만 인정 (원취득 학점 무효). 사용자가 '넣기'로 살린 과목은 겨루지 않는다
     groups: dict[str, list[dict]] = {}
+    imported = [c for c in real if c.get("source") == "hakstd"]
     for c in real:
         if not c["excluded"] and not c.get("keepByUser"):
-            groups.setdefault(course_key(c), []).append(c)
+            groups.setdefault(_twin_key(c, imported), []).append(c)
     for grp in groups.values():
         if len(grp) < 2:
             continue

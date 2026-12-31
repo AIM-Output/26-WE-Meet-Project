@@ -178,3 +178,66 @@ def test_sync_processes_only_same_executable_dir(monkeypatch):
           f"  333 {mine}/python -X utf8 -m eclass status\n")
     monkeypatch.setattr(jobs.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=ps))
     assert jobs._sync_processes() == [222]
+
+
+# ---------------------------------------------------------------- 버튼 ↔ 예약 실행 · 학생에게 보이는 글 (2026-12-31)
+
+@pytest.mark.parametrize("source", ["button", "manual"])
+def test_failed_button_run_does_not_use_up_the_slot(source):
+    """켜자마자 누른 수집이 인터넷 때문에 실패했다 — 그 주기의 예약 수집은 그대로 돈다."""
+    now = datetime(2026, 9, 28, 14, 30)
+    pressed = {"started_at": "2026-09-28T14:10:00", "exit_code": 4, "source": source}
+    assert schedule.decide(now, 4, [pressed])["run"]
+    assert not schedule.decide(now, 4, [{**pressed, "exit_code": 0}])["run"]
+    assert not schedule.decide(now, 4, [pressed, {"started_at": "2026-09-28T12:00:05", "exit_code": 4, "source": "schedule"}])["run"]
+
+
+@pytest.fixture()
+def button(state, monkeypatch):
+    """'지금 수집' 버튼 — 수집은 띄우지 않고, 도는 프로세스가 하나 보이는 상태."""
+    from eclass import jobs
+    started = []
+    monkeypatch.setattr(jobs, "problem", lambda: None)
+    monkeypatch.setattr(jobs, "_sync_processes", lambda: [4321])
+    monkeypatch.setattr(jobs, "_run_sync", lambda: started.append(1))
+    monkeypatch.setattr(jobs, "_sync", {"running": False, "started_at": None, "finished_at": None, "exit_code": None})
+    return jobs, started
+
+
+def test_button_works_while_a_scheduled_run_only_waits(button):
+    """재시도를 기다리며 쉬는 예약 실행도 프로세스 목록에는 있다 — 그동안(최대 45분) 버튼이 막혀 있었다."""
+    jobs, started = button
+    R.set_retry(2, datetime(2099, 1, 1), "schedule", None)
+    st = jobs.start_sync()
+    assert "already_running" not in st and st["error"] is None and st["running"]
+
+
+def test_button_during_a_real_run_says_so_plainly(button):
+    jobs, started = button
+    st = jobs.start_sync()
+    assert st["already_running"] and not started
+    assert st["error"] == "e클래스를 지금 가져오고 있습니다. 끝나면 화면이 저절로 바뀝니다."
+
+
+def test_unexpected_errors_are_told_in_plain_words(state, db, monkeypatch):
+    """error 는 '연속 실패' 알림에 그대로 나온다 — 원문은 detail 에 따로 남긴다."""
+    from eclass import collect, reconcile, runner
+
+    def broken(*args, **kw):
+        raise ValueError("'C:\\Users\\me\\data' is not in the subpath of 'D:'")
+    monkeypatch.setattr(collect, "run", broken)
+    rec = runner.run_once("button")
+    assert rec["exit_code"] == C.EXIT_ERROR and rec["error"] == "가져오는 중에 문제가 생겼습니다 — 잠시 뒤 다시 시도해 주세요"
+    assert rec["detail"].startswith("ValueError: ")
+    monkeypatch.setattr(collect, "run", lambda **kw: collect.Result(0, {}, full=True))
+    monkeypatch.setattr(reconcile, "apply", broken)
+    rec = runner.run_once("button")
+    assert rec["error"] == "가져온 과제를 저장하지 못했습니다 — 잠시 뒤 다시 시도해 주세요" and "subpath" in rec["detail"]
+
+
+def test_login_window_without_internet_says_so(state, monkeypatch):
+    from eclass import jobs
+    monkeypatch.setattr(C, "run_group", lambda *a, **kw: 3)
+    monkeypatch.setattr(jobs, "_login", {})
+    jobs._run_login(False)
+    assert jobs.login_state()["error"] == "학교 로그인 화면에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요."

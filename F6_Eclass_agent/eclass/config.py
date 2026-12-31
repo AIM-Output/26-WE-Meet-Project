@@ -37,6 +37,7 @@ from calendar_core import terms  # noqa: E402
 DATA_DIR = Path(os.environ.get("F6_DATA_DIR") or ROOT / "data").resolve()
 STATE_DIR = Path(os.environ.get("F6_STATE_DIR") or ROOT / "state").resolve()
 MANIFEST_FILE = DATA_DIR / "manifest.json"          # 내려받은 파일·글 목록 (재실행 시 건너뛰기, F6-R06)
+POSTS_CHECKED_FILE = DATA_DIR / "posts_checked.json"    # 글마다 마지막으로 다시 읽은 때 — manifest 가 바뀌면 F3·F4·F5 가 전부 다시 훑어서 거기 적지 않는다
 COURSES_FILE = DATA_DIR / "courses.json"            # 과목·활동 목록 — e클래스 '나의 강의실'에 지금 있는 것(이번 학기)만
 PAST_COURSES_FILE = DATA_DIR / "courses_past.json"  # 이번 수집에서 함께 본 '방금 끝난 학기'의 과목·활동 (TERM_GRACE_DAYS)
 ASSIGNMENTS_FILE = DATA_DIR / "assignments.json"    # 과제 전체 (설명·첨부·제출/채점 상태)
@@ -80,7 +81,9 @@ ALLOWED_EXT = {
     ".c", ".cpp", ".h", ".py", ".java", ".ipynb",
 }
 MAX_FILE_MB = 100               # 파일 하나당 최대 용량 — 대용량 미디어 차단
+DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000     # 파일 하나를 받는 데 주는 시간 — 화면 요청(60초)과 같게 두면 느린 회선에서 큰 파일이 매번 끊긴다 (2026-12-31)
 ATTACHMENT_FAILURE_LIMIT = 3    # 한 실행에서 반복 첨부 실패는 여기까지만, 나머지는 다음 수집으로 보류
+BUSY_PAGE_LIMIT = 1             # 같은 종류의 화면이 이 횟수보다 더 이어서 서버 오류(5xx)면 그 화면만 건너뛴다 — 고장 난 화면이 모든 수집을 막지 않게
 
 # 파일 자료로 취급하는 활동 모듈 (/mod/<이름>/view.php)
 RESOURCE_MODULES = {"resource", "folder", "ubfile"}
@@ -90,6 +93,11 @@ RESOURCE_MODULES = {"resource", "folder", "ubfile"}
 # 영어 강의에서 교수가 영어로 이름 붙인 공지 게시판('Notice' · 'Announcements')도 (2026-12-03 G7)
 BOARD_INCLUDE = ("공지", "자료", "notice", "announcement")
 BOARD_MAX_POSTS = 30            # 게시판당 최근 글 수 (목록 첫 페이지)
+# 이미 받은 글 다시 읽기 — 교수가 같은 글에서 시험 날짜를 고쳐도 게시판 목록에는 표시가 없다 (F6-R06, 2026-12-31).
+# 요청 간격은 그대로라 한 번에 많아야 12초 — 방금 본 글은 건너뛰어 보통은 몇 개뿐이다
+RECHECK_DAYS = 14               # 이번 학기 과목의 최근 이 날수 안에 올라온 글만
+RECHECK_MAX_POSTS = 8           # 수집 한 번에 이만큼까지 (오래 안 본 것부터)
+RECHECK_HOURS = 6               # 이 시간 안에 읽은 글은 다시 읽지 않는다
 
 # ── 학기 (전역 결정 G8 · F6-R60~R65) ──
 # e클래스 '나의 강의실'은 종강 며칠 뒤 새 학기(계절학기) 목록으로 통째로 바뀐다. 지난 학기 과목은 목록에서 빠져도 주소로는 그대로 열린다
@@ -105,6 +113,7 @@ CARRY_DAYS = 14
 VIDEO_MODULES = {"vod"}
 VOD_PROGRESS_URL = f"{BASE_URL}/report/ubcompletion/user_progress.php?id={{course_id}}"
 VOD_DONE_PERCENT = 90           # 요구시간을 못 읽으면 이 진도율(%)부터 시청 완료 — 전남대 출석인정 요구시간은 길이의 90%
+VOD_UNKNOWN = "시청 확인 불가"    # 진도 현황에서 이 동영상을 찾지 못한 회차의 상태 — 원장은 전에 확인한 '시청 완료'를 이것으로 덮지 않는다
 
 # 그 외 모듈은 전부 스킵된다. 특히:
 #   ubcontent / econtent        … 다른 동영상 모듈 — 제목·링크만 courses.json 에 기록

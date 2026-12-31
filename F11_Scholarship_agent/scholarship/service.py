@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from typing import Any, Callable, Optional
 
 from . import config as C
-from . import attachments, match, registry, store
+from . import attachments, match, registry, runner, store
 from .textutil import days_until, semester_of, to_date
 
 # 'approved' 는 값만 예전 그대로 둔 '신청 예정' — 사용자가 고른다. 마감 D-3·D-1 알림 · 마감 뒤 '신청하셨나요?' 대상 (notify)
@@ -31,7 +31,7 @@ class Invalid(ValueError):
 
 
 _refresh_lock = threading.Lock()
-_STALE = "SELECT * FROM notices WHERE dup_of IS NULL AND (req IS NULL OR extract_ver < ?)"
+_STALE = "SELECT * FROM notices WHERE req IS NULL OR extract_ver < ?"        # 묶여서 안 보이는 글도 — 묶음은 읽은 마감을 보고 정한다
 
 
 def _build(row: sqlite3.Row) -> dict:
@@ -48,10 +48,21 @@ def _rebuild(con: sqlite3.Connection, row: sqlite3.Row) -> dict:
     return req
 
 
+def stale(con: sqlite3.Connection) -> bool:
+    """다시 읽을 공지가 있는가 — 규칙 판이 바뀐 뒤 처음."""
+    return con.execute(f"{_STALE} LIMIT 1", (C.EXTRACT_VERSION,)).fetchone() is not None
+
+
 def refresh(con: sqlite3.Connection) -> int:
     """규칙 판(EXTRACT_VERSION)이 바뀐 뒤 처음 부를 때 판이 낮은 공지를 한꺼번에 다시 뽑아 둔다 — 한 번에 한 요청만,
-    0.3초마다 저장 (store.refresh_stale, 2026-11-23 — 대외활동에서 'database is locked' 가 난 구조를 장학도 같이 고침)."""
-    return store.refresh_stale(con, _STALE, (C.EXTRACT_VERSION,), _rebuild, _refresh_lock)
+    0.3초마다 저장 (store.refresh_stale, 2026-11-23 — 대외활동에서 'database is locked' 가 난 구조를 장학도 같이 고침).
+    마감을 새로 읽었으므로 같은 글 묶음도 다시 짓는다."""
+    n = store.refresh_stale(con, _STALE, (C.EXTRACT_VERSION,), _rebuild, _refresh_lock)
+    if n:
+        store.regroup(con)
+        store.touch(con)
+        con.commit()
+    return n
 
 
 def _req(con: sqlite3.Connection, row: sqlite3.Row) -> dict:
@@ -124,8 +135,8 @@ def evaluate(con: sqlite3.Connection, profile: Optional[dict], today: Optional[d
     states = store.states(con)
     baseline = store.get_meta(con, "baseline_at")
     out = []
-    for row in store.notice_rows(con):
-        if row["dup_of"] or row["source"] not in on:
+    for row in store.notice_rows(con, (today - timedelta(days=C.SHOW_DAYS)).isoformat()):
+        if row["source"] not in on:
             continue
         if row["source"] in mine and mine[row["source"]] and mine[row["source"]] not in row["source_name"]:
             continue
@@ -156,6 +167,7 @@ def overview(con: sqlite3.Connection, profile: Optional[dict], today: Optional[d
                     "campus": registry.campus_of(profile), "fields": registry.fields_of(profile)},
         "updatedAt": store.get_meta(con, "updated_at"), "lastOkAt": store.get_meta(con, "last_ok_at"),
         "catalogAt": store.get_meta(con, "catalog_at"), "baselineAt": store.get_meta(con, "baseline_at"),
+        "broken": broken_sources(con, profile),
     }
 
 
@@ -266,6 +278,25 @@ def _won(s: Optional[str]) -> int:
 
 # ── 원천 ────────────────────────────────────────────────────
 
+def _collected(con: sqlite3.Connection, profile: Optional[dict]) -> list[dict]:
+    """지금 읽는 원천 — 켜져 있고(내 소속은 홈페이지를 아는 것만) 게시판이 있는 것."""
+    return [{**r, "name": (registry.homepage(r.get("level", "dept"), profile) or {}).get("listedAs", "") + " 공지"
+             if r["kind"] == "profile_board" else r["name"]}
+            for r in registry.collectable(registry.resolve(profile, store.overrides(con)))
+            if r["kind"] != "profile_board" or registry.homepage(r.get("level", "dept"), profile)]
+
+
+def broken_sources(con: sqlite3.Connection, profile: Optional[dict]) -> list[dict]:
+    """며칠째 못 읽고 있는 원천 — 목록 위 안내와 알림 한 번 (store.broken_sources)."""
+    return store.broken_sources(con, _collected(con, profile))
+
+
+def fresh_sources(con: sqlite3.Connection, profile: Optional[dict], asked: dict[str, str]) -> list[str]:
+    """다음 수집을 기다리지 않고 바로 읽을 원천 — 방금 켠 것 · 소속이 바뀐 내 단과대학·학과 (runner.fresh_sources)."""
+    return runner.fresh_sources(registry.collectable(registry.resolve(profile, store.overrides(con))), store.source_rows(con),
+                                lambda r: (registry.homepage(r.get("level", "dept"), profile) or {}).get("homepage"), asked)
+
+
 def source_rows(con: sqlite3.Connection, profile: Optional[dict]) -> list[dict]:
     srows = store.source_rows(con)
     out = []
@@ -349,7 +380,20 @@ def add_todo(con: sqlite3.Connection, nid: str, index: int, profile: Optional[di
 
 # ── 타일·브리핑 ─────────────────────────────────────────────
 
+_summary: dict = {"key": None, "value": None}
+
+
 def status_summary(con: sqlite3.Connection, profile: Optional[dict], today: Optional[date] = None) -> dict:
+    """타일 숫자 — 1분마다 불리므로 저장된 것·프로필·날짜가 그대로면 지난번 답을 다시 쓴다 (공지 전부를 다시 판정하지 않는다)."""
+    today = today or date.today()
+    refresh(con)
+    key = (str(C.DB_PATH), store.stamp(con), today, json.dumps(profile, sort_keys=True, ensure_ascii=False, default=str))
+    if _summary["key"] != key:
+        _summary.update(value=_status_summary(con, profile, today), key=key)
+    return dict(_summary["value"])
+
+
+def _status_summary(con: sqlite3.Connection, profile: Optional[dict], today: date) -> dict:
     items = [i for i in evaluate(con, profile, today) if i["kind"] == "notice"]
     open_ = [i for i in items if i["verdict"] in ("eligible", "needs_review")]
     soon = [i for i in open_ + [i for i in items if i["progress"] == "approved"]

@@ -3,10 +3,14 @@
 아래 세 개는 실제로 수집된 공지의 본문이다(F6_Eclass_agent/data). 규칙을 고칠 때 이 세 개가 계속
 맞는지 먼저 본다 — 시험 날짜를 틀리는 것이 이 기능의 가장 큰 실패다.
 """
+import json
+import os
+import time
 from datetime import date
 
 import pytest
 
+from exams import config as C
 from exams import notices
 
 from conftest import make_eclass  # noqa: E402
@@ -315,3 +319,374 @@ def test_load_without_manifest(db):
     notices._cache.update(key=None, value=None)
     out = notices.load(today=date(2026, 9, 30))
     assert out["available"] is False and out["byCourse"] == {}
+
+
+# ---------------------------------------------------------------- 배포 전 점검에서 틀리게 읽던 것 (2026-12-31)
+#   공지는 과목마다 교수·조교가 저마다의 모양으로 적는다 — 아래 표는 흔한 모양을 모은 것이다.
+
+@pytest.mark.parametrize("line,expected", [
+    ("일시: 12월 17일(목) 오후 3:00 ~ 4:15", ("15:00", "16:15")),          # 03:00 으로 읽었다
+    ("일시: 12월 17일(목) 오후 2:30", ("14:30", "")),
+    ("일시: 12월 17일(목) 저녁 7:00", ("19:00", "")),
+    ("일시: 12월 17일(목) 6:00 PM", ("18:00", "")),
+    ("일시: 12월 17일(목) PM 6:00", ("18:00", "")),
+    ("일시: 12월 17일(목) 7:30 PM - 9:00 PM", ("19:30", "21:00")),
+    ("일시: 12월 17일(목) 3:00 ~ 4:15", ("15:00", "16:15")),               # 말이 없는 1~6시대는 오후다 ('3시' 와 같다)
+    ("일시: 12월 17일(목) 03:00 ~ 04:15", ("15:00", "16:15")),
+    ("일시: 12월 17일(목) 오전 9:00 ~ 1:00", ("09:00", "13:00")),
+    ("일시: 12월 17일(목) 오전 11시부터 1시까지", ("11:00", "13:00")),
+    ("일시: 12월 17일(목) 낮 12:00 ~ 1:15", ("12:00", "13:15")),
+    ("일시: 12월 17일(목) 오후 2시 반", ("14:30", "")),
+    ("일시: 12월 17일(목) 10~12시", ("10:00", "12:00")),
+    ("일시: 12월 17일(목) 오후 3~4시", ("15:00", "16:00")),
+    ("시험은 수업시간 (1시간 15분) 동안 봅니다", ("", "")),                 # 걸리는 시간이지 시각이 아니다
+    ("15:00 시작 (10:00 까지 짐 정리)", ("15:00", "")),                    # 끝 시각이 아니다
+    # 그대로여야 하는 것
+    ("일시: 12월 17일(목) 13:30", ("13:30", "")),
+    ("일시: 12월 17일(목) 09:00", ("09:00", "")),
+    ("일시: 12월 17일(목) 07:30", ("07:30", "")),
+    ("일시: 12월 17일(목) 18:00 ~ 19:30", ("18:00", "19:30")),
+    ("응시: 12월 17일(목) 00:00 ~ 23:59", ("00:00", "23:59")),
+])
+def test_times_as_professors_write_them(line, expected):
+    assert notices.times_in(line) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "일시: 2026. 12. 17. 목요일 10:00",                      # '목요일'만 보고 다음 목요일(12/3)을 잡았다
+    "일시: 2026.12.17(목) 10:00",
+    "일시: 2026-12-17 목요일 10:00",
+    "일시: 2026/12/17 목요일 10:00",
+    "일시: 2026년 12월 17일(목) 10:00",
+    "일시: 26.12.17(목) 10:00",
+    "일시: 12. 17. 목요일 10:00",
+    "일시: 12.17.(목) 10:00",
+    "일시: 12-17 목요일 10:00",
+    "일시:12/17(목) 10:00",
+    "일시: 12. 17. 10:00",
+    "일시: 17일(목) 10:00",
+    "기말고사 12.17 10:00",
+    "기말고사(12.17) 10:00 시작",
+])
+def test_dates_as_professors_write_them(text):
+    exams, _ = found("기말고사 안내", text, posted="2026-12-01")
+    assert [(e["type"], e["date"], e["time"]) for e in exams] == [("final", "2026-12-17", "10:00")]
+
+
+def test_dotted_date_in_a_title_and_before_the_verb():
+    for title, body in (("기말고사(12.17) 안내", "공7-223 에서 봅니다."), ("기말고사 안내", "기말고사는 12.17에 봅니다")):
+        exams, _ = found(title, body, posted="2026-12-01")
+        assert [(e["type"], e["date"]) for e in exams] == [("final", "2026-12-17")], title
+
+
+@pytest.mark.parametrize("line", [
+    "교재 5.1절부터 8.4절까지 공부하세요", "교재 5.1 ~ 8.4", "Chapter 9.1 ~ 11.3", "3.2절 위주로 출제",
+    "중간고사 평균 5.3 / 표준편차 2.1", "학점은 4.5 만점입니다", "5.1 일반화", "3.2 수학적 귀납법", "2/3 이상 출석한 학생만",
+])
+def test_section_numbers_and_scores_are_not_dates(line):
+    """'교재 5.1절부터' 를 5월 1일 시험으로 읽었다 — 학기가 바뀌면 그 날짜가 범위 안에 든다."""
+    assert notices.dates_in(line, date(2026, 4, 20)) == ([], False)
+    assert found("기말고사 안내", "기말고사 출제: " + line, posted="2026-04-20")[0] == []
+
+
+def test_a_past_year_in_the_date_is_not_moved_to_this_year():
+    assert found("기말고사 기출", "기말고사 2025. 12. 16. 화요일 문제입니다", posted="2026-12-01")[0] == []
+
+
+def test_weekday_words():
+    monday = date(2026, 12, 7)
+    assert notices.dates_in("다다음 주 수요일", monday) == ([date(2026, 12, 23)], True)
+    assert notices.dates_in("매주 목요일", monday) == ([], False)
+    assert notices.dates_in("31일(화)", monday) == ([], False)            # 맞는 날이 없으면 옆의 요일로 대신 잡지 않는다
+    exams, _ = found("퀴즈 안내", "퀴즈는 목요일 15:00 공7-223", posted="2026-12-07")
+    assert exams[0]["status"] == "review"                                  # 요일만으로는 어느 주인지 모른다
+
+
+FINAL = "\n기말고사는 12월 17일(목) 10:00 공7-223 에서 봅니다."
+
+
+@pytest.mark.parametrize("line", [
+    "기말고사 전 마지막 수업은 12월 10일(목)입니다.",
+    "마지막 수업은 12월 10일이며 기말고사 준비 자료를 나눠 드립니다.",
+    "12월 8일은 휴강입니다.",
+    "기말고사 대비 보강 일시: 12월 8일(화) 18:00",
+    "기말고사 문제풀이: 12월 10일(목)",
+    "질의응답: 12월 11일(금) 15:00",
+    "기말고사 질의응답 일정: 12월 11일(금) 15:00",
+    "기말고사 이후 성적 확인: 12월 22일",
+    "12월 15일(화)은 수업 없음",
+])
+def test_other_days_near_the_exam_are_not_the_exam(line):
+    """시험을 스쳐 말한 줄의 날짜 — 그 줄만 있으면 시험이 아니고, 시험 줄이 같이 있으면 그 날짜만 남는다."""
+    assert found("기말고사 관련 안내", line, posted="2026-12-01")[0] == []
+    exams, hints = found("기말고사 관련 안내", line + FINAL, posted="2026-12-01")
+    assert [(e["type"], e["date"], e["time"]) for e in exams] == [("final", "2026-12-17", "10:00")] and not hints
+
+
+def test_each_date_belongs_to_the_word_next_to_it():
+    exams, _ = found("시험 일정", "중간고사 10/22(목) 15:00, 기말고사 12/17(목) 10:00", posted="2026-09-29")
+    assert [(e["type"], e["date"], e["time"]) for e in exams] == [
+        ("midterm", "2026-10-22", "15:00"), ("final", "2026-12-17", "10:00")]
+    exams, _ = found("학기말 안내", "12월 10일 마지막 수업, 12월 17일 기말고사, 12월 22일 종강", posted="2026-12-01")
+    assert [(e["type"], e["date"]) for e in exams] == [("final", "2026-12-17")]
+    exams, _ = found("안내", "10월 22일(목) 중간고사 후 정상 수업합니다", posted="2026-10-13")
+    assert [(e["type"], e["date"]) for e in exams] == [("midterm", "2026-10-22")]
+
+
+@pytest.mark.parametrize("body", [
+    "중간고사 날짜를 10월 22일 → 10월 29일로 변경합니다.",
+    "중간고사: 10월 22일에서 10월 29일로 연기되었습니다.",
+    "10월 22일 예정이었던 중간고사를 10월 29일(목)에 봅니다.",
+    "중간고사가 10월 29일(기존 10월 22일)로 바뀌었습니다.",
+    "변경 전: 10월 22일(목) 15:00\n변경 후: 10월 29일(목) 15:00",
+    "중간고사는 일주일 미뤄 10월 29일(목)에 봅니다.",
+])
+def test_changed_date_keeps_only_the_new_one(body):
+    exams, hints = found("중간고사 일정 변경 안내", body, posted="2026-10-13")
+    assert [(e["type"], e["date"], e["moved"]) for e in exams] == [("midterm", "2026-10-29", True)] and not hints
+
+
+def test_extra_exam_is_not_the_final():
+    """추가시험·재시험은 일부 학생만 본다 — 기말고사를 그 날로 옮기지 않고 따로, 확인을 받아 넣는다."""
+    exams, _ = found("기말고사 추가시험(재시험) 안내", "일시: 12월 22일(화) 10:00\n장소: 공7-223", posted="2026-12-18")
+    assert [(e["type"], e["title"], e["date"], e["status"]) for e in exams] == [("etc", "추가시험", "2026-12-22", "review")]
+    # '재시험은 없습니다' 가 붙은 줄은 본시험 줄이다
+    exams, _ = found("기말고사 안내", "기말고사는 12월 17일(목) 10:00 이며 재시험은 없습니다", posted="2026-12-01")
+    assert [(e["type"], e["date"]) for e in exams] == [("final", "2026-12-17")]
+
+
+@pytest.mark.parametrize("title,body,kinds", [
+    ("기말고사 안내", "기말고사는 과제로 대체합니다.\n12월 18일(금) 23:59까지 올려 주세요.", {"final"}),
+    ("기말고사 대체 과제 안내", "제출 기한: 12월 18일(금)", {"final"}),
+    ("기말고사 안내", "이번 학기는 과제로 기말고사를 대체합니다. 기한은 12월 18일입니다.", {"final"}),
+    ("기말고사 안내", "시험은 보지 않습니다. 대신 12월 18일까지 보고서를 내세요.", {"final"}),
+    ("중간고사 취소 안내", "중간고사는 보지 않습니다. 과제로 대체합니다.", {"midterm"}),
+    ("중간고사 일정이 취소되었습니다", "", {"midterm"}),
+    ("평가 안내", "중간고사는 없습니다.", {"midterm"}),
+])
+def test_a_cancelled_or_replaced_exam_has_no_date(title, body, kinds):
+    exams, hints = found(title, body, posted="2026-12-01")
+    assert exams == [] and hints == []                      # 과제 마감일(12/18)을 시험일로 읽지 않는다
+    assert set(notices.off_in(title, body)) == kinds
+
+
+@pytest.mark.parametrize("title,body", [
+    ("기말고사 안내", "기말고사는 텀프로젝트 발표로 대체합니다.\n일시: 12월 10일"),              # 발표는 그 날짜에 한다
+    ("기말고사 안내", "기말고사: 12월 17일(목) 10:00. 결석한 학생은 과제로 대체합니다."),
+    ("기말고사 안내", "기말고사는 12월 17일이며, 퀴즈는 과제로 대체합니다."),
+    ("기말고사 안내", "기말고사를 보지 않는 학생은 F 처리됩니다. 12월 17일(목) 10:00"),
+    ("기말고사 안내", "기말고사 일정은 아직 정해지지 않았습니다."),
+])
+def test_what_is_not_a_cancelled_exam(title, body):
+    assert notices.off_in(title, body) == {}
+
+
+WHEN = "일시: 12월 17일(목) 15:00 ~ 16:15\n장소: 공7-223\n"
+
+
+@pytest.mark.parametrize("line", [
+    "부득이하게 시험에 응시하지 못하는 경우 과제로 대체합니다.",                       # 일부 학생
+    "코로나 확진자는 시험을 과제로 대체할 수 있습니다.",
+    "교환학생은 기말고사를 보고서로 대체합니다.",
+    "취업자는 기말고사를 레포트로 대체합니다.",
+    "졸업예정자는 기말고사를 보고서로 대체할 수 있습니다.",
+    "시험을 치르지 않고 과제만 내는 경우 F 입니다.",
+    "기말고사 결시자는 추가 시험이 없습니다.",                                        # 다른 시험
+    "추가 시험은 없습니다.",
+    "온라인 시험은 없습니다.",
+    "기말고사는 취소되지 않습니다.",                                                  # 아니라는 말
+    "기말고사는 과제로 대체할 수 없습니다.",
+    "시험 취소 시 문자로 알려드립니다.",
+    "이번 주에는 시험을 보지 않습니다.",                                              # 그날만
+])
+def test_the_exam_stays_when_only_some_students_or_days_are_excused(line):
+    """이런 말 한 줄 때문에 확정된 시험이 '시험이 없다는 공지가 있습니다' 로 바뀌면 안 된다 (2026-12-31 재검토)."""
+    exams, _ = found("기말고사 안내", WHEN + line, posted="2026-12-01")
+    assert [(e["type"], e["date"], e["time"]) for e in exams if e["type"] == "final"] == [("final", "2026-12-17", "15:00")]
+    assert notices.off_in("기말고사 안내", WHEN + line) == {}
+
+
+@pytest.mark.parametrize("body", [
+    "정규 수업시간에는 시험을 보지 않고, 12월 17일(목) 19:00에 봅니다.",
+    "12월 10일(목)에는 시험을 보지 않습니다.\n변경 일시: 12월 17일(목) 15:00",
+    "기말고사는 12월 10일(목)에 보지 않고 12월 17일(목)에 봅니다.",
+    "기말고사는 과제 대신 12월 17일(목) 수업시간에 봅니다.",
+    "레포트 대신 12월 17일(목)에 기말고사를 봅니다.",
+])
+def test_not_on_that_day_but_on_this_day(body):
+    exams, _ = found("기말고사 안내", body, posted="2026-12-01")
+    assert [(e["type"], e["date"]) for e in exams] == [("final", "2026-12-17")] and notices.off_in("기말고사 안내", body) == {}
+
+
+@pytest.mark.parametrize("body", [
+    "기말고사는 기말 프로젝트 보고서로 대신합니다.",
+    "기말고사는 보지 않고 12월 17일까지 과제를 제출합니다.",
+    "기말고사는 보지 않고 12월 17일에 발표를 합니다.",
+    "본 수업은 기말고사를 치르지 않고 팀 프로젝트로 평가합니다.",
+])
+def test_the_whole_exam_is_gone(body):
+    exams, _ = found("기말고사 안내", body, posted="2026-12-01")
+    assert set(notices.off_in("기말고사 안내", body)) == {"final"} and [e for e in exams if e["type"] == "final"] == []
+
+
+@pytest.mark.parametrize("body", [
+    # 종강·보강·휴강과 한 줄에 적힌 시험일 — 그 일의 날짜로 보고 버렸다
+    "12월 10일(목) 종강하고 12월 17일(목) 기말고사 봅니다.",
+    "12월 10일(목)에 보강 후 17일에 기말고사를 봅니다.",
+    "다음 주는 휴강이고 12월 17일(목) 기말고사입니다.",
+    "12월 17일(목) 종강, 기말고사",
+    "12월 17일(목) 수업 없음, 기말고사 실시",
+    "종강은 12월 17일(목)이며 이날 기말고사를 봅니다.",
+    "종강일: 12월 17일(목) (기말고사)",
+    "기말고사는 종강일(12월 17일)에 봅니다.",
+    "12월 17일(목)은 보강주간이며 이 날 수업시간에 기말고사를 봅니다.",
+    "기말고사는 강의평가 기간인 12월 17일(목)에 봅니다.",
+    "12월 17일(목) 기말고사 / 12월 21일(월) 성적 확인 및 이의신청",
+    # 다시 알리거나 바꾼 공지
+    "기말고사는 원래대로 12월 17일(목)에 봅니다.",
+    "기존 공지대로 12월 17일(목) 기말고사를 실시합니다.",
+    "12월 15일에 보기로 한 기말고사를 12월 17일에 봅니다.",
+    "기말고사 날짜를 12월 15일이 아닌 17일(목)로 변경합니다.",
+    # 기간과 날짜
+    "기말고사는 12월 14일부터 18일 사이에 보며, 우리 과목은 12월 17일(목)입니다.",
+    "기말고사 기간은 12월 14일(월)~18일(금)이고, 본 과목 시험은 17일(목)입니다.",
+])
+def test_the_exam_date_among_other_days(body):
+    exams, hints = found("기말고사 안내", body, posted="2026-12-01")
+    assert [(e["type"], e["date"]) for e in exams] == [("final", "2026-12-17")] and not hints
+
+
+@pytest.mark.parametrize("title,ask", [
+    ("기말고사 대비 안내", True), ("기말고사 준비 안내", True), ("기말고사 문제 유형 안내", True), ("기말고사 자료 및 일정", True),
+    ("기말고사 안내", False),
+])
+def test_a_title_that_only_mentions_the_exam_with_a_date_line(title, ask):
+    """'기말고사 대비 안내' 의 '일시: …' 는 대개 시험일이다 — 넣되 맞는지 묻는다."""
+    exams, _ = found(title, WHEN, posted="2026-12-01")
+    assert [(e["type"], e["date"], e["time"], e["status"]) for e in exams] == [
+        ("final", "2026-12-17", "15:00", "review" if ask else "confirmed")]
+
+
+@pytest.mark.parametrize("title", ["기말고사 대비 스터디 모임 안내", "기말고사 대비 튜터링 안내", "기말고사 대비 특강", "기말고사 전 질의응답 안내"])
+def test_a_meeting_before_the_exam_is_not_the_exam(title):
+    assert found(title, "일시: 12월 10일(목) 18:00\n장소: 도서관", posted="2026-12-01")[0] == []
+
+
+@pytest.mark.parametrize("title,body,want", [
+    ("발표 일정", "1조 11월 3일, 2조 11월 10일, 3조 11월 17일 발표합니다.", ["2026-11-03", "2026-11-10", "2026-11-17"]),
+    ("퀴즈 공지", "9/24 1장, 10/8 2장, 11/5 3장 퀴즈를 봅니다.", ["2026-09-24", "2026-10-08", "2026-11-05"]),
+    ("조별 발표 안내", "1~3조는 11월 3일, 4~6조는 11월 5일에 발표합니다.", ["2026-11-03", "2026-11-05"]),
+])
+def test_every_date_in_a_list_by_group_or_chapter(title, body, want):
+    exams, _ = found(title, body, posted="2026-09-14")
+    assert [e["date"] for e in exams] == want
+
+
+def test_two_classes_with_two_days_are_asked_about():
+    """분반마다 다른 날 — 어느 쪽인지 모르니 하나만 확정하지 않는다."""
+    exams, hints = found("기말고사 안내", "1분반 12월 15일(화), 2분반 12월 17일(목) 기말고사", posted="2026-12-01")
+    assert [(e["type"], e["status"]) for e in exams] == [("final", "review")] and hints
+
+
+def test_a_deadline_in_the_same_line_does_not_hide_the_presentation():
+    exams, _ = found("프로젝트 발표", "프로젝트 결과 발표는 12월 3일(목)이고 보고서는 12월 10일까지 제출합니다.", posted="2026-11-20")
+    assert [(e["type"], e["date"]) for e in exams] == [("presentation", "2026-12-03")]
+    assert found("발표 신청", "발표 신청은 12월 3일, 4일, 5일 중에 하세요", posted="2026-11-20")[0] == []
+
+
+@pytest.mark.parametrize("body", ["12월 17일(목) 기말고사 시간을 16:30에서 15:00로 변경합니다.",
+                                  "12월 17일(목) 기말고사 시작 시간이 16:30 → 15:00로 변경되었습니다."])
+def test_a_changed_clock_keeps_the_new_one(body):
+    exams, _ = found("기말고사 시간 변경", body, posted="2026-12-01")
+    assert [(e["type"], e["date"], e["time"]) for e in exams] == [("final", "2026-12-17", "15:00")]
+
+
+def test_a_plain_exam_word_is_the_exam_in_the_title():
+    """'중간고사 안내 / 시험은 10월 22일' — '기타' 시험이 따로 생기고 중간고사는 임의 일정으로 남아 있었다."""
+    exams, _ = found("중간고사 안내", "시험 일시: 10월 22일(목)\n시험 시간: 15:00 ~ 16:15\n장소: 공7-223", posted="2026-10-13")
+    assert [(e["type"], e["date"], e["time"], e["endTime"], e["status"]) for e in exams] == [
+        ("midterm", "2026-10-22", "15:00", "16:15", "confirmed")]
+
+
+def test_quiz_open_for_days_is_one_quiz():
+    exams, _ = found("4주차 퀴즈 안내", "응시 기간: 12월 10일(목) 00:00 ~ 12월 17일(목) 23:59", posted="2026-12-07")
+    assert [(e["type"], e["date"], e["time"], e["endTime"]) for e in exams] == [("quiz", "2026-12-17", "23:59", "")]
+
+
+@pytest.mark.parametrize("title,body,n", [
+    ("Final exam information", "The final exam will be held on December 17 at 10:00.", 1),
+    ("Midterm", "Please bring your student ID.", 1),
+    ("Quiz 3", "Quiz 3 covers chapters 4-6.", 1),
+    ("Midterm grades", "Midterm grades are posted.", 0),
+    ("Homework 3 solutions", "Solutions to homework 3. No quiz this week.", 0),
+    ("강의계획서 안내", "평가 비율: 중간고사 30%, 기말고사 30%, 과제 40%", 0),
+    ("4주차 강의자료", "기말고사 준비에 활용하세요.", 0),
+])
+def test_which_notices_without_a_date_leave_a_note(title, body, n):
+    exams, hints = found(title, body, posted="2026-12-01")
+    assert exams == [] and len(hints) == n
+
+
+M, P = "2026-10-13", "2026-12-01"
+
+
+@pytest.mark.parametrize("title,body,posted,want", [
+    # 한 줄에 몰아 적은 공지 — 범위·제출 이야기가 같은 줄에 있다고 시험일까지 버렸다
+    ("공지", "기말고사는 12월 17일 목요일 10시 30분에 인문대 1호관 101호에서 실시합니다. 시험범위는 8주차부터입니다. "
+           "과제 제출은 12월 20일까지입니다.", P, [("final", "2026-12-17", "10:30", "")]),
+    ("기말고사 안내", "기말고사: 12/17(목) 10:00 ~ 11:15, 범위 8장~14장", P, [("final", "2026-12-17", "10:00", "11:15")]),
+    ("공지", "10월 15일 수업한 내용까지가 중간고사 시험 범위입니다", M, []),
+    # 날짜와 시각이 다른 줄
+    ("기말고사 안내", "시험일자: 12/17(목)\n시험시간: 10:30~11:45\n시험장소: 공6-101", P, [("final", "2026-12-17", "10:30", "11:45")]),
+    ("중간고사 공지", "*일시: 2026년 10월 19일 월요일\n09:20 - 10:40 (1h 20m)\n- 일시: 10월 21일 수요일 09:00 - 09:50 (1교시) 수업, 진행합니다!",
+     M, [("midterm", "2026-10-19", "09:20", "10:40")]),      # 2026-10-14 실측 — 수업 시각(09:00)을 시험 시각으로 넣었다
+    # 어느 날짜가 시험인가
+    ("기말고사 안내", "기말고사 12월 17일(목) 10시, 12월 22일(화) 성적 공개", P, [("final", "2026-12-17", "10:00", "")]),
+    ("기말고사 안내", "기말고사는 12월 15일이 아니라 12월 17일입니다.", P, [("final", "2026-12-17", "", "")]),
+    ("기말고사 안내", "강의평가 기간: 12월 7일 ~ 12월 18일", P, []),
+    ("공지", "12월 8일 휴강합니다 기말고사는 12월 17일(목) 10:00 입니다", P, [("final", "2026-12-17", "10:00", "")]),
+    ("공지", "12월 17일(목) 보강기간 수업시간에 기말고사를 봅니다", P, [("final", "2026-12-17", "", "")]),
+    ("공지", "중간고사로 인해 10월 22일 휴강합니다", M, []),
+    ("기말고사 안내", "기말고사 문제는 12월 10일 수업에서 풀이합니다.", P, []),
+    ("퀴즈 안내", "퀴즈2: 11/5(목) 수업 시작 후 10분", M, [("quiz", "2026-11-05", "", "")]),       # '2: 11' 은 시각이 아니다
+    ("시험 안내", "1차 시험 10월 8일, 2차 시험 11월 12일", "2026-09-07", [("etc", "2026-10-08", "", ""), ("etc", "2026-11-12", "", "")]),
+    ("발표 안내", "12/1 1~5조 발표, 12/3 6~10조 발표", P, [("presentation", "2026-12-01", "", ""), ("presentation", "2026-12-03", "", "")]),
+])
+def test_whole_notices(title, body, posted, want):
+    exams, _ = found(title, body, posted=posted)
+    assert [(e["type"], e["date"], e["time"], e["endTime"]) for e in exams] == want
+
+
+def test_a_page_of_pasted_table_is_read_quickly(db):
+    """표를 붙여 넣은 글은 빈칸·시험말이 수천 개씩 이어진다 — 날짜 식이 거기서 멈추면 앱 전체가 멈춘다."""
+    make_eclass([("74245", "2026-12-01 09:00", "기말고사 안내",
+                  "기말고사 12월 17일" + " " * 20000 + "x\n" + "중간고사 " * 1500 + "\n" + "12월 17일 " * 800 + "\n" + "오전 " * 3000)])
+    t = time.perf_counter()
+    assert notices.load(today=date(2026, 12, 2))["byCourse"]["74245"]["exams"]
+    assert time.perf_counter() - t < 5
+
+
+@pytest.mark.parametrize("cell", ["12월 17일(목) 종강 ", "기말고사 대비 ", "과제 제출하고 ", "시험을 보지 않고 ", "기말고사 ("])
+def test_repeated_words_are_read_quickly(cell):
+    """지운 말 자리에 남은 긴 빈칸에서 시각 식이 멈췄다 — 1,500자에 8초가 걸렸다 (2026-12-31)."""
+    t = time.perf_counter()
+    found("기말고사 안내", cell * 200 + "기말고사 12월 17일(목) 15:00", posted="2026-12-01")
+    assert time.perf_counter() - t < 1
+
+
+def test_load_reads_oldest_first_and_notices_an_edited_post(db):
+    """manifest 는 최신 글이 먼저다 — 정정이 원래 공지를 이기려면 올라온 순서(작성 시각 → 글 번호)를 알아야 한다."""
+    make_eclass([("74245", "2026-10-13 15:00", "중간고사 정정", "중간고사는 10월 29일로 변경합니다."),
+                 ("74245", "2026-10-13 09:00", "중간고사 안내", "중간고사는 10월 22일입니다.")])
+    first = notices.load(today=date(2026, 10, 14))
+    assert [e["date"] for e in first["byCourse"]["74245"]["exams"]] == ["2026-10-22", "2026-10-29"]
+    assert notices.load(today=date(2026, 10, 14)) is first                 # 그대로면 다시 읽지 않는다
+    post = json.loads(C.ECLASS_MANIFEST.read_text(encoding="utf-8"))["posts"]["1000:1"]      # 폴더를 뒤지면 앞 테스트가 남긴 글이 잡힌다
+    path = C.ECLASS_ROOT / post["path"].replace("\\", "/")                                   # (맥은 폴더 안의 순서가 이름순이 아니다)
+    path.write_text(path.read_text(encoding="utf-8").replace("10월 22일", "10월 21일"), encoding="utf-8")
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
+    again = notices.load(today=date(2026, 10, 14))
+    assert [e["date"] for e in again["byCourse"]["74245"]["exams"]] == ["2026-10-21", "2026-10-29"]
+    assert again["stamp"] != first["stamp"]
+    assert sum(again["read"][k] != first["read"][k] for k in again["read"]) == 1

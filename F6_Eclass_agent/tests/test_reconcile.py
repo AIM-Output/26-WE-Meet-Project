@@ -1,8 +1,10 @@
 """수집 결과 → 원장 반영 (F6 5절 · R22 · R23 · R32 · R34)."""
+import json
 from datetime import datetime, timedelta
 
 from conftest import NOW, assign, cal, write_data
 
+from eclass import config as C
 from eclass import reconcile, service
 
 
@@ -259,3 +261,48 @@ def test_video_deadline_and_watched(db):
     assert service.list_assignments(db, now=NOW)["counts"]["done"] == 1
     write_data([], deadlines=[], stamp="c")
     assert reconcile.apply(db, now=NOW)["removed"] == 1                 # 과목 화면에서 사라진 동영상
+
+
+# ---------------------------------------------------------------- 이번에 읽지 못한 것 (2026-12-31)
+
+def note(**info):
+    """수집기가 deadlines.json 머리에 적는 것 — unread(화면을 못 읽은 활동) · calendarRows(캘린더 화면의 일정 수)."""
+    d = json.loads(C.DEADLINES_FILE.read_text(encoding="utf-8"))
+    C.DEADLINES_FILE.write_text(json.dumps({**d, **info}, ensure_ascii=False), encoding="utf-8")
+
+
+def test_work_whose_page_did_not_open_keeps_what_was_read(db):
+    """캘린더 줄에는 제출 상태도 설명도 없다 — 이미 낸 과제가 할 일로 돌아오면 안 된다."""
+    write_data([assign(1, "2026-10-01 23:59", submitted="제출 완료")], stamp="a")
+    reconcile.apply(db, now=NOW)
+    before = dict(rows(db)["dl:1"])
+    write_data([], deadlines=[cal(1, "2026-10-01 00:00", mod="assign", course=1, name="과제1 마감")], stamp="b")
+    note(unread=["1"])
+    r = reconcile.apply(db, now=NOW, full=False)
+    assert (r["changed"], r["removed"]) == (0, 0)
+    assert dict(rows(db)["dl:1"]) == before
+
+
+def test_watched_video_stays_watched_when_the_progress_page_fails(db):
+    done = {**cal(1501060, "2026-10-04 23:59"), "source": "vod", "status": "시청 완료", "done": True}
+    write_data([], deadlines=[done], stamp="a")
+    reconcile.apply(db, now=NOW)
+    write_data([], deadlines=[{**{k: v for k, v in done.items() if k != "done"}, "status": "시청 확인 불가"}], stamp="b")
+    reconcile.apply(db, now=NOW)
+    assert (rows(db)["dl:1501060"]["submitted"], rows(db)["dl:1501060"]["status"]) == (1, "시청 완료")
+    write_data([], deadlines=[{**done, "status": "미시청 · 진도율 10%", "done": False}], stamp="c")      # 진도 현황이 말하면 그대로 따른다
+    reconcile.apply(db, now=NOW)
+    assert rows(db)["dl:1501060"]["submitted"] == 0
+
+
+def test_full_calendar_page_is_told_by_its_own_rows(db):
+    """교수가 캘린더에 직접 적은 시험이 열 줄짜리 화면에서 밀려났을 뿐인데 '사라짐'이 되었다 — 동영상 일정은 따로 모아, 합친 목록에서 세면
+    화면이 꽉 찼는지 알 수 없다."""
+    exam = {**cal("", "2026-10-08 10:00", mod="", name="중간고사"), "url": "https://sel.jnu.ac.kr/calendar/view.php?view=day&course=74245"}
+    others = [cal(i, "2026-10-02 23:59", mod="quiz") for i in range(901, 907)]
+    write_data([], deadlines=[*others, exam], stamp="a")
+    reconcile.apply(db, now=NOW)
+    for stamp, on_page, removed in (("b", 10, 0), ("c", 6, 1)):
+        write_data([], deadlines=others, stamp=stamp)
+        note(calendarRows=on_page)
+        assert reconcile.apply(db, now=NOW)["removed"] == removed

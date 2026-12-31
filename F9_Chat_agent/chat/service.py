@@ -134,13 +134,19 @@ def num(x: Any) -> str:
 
 # ---------------------------------------------------------------- 값 검증 (미리보기 · 확인 공통)
 
+def _known(d: date) -> bool:
+    """달력에서 다룰 수 있는 해인가 — 모델이 0001년 · 9999년을 적으면 하루를 더하는 계산이 넘친다."""
+    return 1970 <= d.year <= 2199
+
+
 def _dt(v: Any) -> Optional[datetime]:
     if not isinstance(v, str) or not DATE_RE.match(v.strip()):
         return None
     try:
-        return datetime.fromisoformat(v.strip())
+        t = datetime.fromisoformat(v.strip())
     except ValueError:                                  # 2월 30일 같은 없는 날짜
         return None
+    return t if _known(t) else None
 
 
 def normalize(fields: dict, strict_category: bool = False) -> dict:
@@ -171,7 +177,7 @@ def normalize(fields: dict, strict_category: bool = False) -> dict:
             e = s + timedelta(hours=1)
         start, end = stamp(s), stamp(e)
     cat = fields.get("category")
-    if cat not in C.CATEGORIES:
+    if not isinstance(cat, str) or cat not in C.CATEGORIES:
         if strict_category and cat not in (None, ""):
             raise _Bad("category")
         cat = "personal"
@@ -320,12 +326,22 @@ def view(msg: dict, now: datetime) -> dict:
 
 # ---------------------------------------------------------------- LLM 응답 읽기
 
+def tool_calls(resp: dict) -> list[dict]:
+    """응답의 도구 호출 → [{id, name, arguments}] — 모양이 어긋난 응답(글자만 든 목록 · 빈 칸)도 예외 없이 읽는다."""
+    raw = resp.get("tool_calls")
+    out = []
+    for tc in raw if isinstance(raw, list) else []:
+        tc = tc if isinstance(tc, dict) else {}
+        fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+        out.append({"id": tc.get("id"), "name": fn.get("name"), "arguments": fn.get("arguments")})
+    return out
+
+
 def _calls(resp: dict, kinds: dict[str, str]) -> list[dict]:
     out = []
-    for tc in resp.get("tool_calls") or []:
-        fn = (tc or {}).get("function") or {}
-        name = fn.get("name")
-        raw = fn.get("arguments")
+    for tc in tool_calls(resp):
+        name = tc.get("name")
+        raw = tc.get("arguments")
         args: Any = None
         if isinstance(raw, dict):
             args = raw
@@ -337,7 +353,7 @@ def _calls(resp: dict, kinds: dict[str, str]) -> list[dict]:
         elif raw is None:
             args = {}
         out.append({"name": name, "args": args if isinstance(args, dict) else {},
-                    "bad": name not in kinds or not isinstance(args, dict)})
+                    "bad": not isinstance(name, str) or name not in kinds or not isinstance(args, dict)})
     return out
 
 
@@ -349,7 +365,7 @@ def _write_intent(text: str) -> bool:
 
 def turn(con: sqlite3.Connection, deps: Deps, text: Any) -> dict:
     """POST /api/chat — {reply, messages(이번 턴에 새로 생긴 것, 사용자 echo 포함)}."""
-    text = str(text or "").strip()
+    text = llm.whole(str(text or "")).strip()
     if not text:
         raise Invalid(C.MSG["empty"])
     if len(text) > C.MAX_TEXT:
@@ -364,7 +380,7 @@ def turn(con: sqlite3.Connection, deps: Deps, text: Any) -> dict:
         chat = llm.complete
     tool_specs, kinds = T.load()
     msgs: list[dict] = [{"role": "system", "content": system_prompt(now)}, {"role": "user", "content": text}]
-    resp = chat(msgs, tool_specs) or {}
+    resp = llm.whole(chat(msgs, tool_specs) or {})
     calls = _calls(resp, kinds)
 
     if not calls:
@@ -375,6 +391,7 @@ def turn(con: sqlite3.Connection, deps: Deps, text: Any) -> dict:
     # 2-step — 쓰기 의도가 있는데 모델이 list_events 로 대상을 찾았다 → 결과를 돌려주고 한 번 더
     if _write_intent(text) and not any(kinds.get(c["name"]) == "write" for c in calls if not c["bad"]):
         n, k, cur = 1, 0, calls
+        room = C.LOCAL_RESULT_CHARS - len(text)         # 질문이 길면 그만큼 덜 싣는다
         while n < C.MAX_LLM_CALLS:
             reads = [c for c in cur if not c["bad"] and c["name"] == "list_events"]
             if not reads:
@@ -383,13 +400,17 @@ def turn(con: sqlite3.Connection, deps: Deps, text: Any) -> dict:
             for c in reads:
                 k += 1
                 cid = f"call_{k}"
+                found = _list_result(deps, c["args"], room)
+                if found is None:                       # 일정이 너무 많다 — 일부만 보고 엉뚱한 것을 고르게 하지 않는다
+                    out.append(_say(con, now, C.MSG["narrow"], link=events_link(None)))
+                    return _turn_result(out)
+                room -= len(found)
                 tcs.append({"id": cid, "type": "function",
                             "function": {"name": c["name"], "arguments": json.dumps(c["args"], ensure_ascii=False)}})
-                results.append({"role": "tool", "tool_call_id": cid,
-                                "content": json.dumps(_list_result(deps, c["args"]), ensure_ascii=False)})
+                results.append({"role": "tool", "tool_call_id": cid, "content": found})
             msgs.append({"role": "assistant", "tool_calls": tcs})
             msgs.extend(results)
-            nxt = _calls(chat(msgs, tool_specs) or {}, kinds)
+            nxt = _calls(llm.whole(chat(msgs, tool_specs) or {}), kinds)
             n += 1
             if any(not c["bad"] and kinds.get(c["name"]) == "write" for c in nxt):
                 cur = nxt
@@ -410,12 +431,20 @@ def _turn_result(out: list[dict]) -> dict:
     return {"reply": texts[-1] if texts else C.MSG["preview_reply"], "messages": out}
 
 
-def _list_result(deps: Deps, args: dict) -> dict:
+def _list_result(deps: Deps, args: dict, room: int) -> Optional[str]:
+    """list_events 결과 → 모델에 돌려줄 글 (room 글자까지). 다 못 실으면 바꿀 수 있는 것 — 내 일정 — 만 싣고, 그래도 넘치면 None.
+    내장 모델은 한 번에 8,192 토큰까지만 읽는다. '이번 학기 스터디 지워 줘'처럼 긴 기간이면 수업 · 학사일정까지 수백 건이 실려
+    그 한도를 넘고, 모델이 요청을 거절해 늘 실패했다 (2026-12-31 — 한 학기 349건이 27,577 토큰)."""
     span = _span(args)
     if span is None:
-        return {"items": []}
+        return json.dumps({"items": []})
     frm, to, kinds = span
-    return {"items": [T.event_brief(ev) for ev in T.events(deps, frm, to, kinds)]}
+    rows = [T.event_brief(ev) for ev in T.events(deps, frm, to, kinds)]
+    for items in (rows, [r for r in rows if r["kind"] == "user"]):
+        text = json.dumps({"items": items}, ensure_ascii=False)
+        if len(text) <= room:
+            return text
+    return None
 
 
 def _dispatch(con: sqlite3.Connection, deps: Deps, now: datetime, c: dict, kinds: dict[str, str]) -> dict:
@@ -482,7 +511,7 @@ def _create(con: sqlite3.Connection, deps: Deps, now: datetime, args: dict) -> d
 def user_id_text(event_id: Any) -> str:
     """모델이 준 id — 학습 데이터의 'ev:1234' 꼴은 앱의 숫자 id('1234')로 읽는다. 다른 접두는 그대로."""
     eid = str(event_id).strip() if event_id is not None else ""
-    if eid.startswith("ev:") and eid[3:].isdigit():
+    if eid.startswith("ev:") and eid[3:].isdecimal():
         eid = eid[3:]
     return eid
 
@@ -495,7 +524,7 @@ def refusal(event_id: Any) -> Optional[str]:
     for prefix, msg in C.REFUSE_PREFIX.items():
         if eid.startswith(prefix):
             return msg
-    return None if eid.isdigit() else C.MSG["no_target"]
+    return None if eid.isdecimal() else C.MSG["no_target"]
 
 
 def _get_event(c1: Any, uid: int) -> Optional[dict]:
@@ -664,8 +693,8 @@ def _span(args: dict) -> Optional[tuple[str, str, Optional[list[str]]]]:
     if not DAY_RE.match(frm) or not DAY_RE.match(to):
         return None
     try:
-        date.fromisoformat(frm)
-        date.fromisoformat(to)
+        if not (_known(date.fromisoformat(frm)) and _known(date.fromisoformat(to))):
+            return None
     except ValueError:
         return None
     if to < frm:
@@ -831,7 +860,8 @@ def _answer_exams(con: sqlite3.Connection, deps: Deps, now: datetime, args: dict
         d = str(e.get("date") or "")
         t = str(e.get("time") or "")
         w = when(f"{d}T{t[:5]}" if d and t else d, not t, now.date()) if d else "날짜 미정"
-        item = {"title": str(e.get("title") or e.get("typeLabel") or "시험"), "when": w,
+        item = {"title": str(e.get("title") or e.get("typeLabel") or "시험"),
+                "when": " · ".join(x for x in (w, T.exam_unsure(e)) if x),      # 임의로 잡은 날짜를 확정된 시험일처럼 말하지 않는다
                 "sub": str(e.get("course") or e.get("courseName") or "")}
         if e.get("id") is not None:
             item["href"] = f"/exams?exam={quote(str(e['id']), safe=':')}"

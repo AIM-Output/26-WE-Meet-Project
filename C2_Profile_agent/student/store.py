@@ -96,5 +96,12 @@ def set_meta(con: sqlite3.Connection, key: str, value: Optional[str]) -> None:
                 (key, value))
 
 
+def scrub(con: sqlite3.Connection) -> None:
+    """'지우기' 뒤에 부른다 — DELETE 만으로는 지운 값도, 예전에 고치기 전의 값도 파일의 빈자리에 글자 그대로 남는다.
+    파일을 새로 써서(VACUUM) 빈자리째 없앤다. secure_delete 는 지금 지우는 줄만 덮어 예전 조각이 남는다 (2026-12-31)."""
+    con.commit()
+    con.execute("VACUUM")
+
+
 def rows(con: sqlite3.Connection) -> dict[str, sqlite3.Row]:
     return {r["key"]: r for r in con.execute("SELECT * FROM fields")}
