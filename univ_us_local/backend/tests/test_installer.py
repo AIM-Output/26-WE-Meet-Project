@@ -50,6 +50,19 @@ def test_install_empties_the_previous_program_folder():
     assert app < clear < server < install.rindex("!insertmacro UNIVUS_CLEAR_SIDECAR")
 
 
+def test_start_at_login_survives_an_update():
+    """새 버전을 깔 때 기본값('설치하기 전에 제거하기')이면 앞 버전의 제거 프로그램이 '로그인할 때 실행' 등록까지 지운다 → 적어 두었다가 되돌린다.
+    등록 이름은 제품 이름이다 — 어긋나면 말없이 아무 일도 안 한다."""
+    hooks = _installer()[1]
+    product = json.loads((TAURI / "tauri.conf.json").read_text(encoding="utf-8"))["productName"]
+    main = (TAURI / "src" / "main.rs").read_text(encoding="utf-8")
+    assert "tauri_plugin_autostart::init(" in main and ".app_name(" not in main           # 이름을 따로 주지 않는다 = 제품 이름으로 등록한다
+    assert re.findall(r'(\w+RegStr) .*?"\$\{UNIVUS_RUN_KEY\}" "([^"]+)"', hooks) == [("ReadRegStr", product), ("ReadRegStr", product), ("WriteRegStr", product)]
+    remember = re.search(r"^!define MUI_CUSTOMFUNCTION_GUIINIT (\w+)$", hooks, re.M).group(1)     # 제거 프로그램이 돌기 전 — 설치 창이 뜰 때
+    assert re.search(rf"^Function {remember}\n\s*ReadRegStr", hooks, re.M)
+    assert "WriteRegStr" in re.search(r"^!macro NSIS_HOOK_POSTINSTALL\n(.*?)^!macroend", hooks, re.M | re.S).group(1)
+
+
 def test_licenses_are_collected_from_what_is_shipped(monkeypatch):
     """공개 소프트웨어의 저작권 고지 — 묶이는 것은 모두 라이선스 글까지, 개발용은 빼고, 같은 글은 한 번만."""
     monkeypatch.syspath_prepend(str(SIDECAR))

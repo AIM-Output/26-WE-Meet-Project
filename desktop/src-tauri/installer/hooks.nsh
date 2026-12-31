@@ -39,6 +39,28 @@
   ${EndIf}
 !macroend
 
+; ── 새 버전을 깔아도 '로그인할 때 실행'은 그대로 (2026-12-31) ──
+; 새 버전을 깔 때 설치 창의 기본값은 '설치하기 전에 제거하기'이고, 제거 프로그램(Tauri 의 틀)은 시작 프로그램 등록까지 지운다.
+; 트레이에서 켜 둔 것이 말없이 꺼져, 다음에 PC 를 켠 날부터 알림과 자동 수집이 오지 않는다. 이미 깔린 앞 버전의 제거 프로그램은 고칠 수
+; 없으므로, 설치 창이 뜰 때 적어 두었다가 다 깐 뒤 없어졌으면 되돌린다. 설치할 곳을 바꿨으면 옛 자리를 가리키므로 되돌리지 않는다.
+; 등록 이름은 제품 이름이다(tauri-plugin-autostart). 이 파일은 PRODUCTNAME 이 정해지기 전에 들어가므로 함수 안에는 그대로 적는다.
+Var UnivusAutostart
+!define UNIVUS_RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+!define MUI_CUSTOMFUNCTION_GUIINIT UnivusRememberAutostart
+Function UnivusRememberAutostart
+  ReadRegStr $UnivusAutostart HKCU "${UNIVUS_RUN_KEY}" "UnivUs"
+FunctionEnd
+
+!macro NSIS_HOOK_POSTINSTALL
+  StrLen $0 "$INSTDIR\${MAINBINARYNAME}.exe"
+  StrCpy $0 $UnivusAutostart $0                      ; 적어 둔 것의 앞부분 = 앱 실행 파일 (뒤에 '창 없이' 인자가 붙는다)
+  ReadRegStr $1 HKCU "${UNIVUS_RUN_KEY}" "UnivUs"
+  ${If} $1 == ""
+  ${AndIf} $0 == "$INSTDIR\${MAINBINARYNAME}.exe"
+    WriteRegStr HKCU "${UNIVUS_RUN_KEY}" "UnivUs" $UnivusAutostart
+  ${EndIf}
+!macroend
+
 ; ── 앱을 지우면 예약 실행도 지운다 ──
 ; 앱을 지우면 앱이 등록해 둔 예약 실행(작업 스케줄러)도 함께 지운다. 남겨 두면 없어진 실행 파일을 몇 시간마다 계속 부른다
 ; (0.3.2 까지 등록한 것은 PowerShell 을 거쳐서, 그때마다 검은 창도 잠깐 뜬다).
