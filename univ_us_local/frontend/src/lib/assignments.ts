@@ -166,9 +166,9 @@ export interface FeedSummary {
   updatedAt: string | null;
 }
 
-/** GET /api/eclass/feed 의 한 줄 — 공지 게시판 글 · 자료실 글 · 강의자료 파일 */
+/** GET /api/eclass/feed 의 한 줄 — 공지 게시판 글 · 게시판 이름에 적은 공지 · 자료실 글 · 강의자료 파일 */
 export interface FeedItem extends TermMark {
-  id: string; // post:<게시판 cmid>:<글 번호> · file:<해시>
+  id: string; // post:<게시판 cmid>:<글 번호 · 이름에 적은 공지면 board> · file:<해시>
   kind: FeedKind;
   kindLabel: string;
   course: string;
@@ -178,6 +178,7 @@ export interface FeedItem extends TermMark {
   title: string;
   url: string; // e클래스 글·활동 주소
   postedAt: string | null; // 글 작성일 (파일은 없음)
+  postedAbout?: boolean; // 짐작한 날이다 — 게시판을 만든 날은 e클래스가 알려 주지 않는다
   fetchedAt: string | null; // 받은 시각
   firstSeen: string;
   size: number | null;

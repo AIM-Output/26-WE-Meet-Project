@@ -436,6 +436,8 @@ export interface ExamNote {
   title: string;
   url: string;
   postedAt: string;
+  /** postedAt 이 짐작한 날이다 (게시판 이름에 적은 공지) */
+  about?: boolean;
   why: string;
 }
 

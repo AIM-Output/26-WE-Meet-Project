@@ -177,6 +177,8 @@ def files() -> dict:
     out = {f.name: json.loads(f.read_text(encoding="utf-8")) for f in (C.COURSES_FILE, C.ASSIGNMENTS_FILE)}
     for a in out["assignments.json"]:
         a.pop("fetched_at")
+    for c in out["courses.json"]:
+        c.pop("read_at")
     return out
 
 

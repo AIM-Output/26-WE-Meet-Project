@@ -7,6 +7,7 @@
 - 요청 간격 config.REQUEST_INTERVAL, 동시성 1
 - 다운로드 전에 확장자를 검사해 동영상 등은 요청 자체를 하지 않음
 - 동영상(vod)은 재생 화면을 열지 않는다 — 과목 화면의 출석인정 마감 + 진도 현황의 진도율(시청 완료)만, 학생 글이 올라오는 게시판은 건드리지 않음
+- 공지마다 게시판을 새로 만드는 과목은 게시판 이름과 설명을 글 하나로 읽는다 (boards.py, F6-R74~R77)
 - 퀴즈는 마감 일시만 (문제·응시 여부는 저장하지 않는다, F6-R07)
 - 세션이 만료되면 C3 의 reauthenticate(쿠키 복구 → 저장된 자격증명 무인 로그인)를 1회, 그래도 안 되면 EXIT_LOGIN
 - 학생이 e클래스를 어느 언어로 쓰든 같은 결과 (F6-R08, 2026-12-03) — 수집 세션은 한국어(config.LANG), 제출·채점은 Moodle 상태
@@ -14,14 +15,14 @@
 
 결과물 (data/ 아래):
   <과목>/<활동>/<파일>              강의자료 파일
-  <과목>/게시판/<게시판>/<날짜>_<제목>.md   공지·자료실 글 (+첨부)
+  <과목>/게시판/<게시판>/<날짜>_<제목>.md   공지·자료실 글 (+첨부) — 게시판 이름에 적은 공지는 '이름에 적은 공지' 폴더에
   <과목>/과제/<과제>.md              과제 설명·첨부·마감·제출상태
   deadlines.md / deadlines.json     마감 일정 (캘린더 + 과제 + 퀴즈, 날짜순) + semester = e클래스 목록의 학기 {'id': '2026-W', 'label': '2026년 겨울학기'}
   assignments.json                  과제 전체
-  courses.json                      과목·활동 목록 (동영상 제목 포함) — e클래스 '나의 강의실'에 지금 있는 것(이번 학기)
+  courses.json                      과목·활동 목록 (동영상 제목 포함) + read_at(과목 화면을 마지막으로 읽은 때) — e클래스 '나의 강의실'에 지금 있는 것(이번 학기)
   courses_past.json                 함께 본 '방금 끝난 학기' 과목·활동 (끝난 뒤 TERM_GRACE_DAYS 까지, F6-R63)
   manifest.json                     내려받은 파일·글 목록
-  posts_checked.json                받은 글마다 마지막으로 다시 읽은 때 (recheck_posts)
+  posts_checked.json                받은 글과 이름이 공지인 게시판마다 마지막으로 다시 읽은 때 (recheck_posts · collect_board)
 """
 from __future__ import annotations
 
@@ -39,6 +40,7 @@ from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 from bs4 import BeautifulSoup, Comment
 
+from . import boards
 from . import config as C
 from .atomic import write_text as atomic_write_text
 from .semesters import terms
@@ -583,8 +585,13 @@ def section_of(el) -> int | None:
     return int(SECTION_ID.match(li["id"]).group(1)) if li is not None else None
 
 
+class Activities(dict):
+    """과목 화면의 활동 {활동 번호: {…}} + 그 화면에 적힌 교수·조교의 이름 — 게시판에서 누가 쓴 글인지 가를 때만 쓰고 파일에 적지 않는다."""
+    staff: frozenset[str] = frozenset()
+
+
 def parse_activities(soup: BeautifulSoup) -> dict[str, dict]:
-    """과목 화면 → 모든 활동 (cmid → {mod, cmid, name, title, section, url[, vodStart, vodEnd, length]}). 사이트 공용 게시판은 제외.
+    """과목 화면 → 모든 활동 (cmid → {mod, cmid, name, title, section, url[, vodStart, vodEnd, length][, board]}). 사이트 공용 게시판은 제외.
     name 은 링크 글자 전체(예전 그대로 — 자료·글·과제 설명을 받아 두는 폴더·파일 이름이라 바꾸지 않는다), title 은 꼬리를 뗀 이름.
     과목 화면 위쪽의 '이번 주' 상자(course_box_current)는 그 주 섹션을 한 번 더 보여 준다(2026-12-03 실측) — 활동 순서가
     섹션 순서와 같도록 전체 섹션 목록을 먼저 읽는다 (예전엔 이번 주 동영상이 맨 앞에 와 같은 이름의 동영상 진도가 한 주씩 밀렸다)."""
@@ -609,6 +616,8 @@ def parse_activities(soup: BeautifulSoup) -> dict[str, dict]:
             if mod in C.VIDEO_MODULES:
                 li = a.find_parent("li")
                 acts[cmid].update(vod_period(text_of(li.select_one(".displayoptions")) if li else ""))
+            elif mod == "ubboard":
+                acts[cmid]["board"] = boards.kind_of(a)
     return acts
 
 
@@ -616,9 +625,11 @@ def find_activities(c: Client, course: dict) -> dict[str, dict]:
     """과목 페이지의 모든 활동 — parse_activities. 활동이 있던 과목인데 과목 화면이 아닌 것(점검 안내 등)이 왔으면 오류를 올린다 —
     '활동이 없는 과목'으로 읽으면 그 과목의 과제가 모두 '사라짐'이 된다 (2026-12-31)."""
     soup = c.page(course["url"])
-    acts = parse_activities(soup) if soup is not None else {}
-    if not acts and not (soup and soup.select_one('[id^="section-"], .course-content')) and _saved_activities(course["id"]):
+    acts = Activities(parse_activities(soup) if soup is not None else {})
+    if not acts and not (soup and soup.select_one('[id^="section-"], .course-content')) and _saved_courses().get(course["id"], {}).get("activities"):
         raise RuntimeError("과목 화면이 아닙니다")
+    if soup is not None:
+        acts.staff = boards.staff_of(soup)
     return acts
 
 
@@ -906,6 +917,8 @@ class Sync:
         self._past_down = False
         self._assign_files: list[tuple[dict, list[str], Path, dict]] = []
         self._listed_posts: dict[str, str] = {}     # 이번에 게시판 목록에서 본, 이미 받아 둔 글 → 작성일
+        self._checked: dict[str, str] | None = None     # 글 · 게시판마다 마지막으로 읽은 때 (POSTS_CHECKED_FILE)
+        self.before = _saved_courses()          # 지난 수집이 본 과목과 활동 — 이번 것으로 덮어쓰기 전에 읽어 둔다
         self._busy_now: set[str] = set()
 
     def save_manifest(self):
@@ -1126,11 +1139,38 @@ class Sync:
         return out
 
     # -- 게시판 ---------------------------------------------------------
-    def collect_board(self, course: dict, act: dict):
+    def note_old_boards(self) -> None:
+        """게시판 이름을 공지로 읽는 판이 처음 돌 때 한 번 — 전부터 있던 게시판을 적어 둔다. 그 이름은 새 소식이 아니라서 알리지 않는다 (F6-R77).
+        과목·활동 목록을 이번 것으로 덮어쓰기 전에 적어야, 이번에 못 읽은 게시판을 다음 수집이 읽어도 전부터 있던 것인 줄 안다."""
+        if "old_boards" in self.manifest:
+            return
+        self.manifest["old_boards"] = sorted({a["cmid"] for c in self.before.values() for a in c.get("activities") or [] if a.get("mod") == "ubboard"})
+        if self.manifest["old_boards"] and not self.dry:
+            self.save_manifest()
+
+    @staticmethod
+    def _board_sort(act: dict) -> boards.Board:
+        return boards.sort_of(act.get("title") or act["name"], act.get("board", ""))
+
+    def collect_board(self, course: dict, act: dict, staff: set[str]):
+        """게시판 하나 — 안의 글 가운데 무엇을 읽을지, 이름이 곧 공지인지는 boards.sort_of 가 이름으로 정한다.
+        staff = 이 과목의 교수·조교 이름. 과목 화면에는 교수와 대표 조교만 나온다(2026-12-31 실측 — 공지를 올리던 조교가 거기 없었다)
+        → 학생이 쓸 수 없는 게시판에 글을 올린 사람을 더한다."""
+        name = act.get("title") or act["name"]
+        sort = self._board_sort(act)
+        if not sort.posts or (sort.posts == "staff" and sort.named is False and not staff):
+            self.stats["board_excluded"] += 1
+            return
+        if sort.posts == "staff" and sort.named is not False and not self._board_due(act["cmid"], name):
+            return
         soup = self.c.page(act["url"])
         if soup is None:
             return
         rows = [tr for tr in soup.select("table tr") if tr.select_one('a[href*="article.php"]')]
+        if sort.posts == "staff" or (sort.mixed and boards.can_write(soup)):
+            rows = [tr for tr in rows if boards.writer_of(tr, soup) in staff]
+        elif not sort.mixed and not boards.can_write(soup):
+            staff.update(w for w in (boards.writer_of(tr, soup) for tr in rows) if w)
         bdir = C.DATA_DIR / folder_name(course["name"]) / "게시판" / folder_name(act["name"])
         for tr in rows[: C.BOARD_MAX_POSTS]:
             a = tr.select_one('a[href*="article.php"]')
@@ -1152,22 +1192,104 @@ class Sync:
             meta = {"course_id": course["id"], "course": course["name"], "cmid": act["cmid"],
                     "activity": act["name"], "post": title, "part": "boards"}
             try:
-                post = self._read_post(href)
-                md_path = self._post_path(bdir / f"{posted or 'nodate'}_{sanitize(title, 60)}.md", key)
-                entry = {
-                    "url": href, "path": rel_path(md_path), "title": title, "date": post["date"] or posted,
-                    "attachments": self._fetch_all(post["attachments"], bdir, meta), "fetched_at": datetime.now().isoformat(timespec="seconds"), **meta,
-                    "attachment_keys": self._post_file_keys(post),
-                }
-                md_path.parent.mkdir(parents=True, exist_ok=True)
-                md_path.write_text(self._post_text(entry, post), encoding="utf-8")
+                entry = self._write_post(key, href, bdir, posted, meta, self._read_post(href))
             except Exception as e:              # 글 하나가 안 열려도 다음 글은 받는다. 못 읽은 글은 저장하지 않는다 — 다음 수집에서 다시 본다
                 self._soft(title, e)
                 continue
-            self.manifest["posts"][key] = entry
-            self.save_manifest()
-            self.stats["post_saved"] += 1
-            print(f"   v [글] {md_path.relative_to(C.DATA_DIR)}")
+            self._keep_post(key, entry)
+        if sort.named is not False:
+            self._collect_named(course, act["cmid"], act["url"], name, bool(sort.named), soup)
+
+    def _write_post(self, key: str, url: str, folder: Path, day: str, meta: dict, post: dict, **more) -> dict:
+        """읽은 글 하나 → 파일(.md · 첨부)로 쓰고 목록에 넣을 줄을 돌려준다."""
+        md_path = self._post_path(folder / f"{day or 'nodate'}_{sanitize(meta['post'], 60)}.md", key)
+        entry = {
+            "url": url, "path": rel_path(md_path), "title": meta["post"], "date": post["date"] or day,
+            "attachments": self._fetch_all(post["attachments"], folder, meta), "fetched_at": datetime.now().isoformat(timespec="seconds"), **meta,
+            "attachment_keys": self._post_file_keys(post), **more,
+        }
+        md_path.parent.mkdir(parents=True, exist_ok=True)
+        md_path.write_text(self._post_text(entry, post), encoding="utf-8")
+        return entry
+
+    def _keep_post(self, key: str, entry: dict) -> None:
+        self.manifest["posts"][key] = entry
+        self.save_manifest()
+        self.stats["post_saved"] += 1
+        print(f"   v [글] {abs_path(entry['path']).resolve().relative_to(C.DATA_DIR.resolve())}")
+
+    # -- 이름이 곧 공지인 게시판 (F6-R74~R77) ------------------------------
+    def _collect_named(self, course: dict, cmid: str, url: str, name: str, sure: bool, soup) -> None:
+        """게시판 이름과 설명 → 글 하나. sure=False 면 이름만으로는 공지인지 모르는 게시판('중간고사 성적')이라 설명이 있을 때만."""
+        key = boards.key_of(cmid)
+        box = boards.description_of(soup)
+        files = extract_pluginfiles(box) if box is not None else []
+        post = {"title": name, "writer": "", "date": "", "body": boards.text_of(box), "attachments": files}
+        entry = self.manifest["posts"].get(key)
+        there = bool(entry) and abs_path(entry["path"]).exists()
+        if not there and not (sure or post["body"] or files):
+            self._looked(key)
+            return
+        if self.dry:
+            if not there:
+                print(f"   + [글] {boards.NAMED} / {name}")
+                self.stats["post_planned"] += 1
+            return
+        if there:
+            self._update_post(key, entry, post)
+        else:
+            made, about = (entry.get("date", ""), entry.get("about", "")) if entry else self._made_on(course, cmid)
+            meta = {"course_id": course["id"], "course": course["name"], "cmid": cmid, "activity": boards.NAMED, "post": name, "part": "boards"}
+            more = {"board": True, "about": about, **({"old": True} if cmid in self.manifest.get("old_boards", ()) else {})}
+            folder = C.DATA_DIR / folder_name(course["name"]) / "게시판" / boards.FOLDER
+            self._keep_post(key, self._write_post(key, url, folder, made, meta, post, **more))
+        self._looked(key)
+
+    def _board_due(self, cmid: str, name: str) -> bool:
+        """이름에 공지를 적은 게시판을 이번에 열 것인가 — 글 없이 비어 있고 거의 바뀌지 않아 매번 열지 않는다(요청 하나에 1.5초).
+        처음 보았거나 이름이 바뀌었거나 안에 교수·조교의 글이 있으면 늘 연다."""
+        key, posts = boards.key_of(cmid), self.manifest["posts"]
+        entry, at = posts.get(key), self._seen_at(key)
+        if not at or any(k.startswith(f"{cmid}:") and k != key for k in posts):
+            return True
+        if entry and (entry["title"] != name or not abs_path(entry["path"]).exists()):
+            return True
+        now = datetime.now()
+        old = entry and (entry["date"] or entry.get("about") or "") < (now - timedelta(days=C.RECHECK_DAYS)).date().isoformat()
+        return at < (now - timedelta(hours=C.OLD_BOARD_HOURS if old else C.RECHECK_HOURS)).isoformat(timespec="seconds")
+
+    def _made_on(self, course: dict, cmid: str) -> tuple[str, str]:
+        """게시판을 만든 날 → (확실한 날, 모르면 '그 무렵'). e클래스는 이 날을 어디에도 적지 않는다 (2026-12-31 실측).
+        오늘 앞서 읽은 과목 화면에 없던 게시판이면 오늘 만든 것이다. 아니면 활동 번호로 짐작한다 — 번호는 사이트 전체에서 만든 순서대로
+        커지므로(실측: 파일 58개에서 뒤바뀐 것 없음), 번호가 더 큰 활동의 파일이 올라온 날에는 이미 있었다."""
+        now, before = datetime.now(), self.before.get(course["id"], {})
+        read_at = before.get("read_at") or ""
+        if cmid in {a.get("cmid") for a in before.get("activities") or []}:
+            read_at = ""                        # 그때도 있던 게시판 — 언제부터인지는 모른다
+        if read_at[:10] == now.date().isoformat():
+            return read_at[:10], ""
+        # 다른 학기 과목에서 복사해 온 활동의 파일은 옛 시각을 그대로 갖고 있다 → 학기 시작 한 달 전부터만 본다
+        term = terms.period(course.get("semester") or (self.semester or {}).get("id") or terms.of(now))
+        since = read_at or (date.fromisoformat(term["start"]) - timedelta(days=30)).isoformat()
+        later = [f["uploaded_at"] for f in self.manifest["files"].values()
+                 if str(f.get("cmid") or "").isdigit() and int(f["cmid"]) > int(cmid) and (f.get("uploaded_at") or "") >= since]
+        return "", min([*later, now.isoformat()])[:10]
+
+    def _seen_at(self, key: str) -> str:
+        """글이나 게시판을 마지막으로 다시 읽은 때 (없으면 '')."""
+        if self._checked is None:
+            try:
+                self._checked = _read_manifest(C.POSTS_CHECKED_FILE) or {}
+            except OSError:
+                self._checked = {}
+        return str(self._checked.get(key) or "")
+
+    def _looked(self, key: str) -> None:
+        self._seen_at(key)
+        self._checked = {k: at for k, at in self._checked.items() if k in self.manifest["posts"] or k.endswith(":board")}
+        self._checked[key] = datetime.now().isoformat(timespec="seconds")
+        if not self.dry:
+            save_json(C.POSTS_CHECKED_FILE, self._checked)
 
     def _read_post(self, url: str) -> dict:
         """글 화면 하나. 글이 아닌 화면(안내·오류)이면 오류를 올린다 — 빈 글로 저장하지 않게."""
@@ -1187,18 +1309,20 @@ class Sync:
         return f"{m[1]}-{m[2]:0>2}-{m[3]:0>2}" if m else ""
 
     def _post_path(self, path: Path, key: str) -> Path:
-        """글 파일의 자리. 같은 날 같은 제목의 글이 먼저 그 이름을 쓰고 있으면 글 번호를 붙인다 — 예전에는 한 파일에 번갈아 덮어써
-        한 글을 열면 다른 글이 나왔다 (2026-12-31)."""
+        """글 파일의 자리. 같은 날 같은 제목의 글이 먼저 그 이름을 쓰고 있으면 글 번호(이름에 적은 공지면 게시판 번호)를 붙인다 —
+        예전에는 한 파일에 번갈아 덮어써 한 글을 열면 다른 글이 나왔다 (2026-12-31)."""
         mine = _path_key(rel_path(path))
         if any(k != key and _path_key(p.get("path", "")) == mine for k, p in self.manifest["posts"].items()):
-            return path.with_name(f"{path.stem}_{key.partition(':')[2]}{path.suffix}")
+            cmid, _, bwid = key.partition(":")
+            return path.with_name(f"{path.stem}_{cmid if bwid == 'board' else bwid}{path.suffix}")
         return path
 
     @staticmethod
     def _post_text(entry: dict, post: dict) -> str:
+        day = entry["date"] or (f"{entry['about']} 무렵" if entry.get("about") else "")
         lines = [f"# {post['title'] or entry['title']}", "",
                  f"- 과목: {entry['course']}", f"- 게시판: {entry['activity']}",
-                 f"- 작성자: {post['writer']}", f"- 작성일: {entry['date']}", f"- 링크: {entry['url']}", ""]
+                 f"- 작성자: {post['writer']}", f"- 작성일: {day}", f"- 링크: {entry['url']}", ""]
         if entry["attachments"]:
             lines += ["## 첨부", *[f"- {Path(p).name}  (`{p}`)" for p in entry["attachments"]], ""]
         lines += ["## 본문", "", post["body"], ""]
@@ -1212,45 +1336,37 @@ class Sync:
             return
         self._flag_suspect_posts()
         posts = self.manifest["posts"]
-        try:
-            checked = _read_manifest(C.POSTS_CHECKED_FILE) or {}
-        except OSError:
-            checked = {}
         now = datetime.now()
         since = (now - timedelta(days=C.RECHECK_DAYS)).date().isoformat()
         recent = (now - timedelta(hours=C.RECHECK_HOURS)).isoformat(timespec="seconds")
 
         def seen_at(key: str) -> str:
-            return checked.get(key) or posts[key].get("fetched_at") or ""
+            return self._seen_at(key) or posts[key].get("fetched_at") or ""
 
         due = sorted((k for k, p in posts.items() if p.get("recheck")), key=seen_at)
         due += sorted((k for k, day in self._listed_posts.items() if k not in due and day >= since and seen_at(k) < recent), key=seen_at)
-        try:
-            for key in due[:C.RECHECK_MAX_POSTS]:
-                entry = posts[key]
-                try:
-                    self._update_post(key, entry, self._read_post(entry["url"]))
-                except SessionExpired:
-                    raise
-                except Exception as e:                      # noqa: BLE001
-                    if is_network_error(e) and not self._always_busy(e):
-                        print("   ! 받아 둔 글을 다시 읽다가 연결이 끊겼습니다 — 다음 수집에서 이어 봅니다.")
-                        break
-                    print(f"   ! {entry.get('title', '')}: {e}")      # 지웠거나 열리지 않는 글 — 받아 둔 내용은 그대로 둔다
-                finally:
-                    checked[key] = now.isoformat(timespec="seconds")      # 안 열린 글도 맨 뒤로 — 다음 수집이 같은 글에서 또 멈추지 않게
-                if entry.pop("recheck", None):
-                    self.save_manifest()
-                self.stats["post_rechecked"] += 1
-        finally:
-            if due:
-                save_json(C.POSTS_CHECKED_FILE, {k: at for k, at in checked.items() if k in posts})
+        for key in due[:C.RECHECK_MAX_POSTS]:
+            entry = posts[key]
+            try:
+                self._update_post(key, entry, self._read_post(entry["url"]))
+            except SessionExpired:
+                raise
+            except Exception as e:                      # noqa: BLE001
+                if is_network_error(e) and not self._always_busy(e):
+                    print("   ! 받아 둔 글을 다시 읽다가 연결이 끊겼습니다 — 다음 수집에서 이어 봅니다.")
+                    break
+                print(f"   ! {entry.get('title', '')}: {e}")      # 지웠거나 열리지 않는 글 — 받아 둔 내용은 그대로 둔다
+            finally:
+                self._looked(key)                       # 안 열린 글도 맨 뒤로 — 다음 수집이 같은 글에서 또 멈추지 않게
+            if entry.pop("recheck", None):
+                self.save_manifest()
+            self.stats["post_rechecked"] += 1
 
     def _update_post(self, key: str, entry: dict, post: dict) -> None:
-        """다시 읽은 글이 받아 둔 것과 다르면 파일과 목록을 고친다. 빈 화면이면 받아 둔 글을 지킨다."""
+        """다시 읽은 글이 받아 둔 것과 다르면 파일과 목록을 고친다. 빈 화면이면 받아 둔 글을 지킨다(게시판은 설명을 지운 것일 수 있어 그대로 따른다)."""
         path = abs_path(entry["path"])
         old = path.read_text(encoding="utf-8") if path.exists() else ""
-        if not post["body"] and old.partition("## 본문\n")[2].strip():
+        if not post["body"] and not entry.get("board") and old.partition("## 본문\n")[2].strip():
             return
         to = self._post_path(path, key)
         meta = {k: entry[k] for k in ("course_id", "course", "cmid", "activity", "post", "part") if k in entry}
@@ -1272,6 +1388,8 @@ class Sync:
         posts = self.manifest["posts"]
         owners = Counter(_path_key(p.get("path", "")) for p in posts.values())
         for p in posts.values():
+            if p.get("board"):
+                continue                        # 게시판 이름에 적은 공지 — 설명이 없으면 원래 비어 있다
             try:
                 empty = not abs_path(p["path"]).read_text(encoding="utf-8").partition("## 본문\n")[2].strip()
             except (OSError, ValueError, KeyError):
@@ -1450,18 +1568,17 @@ class Sync:
     def collect_materials(self, course: dict, acts: dict[str, dict], only: set[str]) -> None:
         """과목의 자료 파일과 게시판 글."""
         print(f"\n-- [{course['id']}] {course['name']} 자료·글")
-        for act in acts.values():
+        staff = set(getattr(acts, "staff", ()))
+        # 공지사항 게시판부터 — 거기 글을 올린 사람으로 교수·조교를 더 알아낸 뒤에, 누가 쓴 글인지 가려야 하는 게시판을 본다
+        for act in sorted(acts.values(), key=lambda a: a["mod"] == "ubboard" and self._board_sort(a).posts != "all"):
             mod = act["mod"]
             if mod in C.RESOURCE_MODULES and "files" in only:
                 self.collect_files(course, act)
             elif mod == "ubboard" and "boards" in only:
-                if any(k in act["name"].lower() for k in C.BOARD_INCLUDE):
-                    try:
-                        self.collect_board(course, act)
-                    except Exception as e:
-                        self._soft(act["name"], e)
-                else:
-                    self.stats["board_excluded"] += 1
+                try:
+                    self.collect_board(course, act, staff)
+                except Exception as e:
+                    self._soft(act["name"], e)
 
     def visit_past(self, courses: list[dict], only: set[str]) -> None:
         """방금 끝난 학기의 과목도 성적 정정 기간까지 계속 본다 (F6-R63) — 늦은 제출 · 채점 · 성적 공고.
@@ -1474,7 +1591,7 @@ class Sync:
             if acts:
                 self._past_acts.append((course, acts))
                 if not failed:
-                    self.past_index.append({**course, "activities": list(acts.values())})
+                    self.past_index.append({**course, "activities": list(acts.values()), "read_at": datetime.now().isoformat(timespec="seconds")})
 
     def collect_past_materials(self, only: set[str]) -> None:
         """지난 학기 과목의 자료·글 (성적 공고가 여기 올라온다)."""
@@ -1671,13 +1788,16 @@ def _probe(p, url: str = "") -> None:
         raise PageUnavailable(url, f"서버 응답 {r.status}")
 
 
-def _saved_activities(course_id: str) -> list[dict]:
-    """지난 수집이 적어 둔 그 과목의 활동 — 이번에 과목 화면을 못 읽었을 때 빈 목록으로 덮어쓰지 않으려고 쓴다."""
-    try:
-        courses = json.loads(C.COURSES_FILE.read_text(encoding="utf-8"))
-        return next((c.get("activities") or [] for c in courses if c.get("id") == course_id), [])
-    except (OSError, ValueError, AttributeError):
-        return []
+def _saved_courses() -> dict[str, dict]:
+    """지난 수집이 적어 둔 과목 {과목 id: {…, activities, read_at}} — 이번에 과목 화면을 못 읽었을 때 빈 목록으로 덮어쓰지 않고,
+    그 뒤에 새로 생긴 게시판을 알아보려고 쓴다."""
+    out: dict[str, dict] = {}
+    for path in (C.PAST_COURSES_FILE, C.COURSES_FILE):
+        try:
+            out.update({c["id"]: c for c in json.loads(path.read_text(encoding="utf-8"))})
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return out
 
 
 def _saved_calendar_dates() -> dict[str, str]:
@@ -1749,6 +1869,7 @@ def run(dry_run: bool = False, courses_only: list[str] | None = None, only: set[
             s = Sync(c, load_manifest(), dry_run)
             if not dry_run and (s.manifest["files"] or s.manifest["posts"]):
                 save_json(_manifest_backup(), s.manifest)       # 이번 수집에서 목록이 깨지면 다음 수집이 여기서 잇는다
+            s.note_old_boards()
 
             courses = find_courses(c)
             if courses is None:
@@ -1772,12 +1893,13 @@ def run(dry_run: bool = False, courses_only: list[str] | None = None, only: set[
             for course in courses:
                 acts = s.visit(course, only)
                 if acts is None:                    # 과목 화면을 못 읽었다 — 전에 알던 활동을 그대로 둔다
-                    known = _saved_activities(course["id"])
+                    was = s.before.get(course["id"], {})
+                    known, read_at = was.get("activities") or [], was.get("read_at") or ""
                     s.unread.update(a["cmid"] for a in known if a.get("cmid"))
                 else:
-                    known = list(acts.values())
+                    known, read_at = list(acts.values()), datetime.now().isoformat(timespec="seconds")
                     read.append((course, acts))
-                s.courses_index.append({**course, "activities": known})
+                s.courses_index.append({**course, "activities": known, "read_at": read_at})
             s.visit_past(past, only)
             if courses and not read and not s._past_acts:
                 print("과목 화면이 하나도 열리지 않습니다 — 잠시 뒤 다시 시도하세요. 받아 둔 과제·자료는 그대로 있습니다.")

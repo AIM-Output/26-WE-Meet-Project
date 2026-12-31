@@ -3,8 +3,8 @@
 과제·마감(원장 items, reconcile.py)과는 따로 돈다 — 그쪽 흐름은 건드리지 않는다.
 
 종류
-    notice    공지 게시판 글 (이름에 '공지')                  → 한 건씩 알림 '공지 · 운영체제 · 중간고사 안내'
-    board     자료실 등 그 밖에 모으는 게시판 글                → 하루치를 묶어 '새 글·자료 N건'
+    notice    공지 게시판 글 · 이름에 공지를 적은 게시판         → 한 건씩 알림 '공지 · 운영체제 · 중간고사 안내'
+    board     자료실 글 (이름에 '자료')                      → 하루치를 묶어 '새 글·자료 N건'
     material  강의자료 파일 (ubfile·resource·folder 활동)     → 위와 같이 묶음
     (게시판 글·과제에 붙은 첨부 파일은 그 글·과제의 일부라 따로 세지 않는다)
 
@@ -23,8 +23,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
+from . import boards, semesters, store
 from . import config as C
-from . import semesters, store
 from .semesters import Book, terms
 
 KINDS = ("notice", "board", "material")
@@ -76,12 +76,15 @@ def incoming() -> Optional[dict[str, dict]]:
         if not isinstance(p, dict):
             continue
         board = p.get("activity") or ""
+        said = _posted(p.get("date", ""))
         out[f"post:{key}"] = {
-            "kind": "notice" if "공지" in board else "board", "course": p.get("course", ""), "course_id": str(p.get("course_id", "")),
-            "board": board, "title": p.get("title") or p.get("post") or "(제목 없음)", "url": p.get("url", ""),
-            "path": p.get("path", ""), "posted_at": _posted(p.get("date", "")) or _posted(Path(str(p.get("path", ""))).name),
+            "kind": "board" if boards.is_files(board) else "notice", "course": p.get("course", ""), "course_id": str(p.get("course_id", "")),
+            "board": board, "title": p.get("title") or p.get("post") or "(제목 없음)", "url": p.get("url", ""), "path": p.get("path", ""),
+            "posted_at": said or _posted(p.get("about", "")) or _posted(Path(str(p.get("path", ""))).name),
+            "about": int(not said and bool(p.get("about"))),
             "fetched_at": p.get("fetched_at"), "size": None,
             "attachments": json.dumps([Path(str(a).replace("\\", "/")).name for a in p.get("attachments") or []], ensure_ascii=False),
+            "old": bool(p.get("old")),
         }
     for key, f in (m.get("files") or {}).items():
         if not isinstance(f, dict) or f.get("post"):
@@ -97,14 +100,14 @@ def incoming() -> Optional[dict[str, dict]]:
             "board": f.get("activity", ""), "title": Path(path.replace("\\", "/")).name or key.rsplit("/", 1)[-1],
             "url": f"{C.BASE_URL}/mod/{mod}/view.php?id={cmid}" if mod and cmid else "", "path": path,
             # 올린 시각 = 파일 응답의 Last-Modified (collect.uploaded_at). 예전에 받은 파일은 다음 수집 때 채워진다
-            "posted_at": f.get("uploaded_at") or None, "fetched_at": f.get("downloaded_at"),
+            "posted_at": f.get("uploaded_at") or None, "about": 0, "fetched_at": f.get("downloaded_at"),
             "size": int(f["size"]) if str(f.get("size", "")).isdigit() else None,
             "attachments": "[]",
         }
     return out
 
 
-FIELDS = ("kind", "course", "course_id", "board", "title", "url", "path", "posted_at", "fetched_at", "size", "attachments")
+FIELDS = ("kind", "course", "course_id", "board", "title", "url", "path", "posted_at", "about", "fetched_at", "size", "attachments")
 
 
 def sync(con: sqlite3.Connection, now: Optional[datetime] = None, force: bool = False, complete: bool = True) -> dict:
@@ -144,8 +147,9 @@ def _sync(con: sqlite3.Connection, stamp: str, now: datetime, complete: bool) ->
         if iid in existing:
             con.execute(f"UPDATE feed SET {', '.join(f'{k} = ?' for k in FIELDS)}, removed_at = NULL WHERE id = ?", (*vals, iid))
             continue
-        # 첫 수집에서 못 읽은 게시판의 옛 글이 나중에 들어와도 '새 글'이 아니다 (강의자료는 하루 한 줄로 묶여 그대로 둔다)
-        baseline = not closed or (r["kind"] != "material" and (r["posted_at"] or ts) < old_before)
+        # 첫 수집에서 못 읽은 게시판의 옛 글이 나중에 들어와도 '새 글'이 아니다 (강의자료는 하루 한 줄로 묶여 그대로 둔다).
+        # old = 게시판 이름을 공지로 읽기 전부터 있던 게시판 (collect.note_old_boards)
+        baseline = not closed or r.get("old", False) or (r["kind"] != "material" and (r["posted_at"] or ts) < old_before)
         con.execute(f"INSERT INTO feed (id, {', '.join(FIELDS)}, first_seen, read_at, notified, baseline) "
                     f"VALUES (?, {', '.join('?' for _ in FIELDS)}, ?, ?, ?, ?)",
                     (iid, *vals, ts, ts if baseline else None, int(baseline), int(baseline)))
@@ -191,7 +195,8 @@ def view(r: sqlite3.Row, full: bool = False, book: Optional[Book] = None) -> dic
     out = {
         "id": r["id"], "kind": r["kind"], "kindLabel": KIND_LABEL.get(r["kind"], r["kind"]), "course": r["course"],
         "courseId": r["course_id"], "courseShort": _short(r["course"]), "board": r["board"], "title": r["title"], "url": r["url"],
-        "postedAt": r["posted_at"], "fetchedAt": r["fetched_at"], "firstSeen": r["first_seen"], "size": r["size"],
+        "postedAt": r["posted_at"], "postedAbout": bool(r["about"]), "fetchedAt": r["fetched_at"], "firstSeen": r["first_seen"],
+        "size": r["size"],
         "attachments": json.loads(r["attachments"] or "[]"), "read": bool(r["read_at"]), "isNew": not r["baseline"] and not r["read_at"],
         "removed": bool(r["removed_at"]), "excerpt": flat[:EXCERPT] + ("…" if len(flat) > EXCERPT else ""),
         "localPath": r["path"],
@@ -206,8 +211,12 @@ def view(r: sqlite3.Row, full: bool = False, book: Optional[Book] = None) -> dic
 
 
 def _order_key(r: sqlite3.Row) -> str:
-    """올라온 순 — e클래스에 올라온 시각(글은 작성일, 파일은 Last-Modified). 모르면 받은 시각."""
-    return r["posted_at"] or r["fetched_at"] or r["first_seen"] or ""
+    """올라온 순 — e클래스에 올라온 시각(글은 작성일, 파일은 Last-Modified). 모르면 받은 시각. 날짜만 아는 글을 그날 받았으면 받은 시각 —
+    자정에 올라온 것으로 치면 방금 본 공지가 그날 글의 맨 아래로 간다."""
+    posted, fetched = r["posted_at"] or "", r["fetched_at"] or ""
+    if posted.endswith("T00:00:00") and fetched[:10] == posted[:10]:
+        return fetched
+    return posted or fetched or r["first_seen"] or ""
 
 
 def _live(con: sqlite3.Connection, book: Book) -> list[tuple[sqlite3.Row, dict]]:

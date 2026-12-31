@@ -32,6 +32,12 @@ const KIND_MARK: Record<FeedKind, MarkPath> = { notice: "eclass.notice", board: 
 /** 올라온 시각 — e클래스에 올라온 시각(글은 작성일, 파일은 올린 시각). 모르면 받은 시각 */
 const whenOf = (it: FeedItem) => parseLocal(it.postedAt ?? it.fetchedAt ?? it.firstSeen);
 
+/** '12월 3일 (목) 14:05' — 시각을 모르면 날짜만, 짐작한 날이면 '12월 3일 (목) 무렵' */
+function whenText(it: FeedItem): string {
+  const when = whenOf(it);
+  return `${fmtDateTime(when, fmtTime(when) !== "00:00")}${it.postedAbout ? " 무렵" : ""}`;
+}
+
 function dayLabel(d: Date, now: Date): string {
   const n = daysUntil(d, now);
   if (n === 0) return "오늘";
@@ -83,7 +89,7 @@ function FeedRow({ it, color, onOpen }: { it: FeedItem; color?: string; onOpen: 
             )}
           </span>
         </span>
-        <span className="num flex-none pt-0.5 text-[12px] text-faint" title={fmtDateTime(when)}>
+        <span className="num flex-none pt-0.5 text-[12px] text-faint" title={whenText(it)}>
           {fmtTime(when) === "00:00" ? "" : fmtTime(when)}
         </span>
       </button>
@@ -104,7 +110,6 @@ function FeedDetail({ id, items, onRead, load }: { id: string; items: FeedItem[]
   }, [id, load]);
   const it = full && full.id === id ? { ...full, read: base?.read ?? full.read } : base;
   if (!it) return <p className="py-8 text-center text-[14px] text-muted">불러오는 중…</p>;
-  const when = whenOf(it);
   return (
     <div className="space-y-4 pt-1">
       <div className="flex flex-wrap items-center gap-2">
@@ -116,7 +121,7 @@ function FeedDetail({ id, items, onRead, load }: { id: string; items: FeedItem[]
       <KV
         rows={[
           [it.kind === "material" ? "자료 활동" : "게시판", it.board],
-          [it.postedAt ? (it.kind === "material" ? "올린 시각" : "작성일") : "받은 시각", fmtDateTime(when)],
+          [it.postedAt ? (it.kind === "material" ? "올린 시각" : "작성일") : "받은 시각", whenText(it)],
           ...(it.kind === "material" && it.size ? [["크기", fmtSize(it.size)] as [string, string]] : []),
           ...(it.attachments.length
             ? [
@@ -299,7 +304,8 @@ export default function EclassFeedPage() {
             </section>
           ))}
           <p className="text-[12px] text-faint">
-            교수·조교가 올리는 공지사항·자료실 게시판과 강의자료만 모읍니다(Q&amp;A·팀빌딩처럼 학생 글이 올라오는 게시판은 모으지 않습니다). 새 글은 알림 센터에도 옵니다 — 알림·브리핑 설정에서 끌 수 있습니다.
+            교수·조교가 올린 공지와 자료실 글, 강의자료만 모읍니다. 공지마다 게시판을 새로 만드는 과목은 그 게시판의 이름과 설명이 공지로 나옵니다. Q&amp;A·팀빌딩처럼 학생
+            글이 올라오는 게시판은 모으지 않습니다. 새 글은 알림 센터에도 옵니다 — 알림·브리핑 설정에서 끌 수 있습니다.
           </p>
         </div>
       )}

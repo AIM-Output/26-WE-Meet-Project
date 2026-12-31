@@ -382,8 +382,8 @@ def _read_notices(con: sqlite3.Connection, today: date, courses: dict[str, dict]
 
     notes = store.jdump([{"key": f"{x['noticeKey']}|{found['read'].get(x['noticeKey'], '')}", "courseId": x["courseId"],
                           "course": x["course"], "type": x.get("missing") or x["type"], "examId": x.get("examId", ""),
-                          "title": x["noticeTitle"], "url": x["noticeUrl"], "postedAt": x["postedAt"], "why": x["why"]}
-                         for x in (*(h for h in hints if h["missing"]), *doubts)])
+                          "title": x["noticeTitle"], "url": x["noticeUrl"], "postedAt": x["postedAt"], "about": x.get("about", False),
+                          "why": x["why"]} for x in (*(h for h in hints if h["missing"]), *doubts)])
     if new or updated or removed or moved or asked or notes != store.get_meta(con, "notice_notes", "[]"):
         store.touch(con)
     store.set_meta(con, notice_stamp=found["stamp"], notice_synced_at=stamp, notice_basis=_notice_basis(off),

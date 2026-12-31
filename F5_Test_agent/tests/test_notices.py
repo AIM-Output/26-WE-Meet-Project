@@ -690,3 +690,26 @@ def test_load_reads_oldest_first_and_notices_an_edited_post(db):
     assert [e["date"] for e in again["byCourse"]["74245"]["exams"]] == ["2026-10-21", "2026-10-29"]
     assert again["stamp"] != first["stamp"]
     assert sum(again["read"][k] != first["read"][k] for k in again["read"]) == 1
+
+
+# ---------------------------------------------------------------- 게시판 이름에 적은 공지 (F6-R74~R76, 2026-12-31) — 올라온 날은 그 무렵만 안다
+
+def test_notices_in_the_names_of_boards(db):
+    """실제 과목의 게시판 이름 그대로 — 시험 날짜는 하나뿐이고, 휴강 · 동영상 수업 · 성적은 시험이 아니다."""
+    make_eclass([("74259", about, name, "") for about, name in (
+        ("~2026-09-08", "강의실 변경 알림 (융대 301호로 변경됨)"), ("~2026-09-08", "1, 2 주차 수업은 동영상 수업으로 대체"),
+        ("~2026-09-08", "15일 부터는 정상 대면 수업 진행함"), ("~2026-10-17", "중간고사 (10월 20일)"), ("~2026-11-05", "중간고사 성적"),
+        ("~2026-11-05", "11월 5일 휴강 안내 (수업 없음)"), ("~2026-12-08", "12월 3일 휴강 (보강주 수업 진행)"),
+        ("~2026-12-08", "12월 8일 수업은 동영상으로 진행합니다. 수업에 나오지 마세요."), ("~2026-12-20", "기말 성적 (100점으로 환산됨)"))])
+    slot = notices.load(today=date(2026, 12, 22))["byCourse"]["74259"]
+    assert [(e["type"], e["date"], e["postedAt"], e["about"]) for e in slot["exams"]] == [("midterm", "2026-10-20", "2026-10-17", True)]
+    assert slot["hints"] == []
+
+
+@pytest.mark.parametrize("name", ["내일 퀴즈", "다음 주 목요일 중간고사", "중간고사 22일(목)", "퀴즈 이번 주 금요일"])
+def test_a_relative_day_is_not_guessed_without_the_posting_day(db, name):
+    make_eclass([("74245", "~2026-10-12", name, "")])
+    slot = notices.load(today=date(2026, 10, 13))["byCourse"]["74245"]
+    assert slot["exams"] == [] and [h["about"] for h in slot["hints"]] == [True]
+    make_eclass([("74245", "2026-10-12 09:00", name, "")])                     # 올라온 날을 알면 그대로 푼다
+    assert len(notices.load(today=date(2026, 10, 13))["byCourse"]["74245"]["exams"]) == 1
