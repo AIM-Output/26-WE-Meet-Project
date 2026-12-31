@@ -219,6 +219,27 @@ def test_audit_file_that_cannot_be_read_right_now_is_read_again(db, set_status, 
     assert master.find("30000382")["status"] == "old" and master.status()["latest"] == 2026
 
 
+def test_a_file_written_twice_in_the_same_moment_is_read_again(db, set_status):
+    """GitHub 의 Windows 에서 두 번 쓴 시각이 같게 나와, 새 결과를 두고 옛 목록을 보여 줬다 (2026-12-31)."""
+    import json
+    import os
+
+    from student import config as C
+
+    def rewrite(path, doc):
+        st = path.stat()
+        path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))                         # 고친 시각이 앞의 것과 같다
+
+    write_master(DUPLICATES)
+    set_status({})
+    assert master.find("30000382")["status"] == "current"
+    rewrite(C.BUNDLED_STATUS, {"builtAt": "2026-11-27", "latest": 2026, "codes": FACTS})
+    assert master.find("30000382")["status"] == "old"
+    rewrite(C.LOCAL_MASTER, MASTER)
+    assert {e["college"] for e in master.entries()} == {c["name"] for c in MASTER["colleges"]}
+
+
 def test_status_tiers(db, set_status):
     write_master(DUPLICATES)
     set_status(FACTS)

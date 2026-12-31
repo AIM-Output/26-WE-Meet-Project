@@ -9,6 +9,7 @@ API 키 금고는 메모리(vault)로 바꿔 끼운다 — 내 PC 의 DPAPI 파�
 import json
 import os
 import re
+import socket
 import sys
 import tempfile
 import threading
@@ -24,6 +25,8 @@ os.environ["F9_LOCAL_LLM"] = "off"            # 내장 모델 길은 test_local_
 os.environ["F9_LLM_TIMEOUT"] = "5"
 for k in ("F9_LLM_BASE_URL", "F9_LLM_API_KEY", "F9_LLM_MODEL", "LLM_MAIN_BASE_URL", "LLM_MAIN_API_KEY", "LLM_MAIN_MODEL"):
     os.environ[k] = ""                     # 빈 값도 '있는 환경변수'라 F9_Chat_agent/.env 가 있어도 테스트에 새지 않는다
+# http.server 는 뜰 때 자기 이름을 찾는데, 맥에서는 그것이 한 번에 몇 초씩 걸린다 — 이 PC 안의 시험 서버에는 필요 없다
+socket.getfqdn = lambda name="": name or "localhost"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest  # noqa: E402

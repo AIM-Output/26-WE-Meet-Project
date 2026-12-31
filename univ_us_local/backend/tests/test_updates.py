@@ -48,6 +48,7 @@ def github(monkeypatch, tmp_path):
         def log_message(self, *_):
             pass
 
+    monkeypatch.setattr(socket, "getfqdn", lambda name="": name or "localhost")       # 맥에서는 이것이 몇 초씩 걸린다 (http.server)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()     # 0.01초마다 끝낼지 본다 (기본 0.5초면 시험마다 그만큼 기다린다)
     fake.url = f"http://127.0.0.1:{server.server_port}/releases/latest"
