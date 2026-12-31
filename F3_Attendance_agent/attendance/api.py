@@ -28,7 +28,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Callable, Optional
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 
 from . import academic_calendar as AC
 from . import jobs, service, store
@@ -46,6 +46,21 @@ def _errors(fn: Callable[[], Any]) -> Any:
         raise HTTPException(404, str(e))
     except service.Conflict as e:
         raise HTTPException(409, str(e))
+
+
+# 화면은 늘 이 모양으로 보낸다. 다른 모양이 오면 계산하다 '서버 오류'로 멈추지 않고 문 앞에서 한 문장으로 돌려준다 (2026-12-31)
+_SHAPES = {"semester": str, "items": list, "courses": list, "holidays": list, "adjust": dict, "mwf": dict, "tt": dict}
+
+
+async def _shaped(request: Request) -> None:
+    try:
+        body = await request.json()
+    except ValueError:                                  # 몸통이 없는 요청(GET · DELETE)
+        return
+    for k, kind in _SHAPES.items() if isinstance(body, dict) else ():
+        v = body.get(k)
+        if v is not None and not (isinstance(v, kind) and (kind is not list or all(isinstance(x, dict) for x in v))):
+            raise HTTPException(422, "보낸 값의 모양이 잘못됐습니다 — 화면을 새로 고친 뒤 다시 시도하세요")
 
 
 def _safe(fn: Callable[[], Any], default: Any) -> Any:
@@ -90,7 +105,7 @@ def on_launch() -> Optional[dict]:
 
 def build_router(get_courses: CoursesGetter, get_profile: ProfileGetter,
                  notify: Optional[service.Notify] = None, on_change: Optional[Callable[[], None]] = None) -> APIRouter:
-    r = APIRouter(prefix="/api/attendance", tags=["F3 출결"])
+    r = APIRouter(prefix="/api/attendance", tags=["F3 출결"], dependencies=[Depends(_shaped)])
     jobs.on_change = on_change
 
     def current(semester: Any = None) -> str:

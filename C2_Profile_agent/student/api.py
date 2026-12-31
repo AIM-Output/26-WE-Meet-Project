@@ -2,7 +2,7 @@
 
     GET    /api/profile                  내 프로필 + 항목별 출처(자동/내가 입력) + 필수 항목 채움 여부
     PATCH  /api/profile                  일부 항목 저장 {affiliation: {deptCode, majorCode}, admissionYear, …} — null 이면 지움
-    DELETE /api/profile                  내 정보 전부 지우기 (C2-S07)
+    DELETE /api/profile                  내 정보 전부 지우기 (C2-S07) — 졸업요건에 넣은 이수 과목·성적도 같이(on_delete)
     DELETE /api/profile/sensitive        장학용 민감정보만 지우기 (C2-R07)
     GET    /api/profile/schema           항목 이름·쓰는 기능(F1·F2·F11)·민감정보 이유·선택지
     POST   /api/profile/legacy           브라우저에 저장돼 있던 옛 프로필 옮기기 (프로필이 비어 있을 때만)
@@ -14,6 +14,7 @@
     GET    /api/master/status            학과 목록 기준 연도·갱신 시각·수집 진행 상태
 
 의존성: fastapi (대시보드 백엔드에 이미 있음) + 표준 라이브러리. 프로필이 바뀌면 on_change 를 부른다(F1 재판정 등, C2-R08).
+전부 지울 때는 on_delete 를 먼저 부른다 — 다른 기능에 있는 내 성적(F2)까지 지워야 '전부'다 (2026-12-31).
 """
 from __future__ import annotations
 
@@ -36,7 +37,7 @@ def profile_for_matching() -> Optional[dict]:
         return service.matching_view(con)
 
 
-def build_router(on_change: Optional[Callable[[], None]] = None) -> APIRouter:
+def build_router(on_change: Optional[Callable[[], None]] = None, on_delete: Optional[Callable[[], None]] = None) -> APIRouter:
     r = APIRouter(prefix="/api", tags=["C2 프로필"])
     jobs.on_change = on_change              # 가져오기가 끝나 값이 바뀌었을 때도 부른다
 
@@ -63,8 +64,11 @@ def build_router(on_change: Optional[Callable[[], None]] = None) -> APIRouter:
 
     @r.delete("/profile", status_code=204)
     def delete_profile() -> None:
+        if on_delete:
+            on_delete()                     # 여기서 막히면 프로필도 그대로 둔다 — 화면이 '지우지 못했습니다'를 띄우고 다시 누를 수 있게
         with store.connect() as con:
             service.delete_all(con)
+        jobs.forget()
         changed()
 
     @r.delete("/profile/sensitive")

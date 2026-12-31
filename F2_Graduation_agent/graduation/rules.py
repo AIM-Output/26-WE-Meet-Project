@@ -18,7 +18,7 @@
   user     내 수정본 (그 학과·전공·입학년도·이수유형에 한해 우선, F2-R13)
   exact    그 해 표의 그 전공(또는 학과) 줄
   dept     학부 공통 — 전공을 아직 안 골랐는데 그 학부 전공들의 기준이 모두 같다 / 전공을 골랐지만 표에는 학과 줄만 있다
-  approx   전공을 아직 안 골랐고 전공마다 기준이 다르다 → 첫 전공 기준 + 경고 + 판정 '확인 필요'
+  approx   전공마다 기준이 다른데 전공을 아직 안 골랐다 / 고른 전공이 그 해 표에 없다 → 첫 전공 기준 + 경고 + 판정 '확인 필요'
   nearest  그 해 표에 없어 가장 가까운 해의 줄을 씀 → 경고 + '확인 필요' (F2-R17)
   none     어느 해 표에도 없음 → 빈 템플릿 + '직접 입력하기' / '다른 학과에서 복사' (F2-R14, F2-S11)
 """
@@ -60,6 +60,11 @@ LEVEL_LABEL = {"user": "내 수정본", "exact": "정확", "dept": "학부 공�
                "track": "단일전공 기준", "none": "없음"}
 UNCERTAIN_LEVELS = ("nearest", "track", "approx")
 VARIANT_LABEL = {"": "일반 과정", "공학인증": "공학교육인증"}
+
+
+def level_label(level: str, major: Optional[str] = None) -> str:
+    """화면의 단계 이름. 전공을 골랐는데 그 해 표에 없는 것은 '전공 미정'이 아니다 (2026-12-31)."""
+    return "표에 없는 전공" if level == "approx" and major else LEVEL_LABEL[level]
 
 
 class Invalid(ValueError):
@@ -213,6 +218,10 @@ def from_table(row: dict, table_year: int, track: str = "single", profile: Optio
          "overflowTo": "major_advanced" if need_adv else "free",
          "evidence": f"{tag} — 전공선택 {elective} (전공기본과정 소계 {n('majorBase')})"},
     ]
+    # 상한이 그 학과의 교양 기준보다 낮으면(2014 신소재공학부 45 > 42, 2007~2011 의 몇 줄) 기준만 채워도 '넘었다'고 깎인다 — 표가 정한 만큼은 인정 (2026-12-31)
+    cap = ge_cap(table_year, row["name"], variant)
+    if cap and cap["max"] < n("ge"):
+        cap = {**cap, "max": n("ge"), "evidence": f"{cap['evidence']}. 이 학과는 표의 교양 소계가 {n('ge')}학점이라 그만큼 인정한다"}
     if n("geRequired") > 0:
         areas[0]["coursesFrom"] = "교필"                 # 과목 목록은 교육과정검색에서 (F2-R16)
     if n("majorRequired") > 0:
@@ -249,7 +258,7 @@ def from_table(row: dict, table_year: int, track: str = "single", profile: Optio
         "admissionYear": year, "admissionYearTo": year, "tableYear": table_year, "track": track, "variant": variant,
         "totalCredits": n("total"), "totalEvidence": f"{tag} — 졸업학점 {n('total')}",
         "minGpa": copy.deepcopy(uni.get("minGpa")), "minGpaEvidence": uni.get("minGpaEvidence") or "",
-        "geCap": ge_cap(table_year, row["name"], variant),
+        "geCap": cap,
         "areas": areas, "checks": [], "certifications": certs, "categoryMap": dict(DEFAULT_CATEGORY_MAP),
         "notes": notes, "source": source, "tableRow": {k: row[k] for k in credits.NUMS if k in row},
         "version": int(built) if built.isdigit() else 1, "verified": True,
@@ -333,7 +342,11 @@ def official(dept: Optional[str], major: Optional[str], year: Optional[int], tra
                         "기준 보기에서 확인하고 저장하면 이 경고가 사라집니다")
     elif f["how"] == "majors_differ":
         level = "approx"
-        warnings.append(f"전공에 따라 기준이 다릅니다 — 지금은 {row['name']} 기준입니다. 프로필에서 전공을 고르면 정확해집니다")
+        if p.get("major"):
+            warnings.append(f"{year}학년도 입학자용 표에 {p['major']} 기준이 없어 같은 학부의 {row['name']} 기준으로 계산 중입니다 — "
+                            "기준 보기에서 확인하고 저장하면 이 경고가 사라집니다")
+        else:
+            warnings.append(f"전공에 따라 기준이 다릅니다 — 지금은 {row['name']} 기준입니다. 프로필에서 전공을 고르면 정확해집니다")
     elif f["how"] == "majors" or (f["how"] == "dept" and p.get("major") and credits.norm(p.get("major")) != credits.norm(row["name"])):
         level = "dept"
     else:
@@ -472,6 +485,12 @@ def _text(v: Any, n: int, what: str) -> str:
     return v
 
 
+def _words(v: Any, what: str) -> list[str]:
+    if not isinstance(v or [], list):
+        raise Invalid(f"{what}: 목록이어야 합니다")
+    return [str(x) for x in v or []]
+
+
 def _courses(v: Any, what: str) -> Optional[list]:
     if v is None:
         return None
@@ -487,9 +506,12 @@ def _courses(v: Any, what: str) -> Optional[list]:
     return out
 
 
+_SHAPE = {"certifications": list, "checks": list, "notes": list, "categoryMap": dict}
+
+
 def validate(doc: Any) -> dict:
     """내 수정본으로 저장할 룰셋을 검사하고 깨끗한 모양으로 돌려준다. 틀리면 Invalid."""
-    if not isinstance(doc, dict):
+    if not isinstance(doc, dict) or any(not isinstance(doc.get(k) or kind(), kind) for k, kind in _SHAPE.items()):
         raise Invalid("졸업요건 기준의 형식이 올바르지 않습니다")
     areas_in = doc.get("areas")
     if not isinstance(areas_in, list) or not 1 <= len(areas_in) <= 20:
@@ -537,16 +559,16 @@ def validate(doc: Any) -> dict:
         certs.append({"key": c["key"], "label": _text(c.get("label"), 30, "인증 이름") or c["key"],
                       "detail": _text(c.get("detail"), 400, "인증 설명"), "required": bool(c.get("required", True)),
                       "evidence": _text(c.get("evidence"), 300, "인증 근거"),
-                      "hintCourses": [str(x)[:40] for x in (c.get("hintCourses") or [])][:10]})
+                      "hintCourses": [x[:40] for x in _words(c.get("hintCourses"), "인증 과목")][:10]})
     if len(certs) > 20:
         raise Invalid("졸업인증은 20개 이내입니다")
     checks = []
     for c in doc.get("checks") or []:
+        if not isinstance(c, dict) or not (c.get("common") or _KEY.match(str(c.get("key", "")))):
+            raise Invalid("세부 요건 key 는 영문 소문자·숫자·_ 입니다")
         if c.get("common"):
             continue                           # 대학 공통 조건은 펼칠 때 다시 붙는다 — 저장하지 않는다
-        if not isinstance(c, dict) or not _KEY.match(str(c.get("key", ""))):
-            raise Invalid("세부 요건 key 는 영문 소문자·숫자·_ 입니다")
-        match_ = [str(x).strip()[:30] for x in (c.get("match") or []) if str(x).strip()]
+        match_ = [x.strip()[:30] for x in _words(c.get("match"), "세부 요건의 찾을 말") if x.strip()]
         if not match_:
             raise Invalid(f"세부 요건 {c['key']}: 찾을 말(match)이 없습니다")
         checks.append({"key": c["key"], "label": _text(c.get("label"), 30, "세부 요건 이름") or c["key"],
@@ -556,12 +578,12 @@ def validate(doc: Any) -> dict:
                        "evidence": _text(c.get("evidence"), 300, "세부 요건 근거")})
     cmap = {}
     for k, v in (doc.get("categoryMap") or {}).items():
-        if v not in keys:
+        if not isinstance(v, str) or v not in keys:
             raise Invalid(f"교과구분 '{k}' 을(를) 없는 영역({v})에 연결했습니다")
         cmap[_text(k, 20, "교과구분")] = v
     g = doc.get("minGpa")
     if g is not None:
-        if not isinstance(g, dict) or float(g.get("scale") or 0) not in GPA_SCALES:
+        if not isinstance(g, dict) or g.get("scale") not in GPA_SCALES:
             raise Invalid("최저 평점은 {value, scale(4.5·4.3·4.0)} 입니다")
         g = {"value": _num(g.get("value"), 0, float(g["scale"]), "최저 평점"), "scale": float(g["scale"])}
         if not g["value"]:

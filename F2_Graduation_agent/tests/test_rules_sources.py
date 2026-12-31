@@ -2,7 +2,7 @@
 import pytest
 
 from conftest import FIXTURES, PROFILE_2021
-from graduation import byltable, credits, curriculum, hakstd, rules
+from graduation import byltable, credits, curriculum, hakstd, rules, service
 
 
 def prof(department, major=None, year=2023, college=None, **kw):
@@ -88,6 +88,28 @@ def test_department_without_major_chosen():
     assert same["level"] == "dept" and same["ruleset"]["totalCredits"] == 140 and not same["warnings"]
     differ = match(prof("경영학부", None, 2023))                           # 경영학전공 18+27 / 회계학전공 24+21
     assert differ["level"] == "approx" and "전공에 따라" in differ["warnings"][0]
+
+
+def test_chosen_major_missing_from_the_table_is_not_called_undecided(db):
+    """2026-12-31 — 전공을 골랐는데(새로 생긴 전공) 그 해 표에 없으면 '프로필에서 전공을 고르면 정확해집니다'라고 했다."""
+    p = prof("경영학부", "AI비즈니스전공", 2025)
+    s = service.status(db, p)["ruleset"]
+    assert s["level"] == "approx" and s["levelLabel"] == "표에 없는 전공"
+    assert "AI비즈니스전공 기준이 없어" in s["warnings"][0] and "경영학전공" in s["warnings"][0] and "고르면" not in s["warnings"][0]
+    assert service.ruleset_view(db, p)["levelLabel"] == "표에 없는 전공"
+    undecided = service.status(db, prof("경영학부", None, 2025))["ruleset"]
+    assert undecided["levelLabel"] == "전공 미정" and "전공을 고르면" in undecided["warnings"][0]
+
+
+def test_ge_cap_is_never_below_the_departments_own_requirement():
+    """2026-12-31 — 2014 신소재공학부는 교양 45학점이 기준인데 인정 상한이 42 라, 기준만 채워도 3학점이 깎였다."""
+    for y in credits.years():
+        for row in credits.rows(y):
+            cap = rules.from_table(row, y)["geCap"]
+            assert cap is None or cap["max"] >= int(row.get("ge") or 0), (y, row["name"])
+    m = match(prof("신소재공학부", "금속재료공학전공", 2014))["ruleset"]
+    assert m["geCap"]["max"] == 45 and "45학점" in m["geCap"]["evidence"]
+    assert match(prof("통계학과", None, 2014))["ruleset"]["geCap"]["max"] == 42
 
 
 def test_nearest_year_when_table_has_no_such_year():
@@ -199,6 +221,13 @@ def test_validate_roundtrip_generated_ruleset():
     ({"areas": [{"key": "a"}], "minGpa": {"value": 5, "scale": 4.5}}, "최저 평점"),
     ({"areas": [{"key": "a"}], "totalCredits": 0}, "졸업 학점"),
     ({"areas": [{"key": "a"}], "geCap": {"max": 0}}, "교양 인정 상한"),
+    ({"areas": [{"key": "a"}], "categoryMap": 1}, "형식"),            # 모양이 다른 값 — 거절이지 서버 오류가 아니다 (2026-12-31)
+    ({"areas": [{"key": "a"}], "categoryMap": {"전필": []}}, "없는 영역"),
+    ({"areas": [{"key": "a"}], "certifications": 1}, "형식"),
+    ({"areas": [{"key": "a"}], "certifications": [{"key": "a", "hintCourses": 1}]}, "목록"),
+    ({"areas": [{"key": "a"}], "checks": [1]}, "key"),
+    ({"areas": [{"key": "a"}], "checks": [{"key": "a", "match": 1}]}, "목록"),
+    ({"areas": [{"key": "a"}], "minGpa": {"value": 2, "scale": "x"}}, "최저 평점"),
 ])
 def test_validate_rejects(bad, msg):
     with pytest.raises(rules.Invalid, match=msg):
@@ -306,6 +335,9 @@ def test_crawl_no_grid_means_no_courses_not_format_change():
     assert [c["code"] for c in full["courses"]] == ["ABC1001"]
     with pytest.raises(curriculum.SourceError):
         curriculum.crawl("c", "x", 2026, http=_Pages({"x": "<html>점검 중</html>"}), log=lambda s: None)
+    pages = iter([GRID + "<a href='?aPageNum=2' onclick='uChangePage(2)'>끝페이지</a>", FORM])
+    last = curriculum.crawl("c", "d1", 2026, http=type("Http", (), {"get": lambda self, url: next(pages)})(), log=lambda s: None)
+    assert len(last["courses"]) == 1                                  # 맨 끝 쪽만 비었다(쪽 수를 하나 더 센 화면) — 실패가 아니다
 
 
 def test_pick_falls_back_to_same_name_entry_when_my_code_is_empty():

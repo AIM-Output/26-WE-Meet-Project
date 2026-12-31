@@ -1,9 +1,12 @@
-"""로그인 완료를 알리는 브라우저 이벤트와 새 탭을 놓치지 않아야 한다."""
+"""로그인 완료를 알리는 브라우저 이벤트와 새 탭을 놓치지 않아야 한다. 저장된 세션 파일이 깨졌으면 다시 로그인한다."""
+import json
+import sys
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
 
-from student import hakstd
+from student import config as C, hakstd
 
 
 @pytest.fixture
@@ -63,3 +66,30 @@ def test_times_out_without_treating_login_or_other_hosts_as_success(browser_case
     context.pages.append(Page(url))
     assert hakstd._wait_hakstd_page(context, browser, timeout_s=1) is None
     assert clock.now == 1
+
+
+def test_broken_session_file_leads_to_a_new_login(monkeypatch, tmp_path):
+    """저장하다 PC 가 꺼져 반쪽만 남은 세션 파일 — 예전에는 브라우저를 여는 자리에서 오류로 끝나 가져오기가 계속 실패했다 (2026-12-31)."""
+    for name in ("HAKSTD_STATE", "C3_STATE"):
+        monkeypatch.setattr(C, name, tmp_path / f"{name}.json")
+        (tmp_path / f"{name}.json").write_text('{"cookies": [{"name', encoding="utf-8")
+    monkeypatch.setattr(C, "STATE_DIR", tmp_path)
+    good, opened = {"cookies": [{"name": "SSO", "value": "1"}], "origins": []}, []
+
+    def new_context(user_agent, storage_state=None):
+        opened.append(storage_state)
+        return SimpleNamespace(new_page=lambda: "page", storage_state=lambda path: None)
+
+    browser = SimpleNamespace(new_context=new_context, close=lambda: None)
+    p = SimpleNamespace(chromium=SimpleNamespace(launch=lambda headless: browser))
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", SimpleNamespace(sync_playwright=lambda: nullcontext(p)))
+    monkeypatch.setattr(hakstd, "_enter", lambda page: True)
+
+    def reauthenticate(_):
+        C.C3_STATE.write_text(json.dumps(good), encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(hakstd, "_c3_login", lambda: SimpleNamespace(reauthenticate=reauthenticate))
+    with hakstd.hakstd_page() as page:
+        assert page == "page"
+    assert opened == [good]

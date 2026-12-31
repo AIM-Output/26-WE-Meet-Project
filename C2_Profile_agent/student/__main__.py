@@ -7,7 +7,7 @@
     python -m student import [--interactive]       학사정보시스템에서 가져오기 (C3_Login_agent 의 .venv 로 띄운다)
     python -m student master-sync [--year 2026]    교육과정검색에서 학과 목록 다시 받기 (--snapshot 이면 저장소의 스냅숏을 갱신 — 개발자용)
     python -m student master-audit [--offline]     줄마다 '언제까지 신입생을 받은 곳인가' 실측 → master/status.json (개발자용, 한 시간 남짓)
-    python -m student clear                        내 정보 전부 지우기
+    python -m student clear                        프로필 전부 지우기 (이수 과목·성적은 graduation clear)
 """
 from __future__ import annotations
 
@@ -127,6 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "clear":
             with store.connect() as con:
                 service.delete_all(con)
+            jobs.forget()
             print("지웠습니다")
             return 0
     except schema.Invalid as e:

@@ -155,6 +155,21 @@ def test_ruleset_save_needs_profile(db):
         service.save_ruleset(db, None, {"ruleset": {"areas": [{"key": "a"}]}})
 
 
+def test_values_of_the_wrong_shape_are_refused(db, profile):
+    """화면이 보내지 않는 모양 — 거절이지 서버 오류가 아니다 (2026-12-31)."""
+    keys = service.area_keys(db, profile)
+    ruleset = service.ruleset_view(db, profile)["editable"]
+    for bad in (lambda: service.add_manual(db, {"name": "과목", "credits": 3, "area": ["free"]}, keys),
+                lambda: service.set_category(db, "전기", {"a": 1}, keys),
+                lambda: service.simulate(db, profile, None, {"areas": "x"}),
+                lambda: service.simulate(db, profile, None, {"courses": 1}),
+                lambda: service.save_ruleset(db, profile, {"ruleset": ruleset, "target": 1}),
+                lambda: service.save_ruleset(db, profile, {"ruleset": ruleset, "target": {"deptCode": 1}}),
+                lambda: service.save_ruleset(db, profile, {"ruleset": ruleset, "target": {"admissionYear": "x"}})):
+        with pytest.raises(service.Invalid):
+            bad()
+
+
 def test_no_ruleset_gives_template(db):
     p = {"deptCode": "39999999", "department": "새로생긴학과", "admissionYear": 2023, "track": "single"}
     v = service.ruleset_view(db, p)
@@ -208,6 +223,27 @@ def test_clear_all(db, profile):
     assert service.load_courses(db) == [] and service.cert_states(db) == {}
 
 
+def test_clear_all_leaves_no_text_in_the_file(db, profile):
+    """지운 성적도, 예전에 가져왔던 성적도 파일에 글자로 남지 않는다 (2026-12-31 — DELETE 만으로는 그대로 남아 있었다)."""
+    from graduation import config as C, store
+
+    def text() -> bytes:
+        db.commit()
+        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")                         # 로그(-wal)를 파일에 합치고 비운다 — 앱을 닫을 때와 같다
+        return b"".join(p.read_bytes() for p in C.DB_PATH.parent.glob("graduation.db*"))
+
+    service.apply_import(db, [dict(FETCHED[0], code=f"OLD{i:04d}", name=f"예전에 가져온 과목 {i}") for i in range(300)])
+    db.commit()
+    service.apply_import(db, FETCHED)
+    service.add_manual(db, {"name": "직접 넣은 과목", "credits": 3, "memo": "남기면 안 되는 메모"}, set())
+    store.set_meta(db, service._vkey(profile), "공학인증")
+    before = text()
+    assert "예전에 가져온 과목".encode() in before and "남기면 안 되는 메모".encode() in before
+    service.clear_all(db)
+    after = text()
+    assert not [w for w in ("예전에 가져온 과목", "공학수학1", "남기면 안 되는 메모", profile["deptCode"]) if w.encode() in after]
+
+
 # ── 학기가 끝난 뒤 — 다시 가져오기 권하기 (F2-R09 · 전역 결정 G8) ─────────
 
 def _imported(con, at, *rows):
@@ -237,5 +273,16 @@ def test_refresh_hint_goes_away(db, profile):
     assert service.refresh_hint(db, {**profile, "admissionYear": 2027}, jan) is None
     _imported(db, "2027-01-10T10:00:00", (2026, "1", "예시과목"))                    # 성적이 나온 뒤에 가져왔는데도 없다 = 안 다닌 학기
     assert service.refresh_hint(db, profile, jan) is None
-    _imported(db, "2026-12-27T10:00:00", (2026, "1", "예시과목"), (2026, "2", "다른과목"))
+    _imported(db, "2027-01-10T10:00:00", (2026, "1", "예시과목"), (2026, "2", "다른과목"))
     assert service.refresh_hint(db, profile, jan) is None
+
+
+def test_refresh_hint_when_only_some_grades_were_in(db, profile):
+    """2026-12-31 — 종강 직후에 가져와 몇 과목만 들어 있으면, 나머지 과목이 빠진 채로 다시 알리지 않았다."""
+    from datetime import date
+    _imported(db, "2026-12-27T10:00:00", (2026, "1", "예시과목"), (2026, "2", "먼저 나온 과목"))
+    assert service.refresh_hint(db, profile, date(2026, 12, 28)) is None            # 아직 나오는 중 — 재촉하지 않는다
+    late = service.refresh_hint(db, profile, date(2027, 1, 20))
+    assert late["ready"] and "다 나오기 전에 가져온" in late["text"] and "12월 27일" in late["text"]
+    _imported(db, "2027-01-20T10:00:00", (2026, "1", "예시과목"), (2026, "2", "먼저 나온 과목"), (2026, "2", "나중에 나온 과목"))
+    assert service.refresh_hint(db, profile, date(2027, 1, 20)) is None

@@ -1,6 +1,8 @@
 """계산기 회귀 — 요구사항정의서 F3 6절 규칙(2026-09-29: 날짜(회) 단위)과 예시, 주1회·주2회·휴강·보강·공결 조합."""
 from datetime import datetime
 
+import pytest
+
 from attendance import calc
 from conftest import session, weekly
 
@@ -125,3 +127,10 @@ def test_alert_texts_have_numbers():
     assert title.startswith("출석 미달") and "결석 8회" in body
     title, body = calc.alert_text("운영체제", "caution", calc.summarize(example(), now=NOW))
     assert "3번 더 빠질 수 있습니다" in body
+
+
+@pytest.mark.parametrize("ratio, label", [(0.25, "1/4"), (1 / 3, "1/3"), (0.2, "1/5"), (0.4, "40%")])
+def test_over_alert_says_the_limit_of_that_course(ratio, label):
+    """2026-12-31 — 한도를 1/3 로 고친 과목에도 '(1/4)를 넘었습니다'라고 했다."""
+    s = calc.summarize(example(absent=13), {"limitRatio": ratio}, now=NOW)
+    assert f"({label})를 넘었습니다" in calc.alert_text("운영체제", "over", s, ratio)[1]

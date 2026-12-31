@@ -6,6 +6,7 @@
 
 경고 (F3-R33) — 과목마다 '마지막으로 알린 단계'(alert_level)를 두고, 상태가 그보다 올라간 순간에만 한 번 알린다.
     내려가면(잘못 찍은 결석을 고침) 기준도 같이 내린다. 눌렀다 되돌리기를 반복해도 10분 안의 같은 단계는 다시 알리지 않는다.
+    **지금 학기만** 알린다 — 끝난 학기의 기록을 고치는데 '한 번 더 빠지면 F' 가 뜨지 않게 (2026-12-31).
     알림은 notify 콜백으로 대시보드 알림 센터(F1 notifications 표)에 넣고, 응답의 alerts 로 토스트도 띄운다(F3-S09).
 
 종강 (F3-R18, 2026-11-27) — early_end: 내가 정한 마지막 수업 날 > e클래스 종강 공지 > 없음. 그 뒤 회차는 sessions.build 가 휴강으로.
@@ -68,12 +69,20 @@ def _date(v: Any, label: str) -> str:
 
 # ── 학기 ────────────────────────────────────────────────────
 
+def _near(sid: str, day: Optional[str], side: str) -> Optional[str]:
+    """내가 넣은 개강(side='start')·종강('end')이 그 학기다운 날이면 그대로, 해가 다르면 None (2026-12-31).
+    날짜 칸에 해를 '26'으로 치면 0026년이 된다 — 그대로 쓰면 2000년어치 회차를 만드느라 화면이 멈춘다."""
+    usual = date.fromisoformat(terms.period(sid)[side])
+    return day if day and abs((date.fromisoformat(day) - usual).days) <= C.SEMESTER_SLACK_DAYS else None
+
+
 def resolve_semester(con: sqlite3.Connection, cal: dict, sid: str) -> dict:
     """학기 범위·휴업일·학교 보강일. 내가 고친 값 > 학사일정(F1) > 없음(직접 입력 요청)."""
     row = con.execute("SELECT * FROM semesters WHERE id = ?", (sid,)).fetchone()
     auto = cal["semesters"].get(sid, {})
-    start = (row["user_start"] if row else None) or auto.get("start")
-    end = (row["user_end"] if row else None) or auto.get("end")
+    mine = {k: _near(sid, row[f"user_{k}"], k) if row else None for k in ("start", "end")}
+    start = mine["start"] or auto.get("start")
+    end = mine["end"] or auto.get("end")
     holidays: list[dict] = []
     makeup_days: list[dict] = []
     warnings: list[str] = []
@@ -94,8 +103,8 @@ def resolve_semester(con: sqlite3.Connection, cal: dict, sid: str) -> dict:
             warnings.append("학사일정을 읽지 못해 휴업일이 반영되지 않았을 수 있습니다 — 양력 고정 공휴일만 뺐습니다")
     return {
         "id": sid, "label": AC.semester_label(sid), "start": start, "end": end,
-        "startSource": ("user" if row and row["user_start"] else "academic") if start else None,
-        "endSource": ("user" if row and row["user_end"] else "academic") if end else None,
+        "startSource": ("user" if mine["start"] else "academic") if start else None,
+        "endSource": ("user" if mine["end"] else "academic") if end else None,
         "auto": {"start": auto.get("start"), "end": auto.get("end")},
         "holidays": holidays, "makeupDays": makeup_days,
         "userHolidays": loads(row["holidays"], []) if row else [],
@@ -130,13 +139,16 @@ def set_semester(con: sqlite3.Connection, sid: str, body: dict) -> None:
     if not re.match(r"^\d{4}-(1|2|S|W)$", sid or ""):
         raise Invalid(f"학기 형식이 잘못됐습니다: {sid!r} (예: 2026-2)")
     row = con.execute("SELECT * FROM semesters WHERE id = ?", (sid,)).fetchone()
-    start = row["user_start"] if row else None
-    end = row["user_end"] if row else None
+    start = _near(sid, row["user_start"], "start") if row else None
+    end = _near(sid, row["user_end"], "end") if row else None
     hol = loads(row["holidays"], []) if row else []
     if "start" in body:
         start = _date(body["start"], "개강") if body["start"] else None
     if "end" in body:
         end = _date(body["end"], "종강") if body["end"] else None
+    for name, side, day in (("개강", "start", start), ("종강", "end", end)):
+        if day and not _near(sid, day, side):
+            raise Invalid(f"{name} 날짜({day})가 {AC.semester_label(sid)}와 너무 멉니다 — 연도를 확인해 주세요")
     if start and end and end <= start:
         raise Invalid("종강이 개강보다 빠릅니다")
     if "holidays" in body:
@@ -182,7 +194,7 @@ def set_period_map(con: sqlite3.Connection, body: Optional[dict]) -> dict:
     diff: dict[str, dict[str, list[str]]] = {}
     for mod in ("mwf", "tt"):
         for p, se in (body.get(mod) or {}).items():
-            pi = int(p)
+            pi = int(p) if str(p).isdigit() else -1
             if pi not in base[mod] or not isinstance(se, (list, tuple)) or len(se) != 2:
                 raise Invalid(f"{mod} {p}교시 값이 이상합니다")
             s, e = str(se[0]), str(se[1])
@@ -358,7 +370,7 @@ def build_course(con: sqlite3.Connection, row: sqlite3.Row, sem: dict, pmap: S.P
     early["canceledCount"] = sum(1 for s in sessions if s["kind"] == "regular" and s["state"] == "canceled"
                                  and (s["autoCancel"] or {}).get("kind") == "end")
     # 공지에서 휴강을 찾았지만 걸 회차가 없는 것(날짜 못 찾음 · 그날 수업 없음)은 화면에 '확인 필요'로 링크만
-    days = {s["date"] for s in sessions if s["kind"] == "regular"}
+    days = {s["date"] for s in sessions if s["kind"] == "regular" or s.get("twin")}      # twin = 그날 정규 수업과 합친 학교 보강일
     hints = list(note.get("hints") or [])
     if sem["start"] and sem["end"]:
         hints += [{**v, "date": d, "why": f"공지의 휴강 날짜({int(d[5:7])}/{int(d[8:])})가 이 과목 수업일이 아닙니다"}
@@ -468,10 +480,13 @@ def overview(con: sqlite3.Connection, sid: Optional[str] = None, *, profile: Opt
         sync_courses(con, cur, eclass)
     fill_if_new_day(con, now)                   # 기본값 출석 — 켜 둔 채 날이 바뀌었으면 먼저 채운다 (F3-R27)
     sem, courses = build_semester(con, sid, now, cal)
-    alerts = evaluate_alerts(con, courses, notify) if sid == cur else []
+    alerts = evaluate_alerts(con, courses, notify, now)
     options = semester_options(con, cal, cur, sid)
+    listed = {str(c.get("id")) for c in eclass or [] if c.get("semester") == sid}
     return {
         "semester": sem, "current": cur, "semesters": options, "courses": courses, "totals": _totals(courses),
+        # 이 학기 e클래스 목록에서 빠진 과목 — 수강을 취소했을 수 있어 '계산'을 끄라고 묻는다 (2026-12-31. 저절로 빼지는 않는다)
+        "notListed": [c["id"] for c in courses if listed and c["source"] == "eclass" and c["id"] not in listed],
         "active": sid in active_semesters(con, now.date()),   # 지금 학기이거나 막 끝난 학기 — 기본값 출석이 채우는 범위
         "periods": period_view(con), "academicWarning": academic_warning(con, profile),
         "excusedApply": excused_apply(),
@@ -506,10 +521,11 @@ def data_stamp(con: sqlite3.Connection) -> Optional[str]:
 def evaluate_alerts(con: sqlite3.Connection, courses: list[dict], notify: Optional[Notify],
                     now: Optional[datetime] = None) -> list[dict]:
     now = now or datetime.now()
+    cur = AC.semester_of(now.date())
     out = []
     for c in courses:
         level = c["summary"]["level"]
-        if c["excluded"] or level is None:
+        if c["excluded"] or level is None or c["semester"] != cur:
             continue
         prev = c["alertLevel"]
         if calc.LEVEL_RANK[level] == calc.LEVEL_RANK[prev]:
@@ -523,7 +539,7 @@ def evaluate_alerts(con: sqlite3.Connection, courses: list[dict], notify: Option
                           (c["semester"], c["id"], level, since)).fetchone()
         if dup:
             continue
-        title, body = calc.alert_text(c["short"], level, c["summary"])
+        title, body = calc.alert_text(c["short"], level, c["summary"], c["settings"]["limitRatio"])
         con.execute("INSERT INTO alerts(semester, course_id, level, title, body, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                     (c["semester"], c["id"], level, title, body, now.isoformat(timespec="seconds")))
         a = {"courseId": c["id"], "name": c["short"], "level": level, "levelLabel": calc.LEVEL_LABEL[level],
@@ -556,13 +572,17 @@ def _locate(con: sqlite3.Connection, session_id: str, now: datetime) -> tuple[di
     for row in rows:
         view = build_course(con, row, resolve_semester(con, cal, row["semester"]), pmap, now)
         for s in view["sessions"]:
-            if s["id"] == session_id:
+            if session_id in (s["id"], s.get("twin")):
                 return view, s
     raise NotFound("수업 회차를 찾을 수 없습니다 — 시간표가 바뀌었을 수 있습니다")
 
 
 def _put_mark(con: sqlite3.Connection, view: dict, s: dict, **fields: Any) -> None:
-    """회차 기록 한 줄 고치기. 출결을 적으면서 filled_by 를 주지 않으면 '내가 적은 것'(NULL) — 기본값 출석 표시가 지워진다."""
+    """회차 기록 한 줄 고치기. 출결을 적으면서 filled_by 를 주지 않으면 '내가 적은 것'(NULL) — 기본값 출석 표시가 지워진다.
+    그날의 정규 수업과 합친 학교 보강일(sessions._join)은 기록 자리가 둘이라 내가 고친 것은 두 자리에 똑같이 적는다 (2026-12-31).
+    한 자리만 고치면 예전에 다른 자리에 적은 기록이 되살아나고, 휴강을 눌러도 그날이 그대로 세진다."""
+    if s.get("twin") and not fields.get("filled_by"):
+        _put_mark(con, view, {**s, "id": s["twin"], "twin": None}, **fields)
     cur = con.execute("SELECT * FROM marks WHERE id = ?", (s["id"],)).fetchone()
     rec = {"attendance": cur["attendance"] if cur else None, "state": cur["state"] if cur else None,
            "memo": cur["memo"] if cur else None, "filled_by": cur["filled_by"] if cur else None}
@@ -613,11 +633,12 @@ def patch_session(con: sqlite3.Connection, session_id: str, body: dict, *, now: 
         fields["memo"] = str(body["memo"] or "").strip()[:300] or None
     if not fields:
         raise Invalid("바꿀 것이 없습니다")
-    _put_mark(con, view, s, **fields)
-    store.touch(con)
+    with store.writing(con):                    # 메모를 쓰다 바로 칩을 누르면 두 요청이 겹친다 — 서로의 칸을 지우지 않게 (2026-12-31)
+        _put_mark(con, view, s, **fields)
+        store.touch(con)
     fresh = course_view(con, view["semester"], view["id"], now)
     alerts = evaluate_alerts(con, [fresh], notify, now)
-    return {"session": next((x for x in fresh["sessions"] if x["id"] == session_id), None), "course": fresh,
+    return {"session": next((x for x in fresh["sessions"] if session_id in (x["id"], x.get("twin"))), None), "course": fresh,
             "alerts": alerts, "updatedAt": data_stamp(con)}
 
 
@@ -627,18 +648,19 @@ def bulk_attendance(con: sqlite3.Connection, items: list[dict], *, now: Optional
     now = now or datetime.now()
     touched: dict[tuple[str, str], bool] = {}
     done, skipped = 0, []
-    for it in items or []:
-        try:
-            view, s = _locate(con, str(it.get("id") or ""), now)
-            _check_attendance(s, it.get("attendance"), now)
-        except (NotFound, Invalid) as e:
-            skipped.append({"id": it.get("id"), "reason": str(e)})
-            continue
-        _put_mark(con, view, s, attendance=it.get("attendance"))
-        touched[(view["semester"], view["id"])] = True
-        done += 1
-    if done:
-        store.touch(con)
+    with store.writing(con):
+        for it in items or []:
+            try:
+                view, s = _locate(con, str(it.get("id") or ""), now)
+                _check_attendance(s, it.get("attendance"), now)
+            except (NotFound, Invalid) as e:
+                skipped.append({"id": it.get("id"), "reason": str(e)})
+                continue
+            _put_mark(con, view, s, attendance=it.get("attendance"))
+            touched[(view["semester"], view["id"])] = True
+            done += 1
+        if done:
+            store.touch(con)
     courses = [course_view(con, sid, cid, now) for sid, cid in touched]
     alerts = evaluate_alerts(con, courses, notify, now)
     return {"updated": done, "skipped": skipped, "courses": courses, "alerts": alerts,
@@ -670,7 +692,11 @@ def fill_default_present(con: sqlite3.Connection, now: Optional[datetime] = None
     수업은 빼고. 종강 뒤 며칠 만에 앱을 켜도 마지막 주가 비지 않게 막 끝난 학기까지 본다(F3-R19).
     앱을 켤 때(trigger=launch, api.on_launch) · 켜 둔 채 날이 바뀔 때(daily, fill_if_new_day) · 기능을 켜는 순간(enable).
     적은 것은 filled_by='default' 로 남겨 화면이 '기본값' 으로 구분하고, 끌 때 되돌릴 수 있게 한다. 칩을 누르면 내가 적은 것이 된다."""
-    now = now or datetime.now()
+    with store.writing(con):                    # 회차를 읽고 적는 사이에 내가 누른 결석을 출석으로 덮지 않게 (2026-12-31)
+        return _fill(con, now or datetime.now(), trigger)
+
+
+def _fill(con: sqlite3.Connection, now: datetime, trigger: str) -> dict:
     cal = AC.load()
     sid = AC.semester_of(now.date())
     courses = [c for s in active_semesters(con, now.date()) for c in build_semester(con, s, now, cal)[1]]
@@ -699,12 +725,17 @@ def fill_if_new_day(con: sqlite3.Connection, now: Optional[datetime] = None) -> 
     /api/status(화면이 1분마다 부른다)·/summary 가 부른다 — 오늘 이미 채웠으면(켤 때·켜면서·날이 바뀌어) 아무것도 하지 않는다.
     자정이 지나 처음 부를 때 그 시각까지 끝난 수업(= 어제까지)을 채운다. 잠자던 PC 는 깨어나 처음 부를 때."""
     now = now or datetime.now()
+    if not _fill_due(con, now):
+        return None
+    with store.writing(con):                    # 같은 순간의 다른 요청이 먼저 채웠는지 잠금을 잡고 다시 본다 (2026-12-31)
+        return fill_default_present(con, now, trigger="daily") if _fill_due(con, now) else None
+
+
+def _fill_due(con: sqlite3.Connection, now: datetime) -> bool:
     if store.get_meta(con, "default_present") != "1":
-        return None
+        return False
     last = loads(store.get_meta(con, "default_present_last"), None) or {}
-    if str(last.get("at") or "")[:10] >= now.date().isoformat():
-        return None
-    return fill_default_present(con, now, trigger="daily")
+    return str(last.get("at") or "")[:10] < now.date().isoformat()
 
 
 def set_default_present(con: sqlite3.Connection, enabled: bool, *, revert: bool = False,
@@ -748,7 +779,7 @@ def add_makeup(con: sqlite3.Connection, body: dict, *, semester: Optional[str] =
     except T.ParseError as e:
         raise Invalid(str(e)) from e
     if len(ms) != 1:
-        raise Invalid("보강 교시는 이어진 교시 하나로 넣어 주세요 (떨어져 있으면 두 번 추가)")
+        raise Invalid("보강 교시는 이어진 교시 하나로 넣어 주세요 — 하루에 두 번 모여도 출결은 1회로 셉니다")
     periods = ms[0]["periods"]
     sid_ = S.session_id(cid, day, makeup=True)
     if any(x["id"] == sid_ for x in view["sessions"]):

@@ -9,6 +9,8 @@
     종강 (2026-11-27 추가) — 학사일정보다 일찍 끝나는 과목: 마지막 수업 날(e클래스 종강 공지 · 내가 지정한 날, service.early_end)
          **뒤의** 정규 회차와 학교 지정 보강 회차를 모두 휴강으로 둔다(autoCancel.kind = 'end'). 마지막 수업 날 자체는 그대로.
          내가 추가한 보강은 건드리지 않는다 — 내가 일부러 넣은 수업이다. 우선순위: 학사일정 휴업 > 공지 휴강 > 종강.
+    같은 요일 보강일 (2026-12-31) — 9/24(목) 수업을 12/10(목)에 보강하면 그날의 목요일 수업이 곧 보강이다. 수업은 한 번이므로
+         보강 회차 하나로 합친다(_join). 다른 요일에 잡힌 보강일은 예전대로 정규 수업과 따로 센다(F3-Q7 미결).
     위에 '내 기록'(출결·휴강·메모)을 회차 id 로 덧씌운다.
 
 원천(시간표·학사일정·공지)과 사용자 값(기록)을 나누는 F1 의 items/events 와 같은 생각이다 — 시간표를 다시 가져와도
@@ -97,15 +99,20 @@ def build(course_id: str, versions: list[dict], start: date, end: date, *, holid
     _apply(out, marks)
     by_date = {x["date"]: x for x in out}
     extra: list[dict] = []
+    twins: dict[str, dict] = {}                    # 보강 회차 id → 같은 요일이라 한 수업인 그날의 정규 회차
     for mk in school_makeups:
         md = date.fromisoformat(mk["date"])
         x = by_date.get(mk["original"])
         if not start <= md <= end or x is None or x["state"] != "canceled" or (x["autoCancel"] or {}).get("source") != "academic":
             continue
         s, e = period_span(md.weekday(), x["periods"], pmap)
+        # 빠진 날과 같은 요일이면 그날의 정규 수업과 같은 수업 하나다 — 자동 휴강(그날 휴강 공지 · 종강)도 같이 걸린다
+        twin = by_date.get(mk["date"]) if md.weekday() == x["weekday"] else None
+        auto = twin["autoCancel"] if twin else _end_cancel(end_rule, mk["date"])       # 종강 뒤의 학교 보강일은 열리지 않는다
         extra.append(_session(course_id, mk["date"], md.weekday(), x["periods"], s, e, x["room"],
-                              kind="makeup", origin="school", makeup_for=x["date"], makeup_name=mk["name"],
-                              auto=_end_cancel(end_rule, mk["date"])))       # 종강 뒤의 학교 보강일은 열리지 않는다
+                              kind="makeup", origin="school", makeup_for=x["date"], makeup_name=mk["name"], auto=auto))
+        if twin:
+            twins[extra[-1]["id"]] = twin
     taken = {x["id"] for x in extra}
     for um in user_makeups:
         if um["id"] in taken:
@@ -117,13 +124,34 @@ def build(course_id: str, versions: list[dict], start: date, end: date, *, holid
         sess["memo"] = um.get("memo") or ""
         extra.append(sess)
     _apply(extra, marks)
+    ids = {x["id"] for x in (*out, *extra)}
+    for x in extra:
+        r = twins.get(x["id"])
+        # 둘 중 하나만 휴강이면(예전에 내가 하나를 휴강으로 눌러 둔 것) 이미 한 번으로 세므로 그대로 둔다.
+        # 둘 다 자동 휴강이면 어차피 세지 않는다 — 근거가 보이게 따로 둔다
+        if r and x["state"] == r["state"] and not (x["state"] == "canceled" and x["autoCancel"]):
+            out.remove(r)
+            _join(x, r)
     out.extend(extra)
     out.sort(key=lambda x: (x["date"], x["kind"] == "makeup", x["start"]))
 
-    ids = {x["id"] for x in out}
     orphans = [{"id": k, **{f: m.get(f) for f in ("date", "attendance", "state", "memo")}}
                for k, m in marks.items() if k not in ids and (m.get("attendance") or m.get("memo"))]
     return out, orphans
+
+
+_WEIGHT = {None: 0, "present": 1, "excused": 2, "late": 3, "absent": 4}
+
+
+def _join(x: dict, r: dict) -> None:
+    """같은 요일 학교 보강 회차 x 에 그날의 정규 회차 r 를 합친다 (2026-12-31 — 수업 한 번을 두 번으로 세어 총 횟수와 한도가 커졌다).
+    시각·강의실은 그날의 시간표(r)를 따른다. 예전에 두 회차에 따로 적은 기록은 버리지 않는다: 내가 적은 것이 '기본값 출석'보다
+    먼저고, 둘 다 내가 적었으면 더 나쁜 쪽을 쓴다. twin = 합친 정규 회차 id — 고칠 때 두 자리에 같이 적는다(service._put_mark)."""
+    x.update({k: r[k] for k in ("periods", "start", "end", "room")}, twin=r["id"])
+    best = max(x, r, key=lambda s: (s["attendance"] is not None, not s["filledBy"], _WEIGHT.get(s["attendance"], 0)))
+    x["attendance"], x["filledBy"] = best["attendance"], best["filledBy"]
+    x["recorded"] = x["attendance"] or x.get("recorded") or r.get("recorded")
+    x["memo"] = " · ".join(dict.fromkeys(m for m in (x["memo"], r["memo"]) if m))
 
 
 def _session(course_id: str, day: str, wd: int, periods: list[int], start: str, end: str, room: str, *,

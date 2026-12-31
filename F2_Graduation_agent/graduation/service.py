@@ -14,7 +14,7 @@ from typing import Any, Optional
 from . import config as C
 from . import calc, curriculum, rules
 from .rules import TRACKS
-from .store import course_id, dumps, get_meta, loads, now_iso, set_meta, touch
+from .store import course_id, dumps, get_meta, loads, now_iso, scrub, set_meta, touch
 
 from calendar_core import terms  # noqa: E402 — config 가 C1 폴더를 sys.path 에 넣는다
 
@@ -67,6 +67,12 @@ def load_courses(con: sqlite3.Connection) -> list[dict]:
                     "status": None, "retake": None, "source": "manual", "memo": r["memo"] or "", **mine(r["id"])})
     out.sort(key=lambda c: (c["year"] or 0, calc.SEM_ORDER.get(str(c["semester"] or ""), 9)))      # 학기 순서 (여름이 2학기보다 먼저)
     return out
+
+
+def earned_credits(con: sqlite3.Connection) -> float:
+    """프로필의 '취득학점'(장학 판정에 쓴다) — 재수강·미입력을 졸업요건과 똑같이 센 합 (2026-12-31).
+    교양 인정 상한은 넣지 않는다 — 졸업학점에만 거는 규칙이고, 학교의 취득학점에는 넘은 학점도 들어 있다."""
+    return calc.calculate(load_courses(con), None)["total"]["earned"]
 
 
 def user_map(con: sqlite3.Connection) -> dict:
@@ -139,7 +145,7 @@ def _ruleset_meta(ctx: dict) -> dict:
     r = ctx["ruleset"]
     return {
         "id": (r or {}).get("id"), "label": rules.basis_label(r) if r else "기준 없음",
-        "level": ctx["level"], "levelLabel": rules.LEVEL_LABEL[ctx["level"]], "warnings": ctx["warnings"],
+        "level": ctx["level"], "levelLabel": rules.level_label(ctx["level"], ctx["target"]["majorCode"]), "warnings": ctx["warnings"],
         "edited": ctx["edited"], "baseChanged": ctx["baseChanged"], "verified": bool((r or {}).get("verified")),
         "base": ctx["base"],
         "track": ctx["track"], "trackLabel": rules.TRACK_LABEL[ctx["track"]],
@@ -166,8 +172,9 @@ def refresh_hint(con: sqlite3.Connection, profile: Optional[dict], today: Option
     """끝난 학기의 성적이 아직 안 들어 있으면 다시 가져오기를 권한다 (F2-R09 · 전역 결정 G8). 없으면 None.
 
     학사정보시스템 기이수성적은 저절로 다시 받지 않는다(로그인이 필요하다) → 학기가 끝나면 졸업까지 남은 학점이 옛 값이 된다.
-    마지막으로 끝난 **정규 학기**만 본다(계절학기는 안 듣는 학생이 더 많다). 권하는 때 = 한 번은 가져왔고 · 그 학기 과목이 하나도 없고 ·
+    마지막으로 끝난 **정규 학기**만 본다(계절학기는 안 듣는 학생이 더 많다). 권하는 때 = 한 번은 가져왔고 ·
     마지막으로 가져온 날이 성적이 다 나오기 전이다. 성적이 나온 뒤에 다시 가져왔는데도 없으면 안 다닌 학기다(휴학 등).
+    성적은 과목마다 따로 나온다 — 종강 직후에 가져와 몇 과목만 들어 있으면 나머지가 빠진 채 굳으므로, 다 나올 때가 지나면 그때도 권한다 (2026-12-31).
     {semester, label, ready, text}  ready = 성적 입력이 끝났을 만한 때(종강 + GRADES_DAYS)가 지났다"""
     at = get_meta(con, "imported_at")
     p = profile or {}
@@ -182,11 +189,13 @@ def refresh_hint(con: sqlite3.Connection, profile: Optional[dict], today: Option
     imported = datetime.fromisoformat(at).date()
     if imported > ready_on:
         return None
-    for table in ("courses", "manual_courses"):
-        if con.execute(f"SELECT 1 FROM {table} WHERE year = ? AND semester = ? LIMIT 1", (int(year), term)).fetchone():
-            return None
     label, ready = terms.label(sid), today > ready_on
-    text = (f"{label} 성적이 아직 들어 있지 않습니다. 다시 가져오면 남은 학점을 새로 계산합니다 (마지막으로 가져온 날 {terms.kdate(imported)})."
+    some = any(con.execute(f"SELECT 1 FROM {table} WHERE year = ? AND semester = ? LIMIT 1", (int(year), term)).fetchone()
+               for table in ("courses", "manual_courses"))
+    if some and not ready:
+        return None
+    now = "성적이 다 나오기 전에 가져온 내역입니다" if some else "성적이 아직 들어 있지 않습니다"
+    text = (f"{label} {now}. 다시 가져오면 남은 학점을 새로 계산합니다 (마지막으로 가져온 날 {terms.kdate(imported)})."
             if ready else
             f"{label} 성적은 아직 들어 있지 않습니다. 성적 입력이 끝나면({terms.kdate(ready_on)}쯤) 다시 가져와 주세요.")
     return {"semester": sid, "label": label, "ready": ready, "text": text}
@@ -233,7 +242,7 @@ def simulate(con: sqlite3.Connection, profile: Optional[dict], track: Optional[s
 
 
 def _assumptions(v: Any) -> dict:
-    if not isinstance(v, dict):
+    if not isinstance(v, dict) or not isinstance(v.get("areas") or {}, dict) or not isinstance(v.get("courses") or [], list):
         raise Invalid("가정은 {areas: {영역: 학점}, courses: [학수번호]} 입니다")
     areas = {}
     for k, x in (v.get("areas") or {}).items():
@@ -282,7 +291,7 @@ def _course_fields(body: dict, partial: bool) -> dict:
 def _check_area(area: Any, keys: set) -> Optional[str]:
     if area in (None, ""):
         return None
-    if area not in keys:
+    if not isinstance(area, str) or area not in keys:
         raise Invalid(f"이 기준에 없는 영역입니다: {area}")
     return str(area)
 
@@ -474,7 +483,7 @@ def ruleset_view(con: sqlite3.Connection, profile: Optional[dict], track: Option
     editable = ctx["editable"] or rules.template(prof, ctx["track"])
     return {
         "target": {**ctx["target"], "label": _target_label(prof, ctx["track"])},
-        "level": ctx["level"], "levelLabel": rules.LEVEL_LABEL[ctx["level"]], "warnings": ctx["warnings"],
+        "level": ctx["level"], "levelLabel": rules.level_label(ctx["level"], ctx["target"]["majorCode"]), "warnings": ctx["warnings"],
         "edited": ctx["edited"], "editedAt": ctx["editedAt"], "base": ctx["base"], "baseChanged": ctx["baseChanged"],
         "ruleset": ctx["ruleset"], "editable": editable, "isTemplate": ctx["editable"] is None,
         "similar": rules.listing(prof.get("admissionYear")), "categoryMapMine": user_map(con),
@@ -495,6 +504,9 @@ def save_ruleset(con: sqlite3.Connection, profile: Optional[dict], body: dict) -
         raise Invalid("{ruleset, track?, target?} 을 보내 주세요")
     prof = dict(profile or {})
     tgt_in = body.get("target") or {}
+    if not isinstance(tgt_in, dict) or any(not isinstance(tgt_in.get(k) or kind(), kind)
+                                           for k, kind in (("deptCode", str), ("majorCode", str), ("admissionYear", int))):
+        raise Invalid("기준을 저장할 학과·입학년도가 올바르지 않습니다")
     prof.update({k: v for k, v in tgt_in.items() if k in ("deptCode", "majorCode", "admissionYear") and v})
     trk = _track(prof, body.get("track") or tgt_in.get("track"))
     tgt = target_of(prof, trk)
@@ -556,12 +568,12 @@ def delete_plan(con: sqlite3.Connection, pid: str) -> None:
 # ── 초기화 ──────────────────────────────────────────────────
 
 def clear_all(con: sqlite3.Connection) -> None:
-    """이수 내역·내 지정·인증·수정본·계획 전부 지우기 (프로필 '내 정보 전부 지우기'와 함께)."""
-    for t in ("courses", "manual_courses", "overrides", "category_map", "certs", "rulesets", "plans"):
+    """이수 내역·내 지정·인증·수정본·계획 전부 지우기 (프로필 '내 정보 전부 지우기'와 함께). 파일에 남은 글자까지 없앤다(store.scrub).
+    meta 도 비운다 — 고른 과정(_vkey)의 이름에 학과·입학년도가 들어 있다."""
+    for t in ("courses", "manual_courses", "overrides", "category_map", "certs", "rulesets", "plans", "meta"):
         con.execute(f"DELETE FROM {t}")
-    set_meta(con, "imported_at", None)
-    set_meta(con, "import_count", None)
     touch(con)
+    scrub(con)
 
 
 def curriculum_state(profile: Optional[dict]) -> dict:

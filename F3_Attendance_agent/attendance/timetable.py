@@ -227,7 +227,7 @@ class Http:
             except Exception as e:                       # noqa: BLE001 — 네트워크 오류는 다시 시도
                 self._last = time.monotonic()
                 err = e
-        raise ConnectionError(f"시간표 조회에 접속하지 못했습니다: {err}")
+        raise ConnectionError("학교 시간표에 연결하지 못했습니다 — 인터넷 연결을 확인하고 잠시 뒤 다시 시도하세요") from err
 
 
 class TimetableSearch:
@@ -304,6 +304,8 @@ def lookup(courses: list[dict], year: int, term: str, grade: int = 1, *, search:
                 if row or cache[name]:
                     break
         except Exception as e:                           # noqa: BLE001 — 한 과목이 실패해도 나머지는 계속
+            if isinstance(e, ConnectionError) and not cache:
+                raise                                    # 첫 조회부터 안 열린다 — 과목마다 다시 기다리지 않고 그만둔다 (2026-12-31)
             out.append({**base, "status": "error", "message": str(e)[:200]})
             continue
         if not row:

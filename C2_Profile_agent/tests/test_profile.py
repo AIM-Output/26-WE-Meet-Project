@@ -26,6 +26,9 @@ def test_required_and_affiliation(db):
     {"grade": 9}, {"track": "triple"}, {"enrollmentStatus": "재적"},
     {"gpa": {"value": 4.7, "scale": 4.5}}, {"residenceRegion": "경기도 수원"},
     {"flags": {"rich": True}}, {"unknownField": 1},
+    {"grade": float("nan")}, {"grade": float("inf")}, {"grade": 2.5},  # 숫자처럼 온 이상한 값 — 거절이지 서버 오류가 아니다
+    {"earnedCredits": float("nan")}, {"earnedCredits": 400.5}, {"earnedCredits": "98"},
+    {"gpa": {"value": 3, "scale": "x"}}, {"gpa": {"value": 3, "scale": [4.5]}},
 ])
 def test_rejects(db, bad):
     with pytest.raises(Invalid):
@@ -62,6 +65,15 @@ def test_apply_import(db):
     assert doc["profile"]["grade"] == 4 and res["invalid"] == ["enrollmentStatus"]
 
 
+def test_half_credits_are_kept(db):
+    """0.5학점 과목이 있는 학생 — 예전에는 '정수여야 합니다'로 취득학점이 통째로 빠졌다 (2026-12-31)."""
+    res = service.apply_import(db, {"earned_credits": 98.5, "last_semester_credits": 17.5})
+    p = service.get(db)["profile"]
+    assert res["invalid"] == [] and (p["earnedCredits"], p["lastSemesterCredits"]) == (98.5, 17.5)
+    service.patch(db, {"earnedCredits": 98.0})
+    assert repr(service.get(db)["profile"]["earnedCredits"]) == "98"            # 딱 떨어지면 정수 그대로 — 화면에 98.0 으로 나오지 않게
+
+
 def test_sensitive_and_matching_view(db):
     service.patch(db, {**AFF, "grade": 3, "enrollmentStatus": "재학", "incomeBracket": 4, "residenceRegion": "광주",
                        "flags": {"veteranFamily": True, "disability": False}})
@@ -87,6 +99,12 @@ def test_migrate_legacy(db):
     assert doc["profile"]["incomeBracket"] == 4 and doc["profile"]["highSchoolRegion"] is None   # 목록 밖 지역은 버린다
     assert service.migrate_legacy(db, legacy) == {"migrated": False}                              # 이미 있으면 안 옮긴다
     assert doc["profile"]["deptPath"] == "AI융합대학 › 인공지능학부 › 인공지능전공"                # 옛 화면은 전공 코드를 deptCode 에 넣었다
+
+
+def test_migrate_legacy_with_odd_shapes(db):
+    """브라우저에 남아 있던 값은 모양을 믿을 수 없다 — 읽을 수 있는 것만 옮긴다."""
+    res = service.migrate_legacy(db, {"grade": 2, "auto": [{}, "grade"], "edited": 3, "sensitive": ["x"]})
+    assert res == {"migrated": True, "dropped": []} and service.get(db)["filledBy"] == {"grade": "auto"}
 
 
 def test_import_problem(monkeypatch, tmp_path):
@@ -118,6 +136,33 @@ def test_hakstd_parsers_never_read_name():
     assert parse_grades(GRADES) == {"earned_credits": 8, "semesters_completed": 2, "last_semester_credits": 3}
 
 
+def _table(*rows) -> str:
+    """기이수성적 표 — 줄마다 (년도, 학기, 학수번호, 과목명, 성적, 학점, 상태, 재이수). 뒤쪽은 줄여 쓸 수 있다."""
+    heads = ("년도", "학기", "교과목번호", "교과목명", "성적", "학점", "교과목상태", "재이수학년도/학기/교과목")
+    body = "".join("<tr>" + "".join(f"<td>{x}</td>" for x in (*r, *[""] * (len(heads) - len(r)))) + "</tr>" for r in rows)
+    return f'<table id="x_gvData"><tr>{"".join(f"<th>{h}</th>" for h in heads)}</tr>{body}</table>'
+
+
+@pytest.mark.parametrize("rows, earned", [
+    ([("2025", "1", "A1", "가", "C+", "3"), ("2026", "1", "A1", "가", "A0", "3")], 3),                    # 재수강 — 마지막 것만
+    ([("2025", "1", "A1", "가", "C+", "3"), ("2026", "1", "A1", "가", "F", "3")], 0),                     # 재수강에서 F — 원래 학점도 무효
+    ([("2025", "1", "A1", "가", "C+", "3"), ("2026", "1", "A1", "가", "W", "3")], 3),                     # 재수강을 철회 — 원래 학점 그대로
+    ([("2025", "1", "A1", "가", "C+", "3"), ("2026", "1", "B7", "나", "A0", "3", "", "2025/1/A1")], 3),    # 학수번호가 바뀐 재수강
+    ([("2025", "1", "", "봉사", "P", "0.5"), ("2025", "2", "", "체험", "P", "1.5")], 2),                  # 반 학점
+    ([("", "", "", "편입학점인정", "P", "60"), ("2025", "1", "A1", "가", "A0", "3"),
+      ("학기 평점", "", "", "", "3.9", "63")], 63),                                                      # 년도 없는 인정 학점은 세고 합계 줄은 뺀다
+])
+def test_earned_credits_follow_the_graduation_rules(rows, earned):
+    """취득학점은 졸업요건과 같은 규칙으로 센다 (2026-12-31 — 재수강을 두 번 세고 반 학점을 버렸다)."""
+    assert parse_grades(_table(*rows))["earned_credits"] == earned
+
+
+def test_this_semester_without_grades_is_not_counted():
+    """성적이 아직 없는 이번 학기 과목 — 취득학점에도 '직전 학기 학점'에도 넣지 않는다."""
+    got = parse_grades(_table(("2025", "2", "A1", "가", "A0", "3"), ("2026", "1", "A2", "나", "", "3"), ("2026", "1", "A3", "다", "미입력", "3")))
+    assert got == {"earned_credits": 3, "semesters_completed": 1, "last_semester_credits": 3}
+
+
 def test_interests_shape(db):
     service.patch(db, {"interests": {"tags": ["AI·SW"], "keywords": ["반도체  공정", "반도체 공정"], "exclude": ["대학원생"]}})
     assert service.get(db)["profile"]["interests"] == {"tags": ["AI·SW"], "keywords": ["반도체 공정"], "exclude": ["대학원생"]}
@@ -144,6 +189,52 @@ def test_draft_context_retired(db):
     db.execute("PRAGMA wal_checkpoint(TRUNCATE)")                # 로그(-wal)를 파일에 합치고 비운다 — 앱을 닫을 때와 같다
     raw = b"".join(p.read_bytes() for p in C.DB_PATH.parent.glob("profile.db*"))
     assert "가정 형편 메모 2099".encode() not in raw
+
+
+def _file_text(db) -> bytes:
+    from student import config as C
+    db.commit()
+    db.execute("PRAGMA wal_checkpoint(TRUNCATE)")                # 로그(-wal)를 파일에 합치고 비운다 — 앱을 닫을 때와 같다
+    return b"".join(p.read_bytes() for p in C.DB_PATH.parent.glob("profile.db*"))
+
+
+def test_delete_leaves_no_text_in_the_file(db):
+    """지운 값도, 예전에 고치기 전의 값도 파일에 글자로 남지 않는다 (2026-12-31 — DELETE 만으로는 그대로 남아 있었다)."""
+    for i in range(40):                                          # 관심사를 여러 번 고쳤다 — 옛 글이 파일의 빈자리에 남는다
+        service.patch(db, {"interests": {"keywords": [f"옛 키워드 {i} 번 {k}" for k in range(20)]}})
+        db.commit()
+    service.patch(db, {"grade": 3, "residenceRegion": "제주", "flags": {"singleParent": True}, "interests": {"keywords": ["지금 키워드"]}})
+    assert b"singleParent" in _file_text(db)
+    service.delete_sensitive(db)
+    raw = _file_text(db)
+    assert b"singleParent" not in raw and "제주".encode() not in raw and "지금 키워드".encode() in raw
+    service.delete_all(db)
+    raw = _file_text(db)
+    assert "키워드".encode() not in raw and not service.get(db)["exists"]
+
+
+def test_delete_all_starts_with_the_grades_kept_elsewhere(db):
+    """'내 정보 전부 지우기' — 다른 기능에 있는 내 성적(on_delete)부터 지운다. 거기서 막히면 프로필도 그대로 둔다."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from student import api, store
+
+    def client(on_delete):
+        app = FastAPI()
+        app.include_router(api.build_router(lambda: seen.append("change"), on_delete))
+        return TestClient(app, raise_server_exceptions=False)
+
+    def busy():
+        raise RuntimeError("잠겨 있음")
+    seen: list[str] = []
+    service.patch(db, {"grade": 3})
+    db.commit()
+    assert client(busy).delete("/api/profile").status_code == 500 and seen == []
+    with store.connect() as con:
+        assert service.get(con)["profile"]["grade"] == 3
+    assert client(lambda: seen.append("grades")).delete("/api/profile").status_code == 204 and seen == ["grades", "change"]
+    with store.connect() as con:
+        assert not service.get(con)["exists"]
 
 
 def test_recheck_when_a_new_semester_starts(db):

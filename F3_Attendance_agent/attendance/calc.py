@@ -130,12 +130,17 @@ def basis_text(planned: int, canceled: int, makeup: int, total: int, auto: int, 
     return s
 
 
-def alert_text(name: str, level: str, s: dict) -> tuple[str, str]:
-    """상태가 올라갈 때 알림 문구 (F3-R33·R34 — 남은 여유를 숫자로)."""
+def ratio_label(r: float) -> str:
+    """0.25 → '1/4' (화면의 lib/attendance.ts ratioLabel 과 같다)."""
+    return next((f"1/{round(1 / x)}" for x in C.LIMIT_CHOICES if abs(x - r) < 1e-6), f"{round(r * 100)}%")
+
+
+def alert_text(name: str, level: str, s: dict, ratio: float = C.DEFAULT_LIMIT_RATIO) -> tuple[str, str]:
+    """상태가 올라갈 때 알림 문구 (F3-R33·R34 — 남은 여유를 숫자로). ratio = 그 과목의 결석 한도(교수님이 1/3·1/5 로 정했을 수 있다)."""
     eff, allowed = s["effectiveAbsent"], _n(s["allowed"])
     if level == "over":
         return (f"출석 미달 · {name}",
-                f"결석 {eff}회로 허용 {allowed}회(1/4)를 넘었습니다 — 학과·교수님께 확인하세요")
+                f"결석 {eff}회로 허용 {allowed}회({ratio_label(ratio)})를 넘었습니다 — 학과·교수님께 확인하세요")
     if level == "danger":
         return (f"한 번 더 빠지면 F · {name}",
                 f"결석 {eff}회 / 허용 {allowed}회 — 남은 여유 {_n(max(0.0, s['remaining']))}회, 다음 결석이면 한도를 넘습니다")

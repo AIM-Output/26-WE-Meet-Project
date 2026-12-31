@@ -15,7 +15,7 @@
 표 파싱은 표준 라이브러리(html.parser)라 어느 파이썬에서나 테스트된다.
 모든 학생이 가져올 수 있어야 한다(전역 G7): 과목이 한 건도 없는 신입생은 실패가 아니고, 년도 칸이 빈 편입·학점인정 줄도 버리지 않고,
 표가 여러 쪽이면 끝까지 넘긴다.
-종료 코드: 0 성공(과목 0건 포함) · 1 표를 못 읽음(형식 변경 의심) · 2 로그인 필요
+종료 코드: 0 성공(과목 0건 포함) · 1 표를 끝까지 못 읽음(형식 변경 의심) · 2 로그인 필요 · 3 학교 사이트에 연결하지 못함(인터넷 끊김)
 """
 from __future__ import annotations
 
@@ -178,9 +178,13 @@ def fetch(interactive: bool = False) -> dict:
             for more in _more_pages(page):                 # 과목이 많아 표가 여러 쪽으로 나뉜 학생 (쪽 번호 링크가 있을 때만)
                 g2 = parse_grid(more)
                 seen = {_ident(c) for c in courses}
-                courses += [c for c in g2["courses"] if _ident(c) not in seen]
-                grid["skipped"] += g2["skipped"]
+                new = [c for c in g2["courses"] if _ident(c) not in seen]
                 pages += 1
+                if g2["state"] not in ("ok", "empty") or (g2["courses"] and not new):
+                    # 뒤쪽이 안 왔다(오류 화면 · 앞쪽 그대로) — 읽은 데까지만 저장하면 나머지 과목이 사라진 채 '성공'이 된다 (2026-12-31)
+                    raise RuntimeError(f"기이수성적 {pages}쪽을 읽지 못함 ({g2['state']})")
+                courses += new
+                grid["skipped"] += g2["skipped"]
             state = grid["state"] if not courses else "ok"
             if state == "no_table" and searched:
                 state = "empty"                            # 조회는 됐는데 표가 안 그려졌다 = 줄이 없다 (ASP.NET 표는 줄이 없으면 통째로 없다)
@@ -200,23 +204,24 @@ def _ident(c: dict) -> tuple:
 
 def _more_pages(page, limit: int = 30):
     """표 아래 쪽 번호(ASP.NET GridView 의 `__doPostBack(…,'Page$2')` 링크)를 차례로 눌러 그 쪽의 html 을 낸다.
-    2026-10-01 실측 계정은 한 쪽이었다 — 쪽이 나뉘는 학생이 있어도 뒤쪽 과목을 놓치지 않으려는 대비다."""
+    2026-10-01 실측 계정은 한 쪽이었다 — 쪽이 나뉘는 학생이 있어도 뒤쪽 과목을 놓치지 않으려는 대비다.
+    못 넘기면 오류를 그대로 낸다. 넘어갔는지는 부르는 쪽이 내용으로 본다(화면이 조용해지지 않는 것만으로는 실패가 아니다)."""
     seen = {1}
     for _ in range(limit):
         target = None
-        try:
-            for a in page.query_selector_all("table[id$=gvData] a[href*='Page$']"):
-                m = re.search(r"Page\$(\d+)", a.get_attribute("href") or "")
-                if m and int(m.group(1)) not in seen:
-                    target = (int(m.group(1)), a)
-                    break
-            if target is None:
-                return
-            seen.add(target[0])
-            target[1].click()
-            page.wait_for_load_state("networkidle", timeout=20_000)
-        except Exception:                                   # noqa: BLE001 — 쪽 넘기기가 안 되면 읽은 데까지만
+        for a in page.query_selector_all("table[id$=gvData] a[href*='Page$']"):
+            m = re.search(r"Page\$(\d+)", a.get_attribute("href") or "")
+            if m and int(m.group(1)) not in seen:
+                target = (int(m.group(1)), a)
+                break
+        if target is None:
             return
+        seen.add(target[0])
+        target[1].click()
+        with contextlib.suppress(Exception):            # 지금 쪽 번호는 링크가 아니라 글자로 그려진다 → 누른 번호의 링크가 없어지면 넘어간 것
+            page.wait_for_selector(f"table[id$=gvData] a[href*=\"'Page${target[0]}'\"]", state="detached", timeout=20_000)
+        with contextlib.suppress(Exception):
+            page.wait_for_load_state("networkidle", timeout=20_000)
         yield page.content()
 
 
@@ -243,6 +248,10 @@ def main(argv=None) -> int:
         if type(e).__name__ == "LoginRequired":
             print(f"  {e}")
             return 2
+        cause = _c2_hakstd().offline(e)
+        if cause:
+            print(f"  학사정보시스템에 연결하지 못함 — {cause}")
+            return 3
         raise
     terms = {(c["year"], c["semester"]) for c in data["courses"]}
     grid = data["grid"]
