@@ -125,9 +125,9 @@ univ_us_local/
 시험(F5)은 `extendedProps.kind = "exam"`, id `ex:<과목>:<해시8>` 로 온다 — **날짜가 확정된 시험만**(임의 일정·확인 필요는 빠진다).
 공부 계획(학습 블록)은 `/api/events` 에 넣지 않는다 — F5 의 공부 캘린더(`/study-calendar`, 데이터 `GET /api/study-calendar`)에만 있다 (2026-10-01). 그 화면이 앱과 같은 글꼴을 쓰도록 `app/main.py` 가 `/fonts/pretendard.woff2` 를 준다 (2026-12-27).
 
-`sync` = `{running, started_at, finished_at, exit_code, source, runSource, attempt, retry, error, counts, ledger, pid}`. `source` 는 `button`(대시보드에서 누름) 또는
+`sync` = `{running, started_at, finished_at, exit_code, source, runSource, attempt, retry, error, errorKind, partial, warnings, counts, ledger, pid}`. `source` 는 `button`(대시보드에서 누름) 또는
 `external`(작업 스케줄러 예약 실행·명령줄 — `F6_Eclass_agent/state/sync.lock` 의 pid 가 살아 있으면 실행 중으로 본다). `runSource` 는 이력의 원래 값(schedule·catchup·retry·button·manual).
-안 돌고 있을 때는 가장 최근 실행의 결과이며, 이력은 `F6_Eclass_agent/state/runs.jsonl` 에서 읽는다. 종료 코드: 0 성공 · 1 오류 · 2 로그인 필요 · 3 건너뜀 · 4 네트워크 오류 · -1 시간 초과.
+안 돌고 있을 때는 가장 최근 실행의 결과이며, 이력은 `F6_Eclass_agent/state/runs.jsonl` 에서 읽는다. 종료 코드: 0 성공(첨부파일 대기가 남으면 `partial` · `counts.attachmentPending`) · 1 오류 · 2 로그인 필요 · 3 건너뜀 · 4 e클래스 요청 실패(`errorKind` = `timeout` 요청 시간 초과 · `network` 서버 연결 실패 — 예전 이름 '네트워크 오류') · -1 수집 시간 초과.
 버튼을 누르면 잠금 파일에 더해 `-m eclass sync|tick` 프로세스가 실제로 있는지도 확인한다 (Windows: PowerShell CIM, 1초쯤).
 `/api/status` 를 부를 때마다(1분) 때가 된 과제 마감 알림(D-3·D-1·당일)·마감 변경·수집 실패 알림을 알림 센터(F1 notifications 표)에 넣는다.
 프론트는 동기화 중엔 3초, 평소엔 1분 간격으로 `/api/status` 를 봐서 예약 실행도 "예약 동기화 진행 중…" 으로 보여 준다.
