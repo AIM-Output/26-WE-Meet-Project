@@ -2,12 +2,14 @@
 
     python -m scholarship sync [--source jnu_scholarship …] [--college AI융합대학 --dept 인공지능학부 --major …]
 
-순서 (원천마다, 요청 간격 1.5초 · 동시성 1)
-  1. 목록 1~2쪽(처음 보는 원천은 3쪽) — 장학 전용 게시판·말머리가 아니면 제목 어휘(config.SCHOLARSHIP_WORDS)로 거른다
+순서 (원천마다, 요청 간격 1.5초 · 동시성 1 — 목록·상세를 받는 절차는 boards)
+  1. 목록 1~2쪽(처음 보는 원천은 3쪽, 며칠 만에 켰으면 지난번 수집한 날까지) — 장학 전용 게시판·말머리가 아니면
+     제목 어휘(config.SCHOLARSHIP_WORDS)로 거른다
   2. 처음 보는 글만 상세를 받는다(원천마다 최대 25건). 최근 14일 글은 몇 건씩 다시 받아 수정 여부(내용 해시)를 본다
   3. 첨부 PDF·HWP·HWPX·DOCX 의 글자를 읽어 본문과 함께 추출한다(파일은 저장하지 않는다). 글자 없는 스캔 PDF·그림만 든 HWP,
      그리고 본문이 짧으면 본문 이미지·이미지 첨부는 OS 내장 OCR 로 (attachments.gather — 이 컴퓨터에 한국어 OCR 이 있을 때만)
-  4. 같은 글이 다른 게시판에 또 올라왔으면(제목 키 — 말머리·공백·기호만 뺀 제목, textutil.title_key) 먼저 들어온 것에 묶는다(dup_of)
+  4. 같은 글이 다른 게시판에 또 올라왔으면(제목 키 — 말머리·공백·기호만 뺀 제목, textutil.title_key) 하나로 묶는다(store.group).
+     마감 뒤에 다시 올렸거나 마감을 늘려 다시 올린 글은 뒤엣글을 보인다
   5. 예전 판으로 읽어 못 읽은 공지(본문 이미지·HWP 첨부)는 원천마다 REREAD_MAX 건씩 상세를 다시 받아 읽는다 (notices.reader_ver)
   내 단과대학·학과(profile_board)는 프로필 소속 → 홈페이지(F1 목록) → 장학 게시판 찾기(k2web.discover, 7일마다 다시)
   상시 장학 안내(catalog)는 7일에 한 번.
@@ -24,7 +26,7 @@ import traceback
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from . import attachments, config as C, extract, registry, store
+from . import attachments, config as C, extract, registry, runner, store
 from .textutil import content_hash, has_any, is_result, is_scholarship, title_key, to_date
 
 
@@ -39,27 +41,6 @@ def _log(msg: str) -> None:
         pass
 
 
-def _host_key(cfg: dict) -> str:
-    """같은 게시판이면 같은 글 id 가 되게 — 'www:70601' · 'aisw:937224' · 'aicoss:4117' · 'ile:division-notice-11049'."""
-    if cfg.get("site"):
-        return cfg["site"]
-    host = cfg["base"].split("//", 1)[-1].split("/")[0]
-    return host.split(".")[0] if not host.startswith("jnu.") else host.split(".")[1]
-
-
-def _fix_year(req: dict, posted: Optional[str]) -> None:
-    """연도 없는 '1. 5.(월)까지' 를 게시 연도로 읽어 게시일보다 앞서면 다음 해로 (12월 공지의 1월 마감)."""
-    p = req.get("period") or {}
-    pd = to_date(posted)
-    if not pd or not p.get("end") or (p.get("raw") and str(pd.year) in p["raw"]):
-        return
-    end = to_date(p["end"])
-    if end and end < pd - timedelta(days=30):
-        p["end"] = p["end"].replace(str(end.year), str(end.year + 1), 1)
-        if p.get("start"):
-            p["start"] = p["start"].replace(str(end.year), str(end.year + 1), 1)
-
-
 def build_req(row_like: dict, unit: Optional[dict], unread: int = 0) -> dict:
     """저장된 공지 한 줄 → 요건. 서비스(규칙 판이 바뀐 공지 다시 뽑기)도 같은 함수를 쓴다."""
     posted = row_like.get("posted_at")
@@ -69,13 +50,13 @@ def build_req(row_like: dict, unit: Optional[dict], unread: int = 0) -> dict:
     text = "\n\n".join(x for x in (row_like.get("body") or "", plain) if x)
     req = extract.extract(row_like["title"], text, unit=unit, image_only=bool(row_like.get("image_only")),
                           attachments_unread=unread, default_year=year, catalog=row_like.get("kind") == "catalog",
-                          ocr=bool(ocr_text), ocr_text=ocr_text or None)
-    _fix_year(req, posted)
+                          ocr=bool(ocr_text), ocr_text=ocr_text or None, posted_at=posted)
     return req
 
 
-def _save_post(con, cfg: dict, post, http, hk: str, unit_cfg: Optional[dict], ocr=None) -> str:
-    attach_text, infos, unread = (attachments.gather(post, http, max_read=C.MAX_ATTACH_PER_NOTICE, ocr=ocr)
+def _save_post(cfg: dict, post, http, hk: str, unit_cfg: Optional[dict], ocr=None, before=None) -> str:
+    """before = 이미 모아 둔 그 공지(notices 한 줄) — 이번에 못 받은 첨부는 그때 읽은 글자를 쓴다."""
+    attach_text, infos, unread = (attachments.gather(post, http, max_read=C.MAX_ATTACH_PER_NOTICE, ocr=ocr, before=before)
                                   if post.attachments or post.images else ("", [], 0))
     unit = unit_cfg or registry.unit_for(post.writer, post.title, post.category)
     nid = f"{hk}:{post.native_id}"
@@ -85,15 +66,20 @@ def _save_post(con, cfg: dict, post, http, hk: str, unit_cfg: Optional[dict], oc
         "kind": "notice", "title": post.title, "url": post.url, "posted_at": post.posted_at, "writer": post.writer,
         "category": post.category, "body": post.body, "attach_text": attach_text, "attachments": infos,
         "image_only": post.image_only, "content_hash": content_hash(post.title, post.body, *[a.get("url", "") for a in infos]),
-        "is_result": is_result(post.title), "title_key": tk, "dup_of": store.find_dup(con, tk, nid),
+        "is_result": is_result(post.title), "title_key": tk,
     }
     row["req"] = build_req(row, unit, unread)
     row["extract_ver"] = C.EXTRACT_VERSION
     row["reader_ver"] = attachments.reader_version(ocr)
-    return store.upsert_notice(con, row)
+    with store.connect() as con:
+        res = store.upsert_notice(con, row)
+        for key in {tk, before["title_key"] if before is not None else tk}:       # 제목이 바뀌었으면 떠난 묶음도 다시 짓는다
+            store.group(con, key)
+    return res
 
 
 def collect_source(cfg: dict, http, profile: dict, dry_run: bool = False, ocr=None) -> dict:
+    from . import boards                         # requests 를 부르는 것은 자식 프로세스에서만 — 백엔드는 build_req 만 쓴다
     from .sources import COLLECTORS, k2web
     from .sources.base import NeedsProfile, NotListed
     kind = cfg["kind"]
@@ -122,42 +108,33 @@ def collect_source(cfg: dict, http, profile: dict, dry_run: bool = False, ocr=No
                    categoryParam=disc.get("categoryParam"), filter=disc.get("filter", "keyword"),
                    name=f"{disc.get('listedAs') or target} 공지")     # 학과를 바꾸면 목록이 예전 학과 공지를 이 이름으로 걸러 낸다
     mod = COLLECTORS[kind]
-    pages = C.FIRST_LIST_PAGES if first else C.LIST_PAGES
-    posts = mod.list_posts(cfg, http, pages)
+    hk = boards.host_key(cfg)
+    with store.connect() as con:
+        known = {r["id"]: r for r in con.execute("SELECT id, reader_ver, image_only, body, attach_text, attachments, title_key "
+                                                 "FROM notices WHERE id LIKE ?", (f"{hk}:%",))}
+    posts, back = boards.list_posts(mod, cfg, http, C.FIRST_LIST_PAGES if first else C.LIST_PAGES, known=known,
+                                    last_ok=None if first else srow["last_ok_at"])
     # 말머리로 거른 게시판도 상단 고정 공지는 다른 말머리 글이 섞여 온다 → 고정 글만 제목으로 한 번 더 거른다 (F1 k2web.select 와 같은 규칙)
     want = [p for p in posts if (cfg.get("filter") == "all" and not (p.pinned and cfg.get("category")))
             or (is_scholarship(p.title, p.category) and not has_any(p.title, C.NOT_APPLY_WORDS)
                 and (not cfg.get("require") or has_any(p.title, cfg["require"])))]
-    hk = _host_key(cfg)
     # 특정 학과·캠퍼스 대상 원천(사업단·공학교육혁신센터 …)의 글은 그 원천을 '주관'으로 붙여 관련 여부를 판정에 싣는다.
     # 학교 전체 대상 게시판(학생과·부서)은 작성 부서로 찾는다(학교 공지에 사업단이 올린 글).
     unit_cfg = registry.get(cfg["key"]) if (cfg.get("audience") or {}).get("scope") in ("related", "campus") else None
-    with store.connect() as con:
-        known = {r["id"]: r for r in con.execute("SELECT id, posted_at, content_hash, reader_ver, image_only, body, attachments "
-                                                 "FROM notices WHERE id LIKE ?", (f"{hk}:%",))}
-    new = [p for p in want if f"{hk}:{p.native_id}" not in known][:C.FIRST_MAX_DETAIL if first else C.MAX_DETAIL_PER_SOURCE]
-    recent = date.today() - timedelta(days=C.RECHECK_DAYS)
-    recheck = [p for p in want if f"{hk}:{p.native_id}" in known and to_date(p.posted_at) and to_date(p.posted_at) >= recent]
-    recheck = recheck[:C.RECHECK_MAX]
-    ver = attachments.reader_version(ocr)
-    reread = [p for p in want if p not in recheck and f"{hk}:{p.native_id}" in known
-              and attachments.needs_reread(known[f"{hk}:{p.native_id}"], ver)][:C.REREAD_MAX]
+    new, recheck, reread = boards.pick(
+        want, known, hk, attachments.reader_version(ocr),
+        limit=C.FIRST_MAX_DETAIL if first else C.GAP_MAX_DETAIL if back else C.MAX_DETAIL_PER_SOURCE,
+        recheck_days=C.RECHECK_DAYS, recheck_max=C.RECHECK_MAX, reread_max=C.REREAD_MAX)
     counts = {"listed": len(posts), "matched": len(want), "new": 0, "changed": 0, "reread": len(reread)}
     if dry_run:
         for p in want:
             _log(f"  [{cfg['key']}] {'새' if p in new else '  '} {p.posted_at or '?':10s} {p.title[:70]}")
         counts["new"] = len(new)
         return counts
-    for p in new + recheck + reread:
-        try:
-            p = mod.fetch_detail(p, cfg, http)
-        except Exception as e:                   # noqa: BLE001 — 글 하나 실패로 원천 전체를 버리지 않는다
-            _log(f"  ! [{cfg['key']}] 상세 실패 {p.url}: {type(e).__name__}: {e}")
-            continue
-        with store.connect() as con:
-            res = _save_post(con, cfg, p, http, hk, unit_cfg, ocr)
-        if res in ("new", "changed"):
-            counts[res] += 1
+    if back:
+        _log(f"  [{cfg['key']}] 지난번 수집({srow['last_ok_at'][:10]}) 뒤로 글이 많아 목록을 더 거슬러 올라갔습니다")
+    counts.update(boards.read_posts(mod, cfg, http, new + recheck + reread, known, hk, lambda p: _save_post(
+        cfg, p, http, hk, unit_cfg, ocr, known.get(f"{hk}:{p.native_id}")), _log))
     return counts
 
 
@@ -179,8 +156,7 @@ def collect_catalog(cfg: dict, http, force: bool = False) -> dict:
             row = {"id": f"cat:{it['native_id']}", "source": cfg["key"], "source_name": cfg["name"], "unit_key": None,
                    "kind": "catalog", "title": it["title"], "url": it["url"], "posted_at": None, "writer": "학생과",
                    "category": it.get("section"), "body": body, "attach_text": "", "attachments": [], "image_only": False,
-                   "content_hash": content_hash(it["title"], body), "is_result": False, "title_key": title_key(it["title"]),
-                   "dup_of": None}
+                   "content_hash": content_hash(it["title"], body), "is_result": False, "title_key": title_key(it["title"])}
             row["req"] = build_req(row, None)
             row["req"]["amount"] = amount or row["req"].get("amount")
             row["extract_ver"] = C.EXTRACT_VERSION
@@ -237,7 +213,7 @@ def _wait_for_peer(sleep=time.sleep, now=time.monotonic) -> bool:
 
 def run(keys: Optional[list[str]] = None, profile: Optional[dict] = None, *, by: str = "manual",
         dry_run: bool = False, force_catalog: bool = False) -> int:
-    from .sources.base import Http, SourceError
+    from .sources.base import Http, SourceError, plain_error
     C.ensure_dirs()
     if not dry_run and not _lock():
         _log("이미 수집 중입니다 (state/sync.lock)")
@@ -247,7 +223,9 @@ def run(keys: Optional[list[str]] = None, profile: Optional[dict] = None, *, by:
         _wait_for_peer()
     started = store.now_iso()
     profile = profile or {}
+    http = None
     results: dict[str, dict] = {}
+    done = False
     try:
         with store.connect() as con:
             rows = registry.resolve(profile, store.overrides(con))
@@ -277,18 +255,19 @@ def run(keys: Optional[list[str]] = None, profile: Optional[dict] = None, *, by:
             except Exception as e:               # noqa: BLE001 — 원천 하나가 실패해도 나머지는 받는다
                 reason = getattr(e, "reason", None) or ("접속 실패" if isinstance(e, SourceError) else "처리 오류")
                 status = "needs_profile" if type(e).__name__ == "NeedsProfile" else "error"
-                results[cfg["key"]] = {"ok": False, "status": status, "reason": reason, "error": str(e)[:300]}
+                results[cfg["key"]] = {"ok": False, "status": status, "reason": reason, "error": plain_error(e)}
                 _log(f"  ! [{cfg['key']}] {reason}: {e}")
                 if not isinstance(e, SourceError):
                     _log(traceback.format_exc(limit=3))
                 if not dry_run:
                     with store.connect() as con:
-                        store.put_source(con, cfg["key"], last_run_at=t0, last_error=f"{reason}: {str(e)[:200]}")
+                        store.put_source(con, cfg["key"], last_run_at=t0, last_error=plain_error(e))
         oks = [k for k, v in results.items() if v["ok"]]
         fails = [k for k, v in results.items() if not v["ok"] and v.get("status") != "needs_profile"]
         code = 0 if not fails else (4 if not oks else 2)
         if not dry_run:
             with store.connect() as con:
+                store.count_failures(con, results)
                 if oks and not store.get_meta(con, "baseline_at"):
                     store.set_meta(con, "baseline_at", store.now_iso())   # 첫 수집 = 알림 기준선 (그때까지 쌓인 글은 알리지 않는다)
                 if oks:
@@ -296,12 +275,14 @@ def run(keys: Optional[list[str]] = None, profile: Optional[dict] = None, *, by:
                 store.set_meta(con, "last_run_at", started)
                 store.touch(con)
         _log(f"장학 수집 끝 — 성공 {len(oks)} · 실패 {len(fails)} · 요청 {http.count}회 (코드 {code})")
+        done = True
         return code
     finally:
         if not dry_run:
-            last = {"started_at": started, "finished_at": store.now_iso(), "by": by, "sources": results}
-            last["exit_code"] = 0 if all(v["ok"] or v.get("status") == "needs_profile" for v in results.values()) else (
-                4 if not any(v["ok"] for v in results.values()) else 2)
+            # 중간에 끊긴 것은 읽은 데까지 성공이어도 실패(4)다 — 0 으로 적으면 다음 주기까지 나머지를 읽지 않는다 (2026-12-31)
+            last = {"started_at": started, "full_started_at": started if done and not keys else runner.last_full(),
+                    "finished_at": store.now_iso(), "by": by, "offline": http is not None and http.offline,
+                    "aborted": not done, "exit_code": code if done else 4, "sources": results}
             try:
                 C.LAST_RUN_FILE.write_text(json.dumps(last, ensure_ascii=False, indent=1), encoding="utf-8")
                 C.LOCK_FILE.unlink(missing_ok=True)

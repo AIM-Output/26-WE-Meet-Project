@@ -76,6 +76,28 @@ def test_run_writes_baseline_and_last(board, monkeypatch):
     assert last["exit_code"] == 0 and not C.LOCK_FILE.exists()
 
 
+def test_run_that_stops_halfway_is_read_again(board, monkeypatch):
+    from datetime import datetime, timedelta
+    from activity import runner
+    monkeypatch.setattr("activity.registry.collectable", lambda rows: [r for r in rows if r["key"] == "jnu_notice"])
+    monkeypatch.setattr(runner, "peer_running", lambda: False)
+    monkeypatch.setattr(runner, "_state", {"running": False, "started_at": None, "finished_at": None, "exit_code": None, "by": None})
+    monkeypatch.setattr(runner, "_tries", {"slot": None, "n": 0})
+    C.LAST_RUN_FILE.unlink(missing_ok=True)
+
+    def full_disk(con, results):
+        raise OSError("디스크가 가득 찼습니다")
+    monkeypatch.setattr(store, "count_failures", full_disk)
+    with pytest.raises(OSError):
+        collect.run(None, {})
+    last = json.loads(C.LAST_RUN_FILE.read_text(encoding="utf-8"))
+    assert last["exit_code"] == 4 and last["aborted"] is True and not C.LOCK_FILE.exists()   # 예전에는 읽은 곳이 다 성공이면 0(성공)이었다
+    ended = datetime.fromisoformat(last["finished_at"])
+    assert runner.plan(ended + timedelta(minutes=5)) == (None, None)
+    by, keys = runner.plan(ended + timedelta(minutes=31))
+    assert by in ("retry", "schedule", "catchup") and keys is None
+
+
 HOME = """<html><body>
 <a href="/aisw/8123/subview.do">장학게시판</a>
 <a href="/aisw/8100/subview.do">학부공지</a>
@@ -89,6 +111,15 @@ def test_discover_notice_skips_scholarship_menu():
     d = collect.discover_notice("https://aisw.example.invalid/", http)
     assert (d["site"], d["board"], d["boardLabel"]) == ("aisw", "64", "학부공지")
     assert http.count == 2                                       # 장학 메뉴는 열어 보지도 않는다
+
+
+def test_every_reason_is_accepted_by_the_command_line(monkeypatch):
+    """앱이 붙이는 까닭(다시 읽기 · 학과를 바꿨을 때)을 명령줄이 모르면 수집이 뜨자마자 죽는다."""
+    from activity import __main__ as cli, runner
+    monkeypatch.setattr(cli, "cmd_sync", lambda a: (a.by, a.source))
+    for by in runner.BY:
+        argv = runner._command(["my_dept"], {"college": "AI융합대학"}, by)
+        assert cli.main(argv[argv.index("sync"):]) == (by, ["my_dept"])
 
 
 def test_wait_for_f11_lock():

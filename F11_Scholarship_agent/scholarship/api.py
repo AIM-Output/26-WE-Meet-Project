@@ -29,6 +29,7 @@ from . import notify, runner, service, store
 
 ProfileGetter = Callable[[], Optional[dict]]
 AddEvent = Callable[[dict], Optional[dict]]
+MoveEvent = Callable[[str, str, str], None]        # (일정 id, 예전 마감, 새 마감)
 
 
 class ItemPatch(BaseModel):
@@ -53,23 +54,39 @@ class SyncIn(BaseModel):
 
 
 _deliver_cache: dict = {"at": 0.0, "stamp": None}
+_reread = store.Rereader(store.connect, service.stale, service.refresh)
 
 
-def status_summary(get_profile: ProfileGetter, push: Optional[notify.Push] = None) -> dict:
-    """대시보드 /api/status 의 scholarship 칸 — 1분마다 불린다. 겸사겸사 알림 배달·자동 수집 시각 확인."""
+def rereading() -> bool:
+    """모아 둔 공지를 다시 읽는 중인가 — 새 버전으로 바꾼 뒤 처음 몇 초. 브리핑(C4)은 끝나기를 기다린다."""
+    return _reread.running()
+
+
+def status_summary(get_profile: ProfileGetter, push: Optional[notify.Push] = None, move_event: Optional[MoveEvent] = None) -> dict:
+    """대시보드 /api/status 의 scholarship 칸 — 1분마다 불린다. 겸사겸사 알림 배달·마감이 바뀐 일정 옮기기·자동 수집 시각 확인."""
     profile = get_profile()
     with store.connect() as con:
+        if _reread.busy(con):                    # 건수는 다 읽은 뒤에 — 그동안 첫 화면을 붙잡지 않는다
+            return {"available": True, "rereading": True, "profileExists": bool(profile), "lastOkAt": store.get_meta(con, "last_ok_at"),
+                    "updatedAt": store.get_meta(con, "updated_at"), "sync": runner.sync_state()}
+        out = service.status_summary(con, profile)
         if push is not None:
-            stamp = store.get_meta(con, "updated_at")
+            stamp = store.stamp(con)
             # 알림 계산은 공지가 바뀌었을 때나 10분마다만 (마감 D-3·D-1 은 하루 단위라 충분)
             if stamp != _deliver_cache["stamp"] or time.monotonic() - _deliver_cache["at"] > 600:
                 notify.deliver(con, profile, push)
+                if move_event is not None:
+                    store.follow_deadlines(con, move_event)
                 _deliver_cache.update(at=time.monotonic(), stamp=stamp)
-        out = service.status_summary(con, profile)
     if C.autosync_enabled():
-        runner.maybe_autosync(profile)
+        runner.maybe_autosync(profile, fresh=lambda asked: _fresh(profile, asked))
     out["sync"] = runner.sync_state()
     return out
+
+
+def _fresh(profile: Optional[dict], asked: dict[str, str]) -> list[str]:
+    with store.connect() as con:
+        return service.fresh_sources(con, profile, asked)
 
 
 def brief(get_profile: ProfileGetter, days: int = 3) -> list[dict]:

@@ -27,6 +27,9 @@ import zipfile
 import zlib
 from typing import Optional
 
+from . import config as C
+from .textutil import clean_fields
+
 READABLE = (".pdf", ".hwpx", ".docx", ".hwp")
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".gif", ".bmp")
 MAX_CHARS = 12000
@@ -50,18 +53,39 @@ def ext_of(name: str, url: str = "") -> str:
     return ""
 
 
+class TooBig(ValueError):
+    """압축을 풀면 너무 크다 — 읽지 않는다(못 읽은 첨부로 남는다)."""
+
+
+def _inflate(raw: bytes) -> bytes:
+    """HWP 스트림의 압축 풀기 — MAX_UNPACKED_MB 까지만."""
+    limit = C.MAX_UNPACKED_MB * 1024 * 1024
+    d = zlib.decompressobj(-15)
+    out = d.decompress(raw, limit + 1)
+    if len(out) > limit:
+        raise TooBig()
+    return out
+
+
 def _xml_text(data: bytes, members: tuple[str, ...]) -> str:
+    left = C.MAX_UNPACKED_MB * 1024 * 1024
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         names = [n for n in z.namelist() if any(re.fullmatch(p, n) for p in members)]
         parts = []
         for n in sorted(names):
-            xml = z.read(n).decode("utf-8", "replace")
+            with z.open(n) as f:                       # 목록에 적힌 크기는 믿지 않는다 — 실제로 푼 만큼 센다
+                raw = f.read(left + 1)
+            left -= len(raw)
+            if left < 0:
+                raise TooBig()
+            xml = raw.decode("utf-8", "replace")
+
             xml = re.sub(r"</(?:hp:p|w:p|hp:tr|w:tr)>", "\n", xml)
             xml = re.sub(r"</(?:hp:tc|w:tc)>", " | ", xml)
             parts.append(re.sub(r"<[^>]+>", "", xml))
     text = "\n".join(parts)
     text = re.sub(r"&lt;", "<", re.sub(r"&gt;", ">", re.sub(r"&amp;", "&", text)))
-    return re.sub(r"[ \t]+", " ", text)
+    return re.sub(r"[ \t]+", " ", clean_fields(text))
 
 
 # ── HWP 5.0 ────────────────────────────────────────────────
@@ -170,7 +194,7 @@ def _hwp_text(data: bytes) -> Optional[str]:
             for e in sorted(sections, key=lambda e: int(re.sub(r"\D", "", e[1]) or 0)):
                 raw = ole.openstream(e).read()
                 if compressed:
-                    raw = zlib.decompress(raw, -15)
+                    raw = _inflate(raw)
                 parts.append(hwp_section_text(raw))
         text = "\n".join(p for p in parts if p)
         if len(text.strip()) < 30 and ole.exists("PrvText"):        # 배포용·암호 문서 — 미리보기 글자라도
@@ -199,9 +223,11 @@ def hwp_images(data: bytes, limit: int = OCR_HWP_IMAGES) -> list[bytes]:
                 continue
             raw = ole.openstream(e).read()
             try:
-                raw = zlib.decompress(raw, -15)
+                raw = _inflate(raw)
             except zlib.error:
                 pass
+            except TooBig:
+                continue
             if _is_image(raw) and len(raw) > 8 * 1024:
                 out.append(raw)
         return sorted(out, key=len, reverse=True)[:limit]
@@ -331,19 +357,45 @@ def ocr_part(attach_text: Optional[str]) -> str:
     return split_ocr(attach_text)[1]
 
 
-def gather(post, http, *, max_read: int, read: bool = True, ocr=None) -> tuple[str, list[dict], int]:
+class Before:
+    """지난번에 읽어 둔 첨부 글자 — 다시 확인하다가 이번에는 못 받거나 못 읽은 첨부에 쓴다. 한 번 받지 못했다고 읽어 둔 신청 기간·조건이
+    사라져 '해당'이 '확인 필요'로 바뀌던 것 (2026-12-31)."""
+
+    def __init__(self, row=None):
+        text = (row["attach_text"] or "") if row is not None else ""
+        self.blocks = {b.partition("\n")[0].strip(): b.partition("\n")[2]
+                       for b in re.split(r"\n\n(?=\[(?:첨부|본문 이미지))", text) if _HEAD.match(b)}
+
+    def attachment(self, name: Optional[str]) -> tuple[Optional[str], Optional[str]]:
+        for head, how in ((f"[첨부: {name}]", "text"), (f"[첨부 OCR: {name}]", "ocr")):
+            if self.blocks.get(head):
+                return self.blocks[head], how
+        return None, None
+
+    def body_images(self) -> Optional[str]:
+        return self.blocks.get("[본문 이미지 OCR]")
+
+
+_HEAD = re.compile(r"\[(?:첨부(?: OCR)?: .*|본문 이미지 OCR)\]$", re.M)
+
+
+def gather(post, http, *, max_read: int, read: bool = True, ocr=None, before=None) -> tuple[str, list[dict], int]:
     """공지 하나의 첨부 글자 + (본문이 짧으면) 이미지 OCR. 반환 (글자, 첨부 기록, 읽지 못한 문서 첨부 수).
-    read=False 면 첨부 목록만 남긴다(F12 — 본문이 길면 첨부를 받지 않는다). ocr = ocr_engine() 의 결과(없으면 OCR 안 함)."""
+    read=False 면 첨부 목록만 남긴다(F12 — 본문이 길면 첨부를 받지 않는다). ocr = ocr_engine() 의 결과(없으면 OCR 안 함).
+    before = 저장해 둔 그 공지(notices 한 줄) — 이번에 못 읽은 첨부는 그때 읽은 글자를 그대로 쓴다."""
     texts: list[str] = []
     infos: list[dict] = []
     images: list[tuple[Optional[dict], str]] = []
     n_read = 0
+    old = Before(before)
     for a in post.attachments[:8]:
         ext = ext_of(a.get("name", ""), a.get("url", ""))
         info = {"name": a.get("name"), "url": a.get("url"), "ext": ext, "read": False}
         if read and ext in READABLE and n_read < max_read:
             data = http.download(a["url"])
             t, how = doc_text(data, ext, ocr) if data else (None, None)
+            if not t:
+                t, how = old.attachment(a.get("name"))
             if t:
                 head = f"[첨부 OCR: {a.get('name')}]" if how == "ocr" else f"[첨부: {a.get('name')}]"
                 texts.append(f"{head}\n{t}")
@@ -365,13 +417,16 @@ def gather(post, http, *, max_read: int, read: bool = True, ocr=None) -> tuple[s
             outs = [None] * len(todo)
         body_parts = []
         for (info, _u), t in zip(todo, outs):
-            if not _enough(t):
+            t = clean_ocr(t) if _enough(t) else old.attachment(info["name"])[0] if info is not None else None
+            if not t:
                 continue
             if info is None:
-                body_parts.append(clean_ocr(t))
+                body_parts.append(t)
             else:
-                texts.append(f"[첨부 OCR: {info['name']}]\n{clean_ocr(t)[:MAX_CHARS]}")
+                texts.append(f"[첨부 OCR: {info['name']}]\n{t[:MAX_CHARS]}")
                 info["read"] = info["ocr"] = True
+        if not body_parts and any(info is None for info, _u in todo) and old.body_images():
+            body_parts.append(old.body_images())
         if body_parts:
             texts.insert(0, "[본문 이미지 OCR]\n" + "\n".join(body_parts)[:MAX_CHARS])
     return "\n\n".join(texts), infos, unread_count(infos) if read else 0

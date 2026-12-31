@@ -13,7 +13,6 @@ F11 추출기(scholarship.extract)를 그대로 불러 신청 기간·제출 서
 from __future__ import annotations
 
 import re
-from datetime import timedelta
 from typing import Optional
 
 from . import interests as I
@@ -73,17 +72,14 @@ def host_from_title(title: str) -> Optional[str]:
     return None
 
 
-def _fix_year(period: Optional[dict], posted: Optional[str]) -> None:
-    """연도 없는 '1. 5.(월)까지' 를 게시 연도로 읽어 게시일보다 한참 앞서면 다음 해로 (F11 collect._fix_year 와 같은 규칙)."""
-    p = period or {}
-    pd = to_date(posted)
-    if not pd or not p.get("end") or (p.get("raw") and str(pd.year) in p["raw"]):
-        return
-    end = to_date(p["end"])
-    if end and end < pd - timedelta(days=30):
-        p["end"] = p["end"].replace(str(end.year), str(end.year + 1), 1)
-        if p.get("start"):
-            p["start"] = p["start"].replace(str(end.year), str(end.year + 1), 1)
+
+def mark_event(info: dict) -> None:
+    """행사 게시판의 '기간 :' 은 신청 기간이 아니라 행사가 열리는 날이다 — 화면·캘린더·알림이 '신청 마감' 대신 '행사'로 적게 표시한다
+    (2026-12-31). day = 달력에 넣고 며칠 남았는지 셀 날: 첫날, 한 주 넘게 이어지면 마지막 날."""
+    p = info.get("period")
+    if p and not p.get("strong") and (p.get("raw") or "").startswith("기간"):
+        first, last = to_date(p.get("start")), to_date(p.get("end"))
+        p.update(event=True, day=p["start"] if first and last and (last - first).days <= 7 else p["end"])
 
 
 def extract(title: str, text: str, *, unit: Optional[dict] = None, category: Optional[str] = None,
@@ -95,8 +91,7 @@ def extract(title: str, text: str, *, unit: Optional[dict] = None, category: Opt
     text = nfkc(text)
     pd = to_date(posted_at)
     base = sx.extract(title, text, unit=unit, image_only=image_only, attachments_unread=attachments_unread,
-                      default_year=pd.year if pd else None, ocr=ocr)
-    _fix_year(base.get("period"), posted_at)
+                      default_year=pd.year if pd else None, ocr=ocr, posted_at=posted_at)
     bc = board_category(title, category)
     name = clean_title(title)
     if I.is_academic(title):                          # 학사 일정에 이미 있을 법한 안내 — 대외활동에서 뺀다 (service · collect)
@@ -113,7 +108,8 @@ def extract(title: str, text: str, *, unit: Optional[dict] = None, category: Opt
         "host": host_from_title(title) or (unit or {}).get("org"),        # 없으면 화면이 작성 부서·원천 기관으로 (service)
         "period": base.get("period"), "documents": base.get("documents") or [], "applyMethod": base.get("applyMethod"),
         "applyUrl": base.get("applyUrl"), "contact": base.get("contact"), "capacity": base.get("selectionCount"),
-        "grades": base.get("grades"), "gradOnly": bool(base.get("gradOnly")), "foreignOnly": bool(base.get("foreignOnly")),
+        "grades": base.get("grades"), "gradesAhead": "grades" in (base.get("ahead") or []),      # 새 학기 기준 학년인가 (F11 과 같은 규칙)
+        "gradOnly": bool(base.get("gradOnly")), "foreignOnly": bool(base.get("foreignOnly")),
         "needsOcr": bool(base.get("needsOcr")), "ocr": bool(ocr), "attachmentsUnread": attachments_unread,
         "notes": base.get("notes") or [],
         "participation": bool(PARTICIPATION.search(title)) or bool(PARTICIPATION.search(" ".join(lines(text)[:6]))),

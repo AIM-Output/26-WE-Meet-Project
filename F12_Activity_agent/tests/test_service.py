@@ -42,6 +42,7 @@ def test_no_interests_lists_everything_ungraded(profile):
 def test_dedupe_by_title_key(profile):
     with store.connect() as con:
         add_notice(con, "www:10", "[모집공고] 2026 SW 해커톤 참가자 모집", OPEN)
+        from activity import config as C
         from activity.collect import build_info
         from activity.extract import title_key
         from scholarship.textutil import content_hash
@@ -49,10 +50,10 @@ def test_dedupe_by_title_key(profile):
                "title": "2026 SW 해커톤 참가자 모집", "url": "https://x.invalid", "posted_at": "2026-10-06", "writer": None,
                "category": None, "body": OPEN, "attach_text": "", "attachments": [], "image_only": False,
                "content_hash": content_hash("a"), "title_key": title_key("2026 SW 해커톤 참가자 모집")}
-        row["dup_of"] = store.find_dup(con, row["title_key"], row["id"])
         row["info"] = build_info(row, None)
-        row["extract_ver"] = 1
+        row["extract_ver"] = C.EXTRACT_VERSION
         store.upsert_notice(con, row)
+        store.group(con, row["title_key"])
         ids = [i["id"] for i in service.evaluate(con, profile, TODAY)]
         assert ids.count("www:10") == 1 and "aisw:99" not in ids
         assert service.detail(con, "www:10", profile, TODAY)["alsoPostedAt"][0]["id"] == "aisw:99"
@@ -161,7 +162,7 @@ def test_semester_rental_stays_open(profile):
         add_notice(con, "aicoss:2", "인공지능혁신융합대학사업단 실험실습 기자재 대여 안내(2026년 2학기)", "대여 품목 : 노트북",
                    source="aicoss", posted="2026-08-19")
         add_notice(con, "nccoss:1", "차세대통신 혁신융합대학사업단 2026학년도 1학기 교육·실습기자재 대여안내", "",
-                   source="nccoss", posted="2026-03-05")
+                   source="nccoss", posted="2026-03-30")
         add_notice(con, "www:60", "[모집공고] 2026 여름 AI 캠프 참가자 모집", "", posted="2026-08-19")
         st = {i["id"]: i["status"] for i in service.evaluate(con, profile, TODAY)}
     assert st == {"aicoss:2": "open", "nccoss:1": "stale", "www:60": "stale"}

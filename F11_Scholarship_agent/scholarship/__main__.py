@@ -17,7 +17,7 @@ import sys
 from typing import Optional
 
 from . import config as C
-from . import registry, service, store
+from . import registry, runner, service, store
 
 
 def _c2_profile() -> Optional[dict]:
@@ -110,7 +110,7 @@ def main(argv=None) -> int:
     sp = sub.add_parser("sync"); prof(sp)
     sp.add_argument("--source", action="append")
     sp.add_argument("--dry-run", action="store_true")
-    sp.add_argument("--by", default="manual", choices=("manual", "button", "schedule", "catchup"))
+    sp.add_argument("--by", default="manual", choices=runner.BY)
     sp.add_argument("--log", help="(대시보드가 붙인다 — 로그는 항상 state/sync.log 에도 남는다)")
     sp.set_defaults(fn=cmd_sync)
     sp = sub.add_parser("catalog"); prof(sp); sp.set_defaults(fn=cmd_catalog)

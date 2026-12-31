@@ -6,9 +6,10 @@ import sqlite3
 import threading
 import time
 
+import pytest
 from conftest import TODAY, add_notice
 
-from activity import config as C
+from activity import api, config as C
 from activity import service, store
 
 OPEN = "신청기간 : 2026. 10. 1. ~ 2026. 10. 20.(화) 18:00\n신청방법 : 이메일 접수"
@@ -63,6 +64,37 @@ def test_refresh_once_in_short_commits_while_others_wait(profile, monkeypatch):
     with store.connect() as con:
         assert con.execute("SELECT COUNT(*) FROM notices WHERE extract_ver < ?", (C.EXTRACT_VERSION,)).fetchone()[0] == 0
         assert service.refresh(con) == 0                    # 다 뽑은 뒤에는 할 일이 없다
+
+
+def test_first_status_after_an_update_does_not_wait(profile, monkeypatch):
+    """새 버전으로 바꾼 뒤 처음 켰을 때 — 첫 화면은 '다시 읽는 중'이라는 답을 바로 받고, 건수는 다 읽은 뒤에 나온다 (2026-12-31)."""
+    _stale(20)
+    real, pushed = service._build, []
+    monkeypatch.setattr(service, "_build", lambda row: time.sleep(0.03) or real(row))
+    monkeypatch.setattr(api, "_reread", store.Rereader(store.connect, service.stale, service.refresh))
+    began = time.monotonic()
+    first = api.status_summary(lambda: profile, lambda *a: pushed.append(a))
+    assert time.monotonic() - began < 0.5 and first["rereading"] and "open" not in first and api.rereading()
+    assert api.status_summary(lambda: profile)["rereading"] and pushed == []     # 읽는 동안 또 불러도 하나만 돈다 · 알림은 나중에
+    api._reread._thread.join(10)
+    after = api.status_summary(lambda: profile)
+    assert "rereading" not in after and after["open"] >= 0 and not api.rereading()
+    with store.connect() as con:
+        assert not service.stale(con)
+
+
+def test_failed_reread_is_not_repeated_every_minute(profile, monkeypatch, capsys):
+    """다시 읽다 실패하면 그 까닭이 기록에 남고, 다음부터는 부른 쪽이 직접 읽다 오류를 보여 준다 — '정리 중'으로 멈춰 있지 않는다."""
+    _stale(1)
+    def broken(row):
+        raise RuntimeError("읽지 못한 공지")
+    monkeypatch.setattr(service, "_build", broken)
+    monkeypatch.setattr(api, "_reread", store.Rereader(store.connect, service.stale, service.refresh))
+    assert api.status_summary(lambda: profile)["rereading"]
+    api._reread._thread.join(10)
+    assert "읽지 못한 공지" in capsys.readouterr().err
+    with pytest.raises(RuntimeError):
+        api.status_summary(lambda: profile)
 
 
 def test_refresh_skips_inside_a_write_and_rows_still_read(profile):

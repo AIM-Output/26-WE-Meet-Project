@@ -69,10 +69,17 @@ def reasons_for(req: dict, p: dict, notice: Optional[dict] = None) -> list[dict]
     out: list[dict] = []
     if req.get("grades"):
         allowed = sorted(set(req["grades"]))
-        need = ",".join(map(str, allowed)) + "학년"
+        ahead = "grades" in (req.get("ahead") or [])
+        need = ",".join(map(str, allowed)) + "학년" + (" (새 학기 기준)" if ahead else "")
         g = p.get("grade")
+        # 새 학기 기준이면 지금 학년과 한 학년 위를 같이 본다 — 4학년은 새 학기에도 4학년이다
+        near = {g, g + 1} if ahead and g is not None and g < 4 else {g}
         if g is None:
             out.append(_r("grades", "학년", "unknown", f"{need} — 프로필에 학년이 없습니다", need=need, evidence=ev.get("grades")))
+        elif len(near) == 2 and len(near & set(allowed)) == 1:
+            out.append(_r("grades", "학년", "unknown", f"{need} — 지금 {g}학년, 새 학기에 {g + 1}학년이 되면 "
+                          + ("해당합니다" if g + 1 in allowed else "해당하지 않습니다"), need=need, mine=f"{g}학년",
+                          evidence=ev.get("grades")))
         else:
             ok = g in allowed
             out.append(_r("grades", "학년", "pass" if ok else "fail", f"{need} — 내 {g}학년 {'충족' if ok else '미달'}",
@@ -83,6 +90,9 @@ def reasons_for(req: dict, p: dict, notice: Optional[dict] = None) -> list[dict]
         if s is None:
             out.append(_r("minSemesters", "이수 학기", "unknown", f"{need} — 프로필에 이수 학기가 없습니다", need=need,
                           evidence=ev.get("minSemesters")))
+        elif "minSemesters" in (req.get("ahead") or []) and s + 1 == req["minSemesters"]:
+            out.append(_r("minSemesters", "이수 학기", "unknown", f"{need} — 내 {s}학기, 이번 학기를 마치면 충족합니다", need=need,
+                          mine=f"{s}학기", evidence=ev.get("minSemesters")))
         else:
             ok = s >= req["minSemesters"]
             out.append(_r("minSemesters", "이수 학기", "pass" if ok else "fail", f"{need} — 내 {s}학기 {'충족' if ok else '미달'}",
@@ -116,6 +126,9 @@ def reasons_for(req: dict, p: dict, notice: Optional[dict] = None) -> list[dict]
         st = p.get("enrollmentStatus")
         if not st:
             out.append(_r("enrollment", "학적", "unknown", f"{need} — 프로필에 학적이 없습니다", need=need, evidence=ev.get("enrollment")))
+        elif st == "휴학" and st not in req["enrollment"] and ("복학" in req["enrollment"] or req.get("nextTerm")):
+            out.append(_r("enrollment", "학적", "unknown", f"{need} — 지금 휴학 중입니다. 새 학기에 복학하면 신청할 수 있는지 원문에서 확인하세요",
+                          need=need, mine=st, evidence=ev.get("enrollment")))
         else:
             ok = st in req["enrollment"]
             out.append(_r("enrollment", "학적", "pass" if ok else "fail", f"{need} — 내 학적 {st}", need=need, mine=st,
@@ -181,10 +194,15 @@ def reasons_for(req: dict, p: dict, notice: Optional[dict] = None) -> list[dict]
         out.append(_r("other", "기타 조건", "unknown", f"자동 판정하지 않는 조건: {c[:100]}", need=c[:100], evidence=c))
     for x in (req.get("exclusions") or [])[:4]:
         # 제외 사유는 '해당'을 막지 않는다(decide) — 그래서 프로필로 알 수 있는 것은 여기서 가른다: 휴학 중인데 '휴학생' 제외
-        if p.get("enrollmentStatus") == "휴학" and re.search(r"휴학생(?!\s*(?:도\s*)?(?:포함|가능))", x):
+        if (p.get("enrollmentStatus") == "휴학" and not req.get("nextTerm")
+                and re.search(r"휴학생(?!\s*(?:도\s*)?(?:포함|가능))", x)):
             out.append(_r("exclusion", "제외 사유", "fail", f"제외 대상: {x[:100]} — 내 학적 휴학", need=x[:100], mine="휴학", evidence=x))
         else:
             out.append(_r("exclusion", "제외 사유", "unknown", f"제외 대상이 아닌지 확인: {x[:100]}", need=x[:100], evidence=x))
+    soft = req.get("soft") or {}
+    for r in out:                                        # 유형 하나만의 조건 · 자격 줄이 아닌 데서 읽은 조건 — 어긋나도 단정하지 않는다
+        if r["status"] == "fail" and r["field"] in soft:
+            r["status"], r["message"] = "unknown", f"{r['message']}. {soft[r['field']]}"
     return out
 
 
