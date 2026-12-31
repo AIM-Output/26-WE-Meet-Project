@@ -17,6 +17,7 @@
         수집기·로그인 창·예약 실행이 이 실행 파일을 다시 부른다 (osenv.module_cmd · launchd).
         Windows 의 예약 실행만은 작업 스케줄러가 앱 실행 파일(UnivUs.exe)을 같은 인자로 부르고, 그것이 이 실행 파일을
         창 없이 띄운다 (register-task.ps1 -Launcher → desktop/src-tauri/src/main.rs 의 run_module_if_asked).
+        예약 수집(tick)이 끝나면 새로 생긴 것과 그 알림을 연결된 휴대폰에 보낸다 (_send_to_phone).
 
 개발 모드(`desktop/` 에서 npm run dev = tauri dev)는 Tauri 디버그 빌드가 이 파일을 desktop/sidecar/.venv 의 python 으로
     desktop.py --dev --data-root desktop/.dev-data --port 8020 --frontend-url http://127.0.0.1:3000
@@ -39,6 +40,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -61,11 +63,28 @@ def run_module(module: str, args: list[str]) -> int:
         appdata.apply(appdata.default_root())
     sys.path.insert(0, os.getcwd())
     sys.argv = [module, *args]
+    code = 0
     try:
         runpy.run_module(module, run_name="__main__", alter_sys=True)
     except SystemExit as e:                              # 모듈이 sys.exit(n) 으로 끝내는 것이 보통이다
-        return e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
-    return 0
+        code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+    if args[:1] == ["tick"]:
+        _send_to_phone()
+    return code
+
+
+def _send_to_phone() -> None:
+    """예약 수집이 끝났다 — 앱을 켜 두지 않았어도 새 과제 · 새 글과 그 알림이 휴대폰에 가게 한다 (C5). 연결한 휴대폰이 없으면 바로 끝난다.
+    못 보내도 수집은 된 것이다 — 까닭만 기록(--log 파일)에 남기고, 앱을 켜면 그때 다시 맞춘다."""
+    try:
+        sys.path.append(str(BUNDLE / "C5_Phone_agent"))
+        from phone import service
+        if service.linked():
+            sys.path.append(str(BACKEND_DIR))
+            from app import phone
+            phone.after_collect()
+    except Exception:                                    # noqa: BLE001
+        traceback.print_exc()
 
 
 def _bound_socket(port: int = 0) -> socket.socket:
@@ -266,7 +285,6 @@ def self_check() -> int:
     데이터는 임시 폴더, 예약 실행은 끈다."""
     import importlib
     import tempfile
-    import traceback
     os.environ.update(F1_TASKS="off", F6_TASKS="off", F2_AUTOSYNC="off", F11_AUTOSYNC="off", F12_AUTOSYNC="off",
                       UNIVUS_UPDATE_CHECK="off", UNIVUS_NO_BROWSER_INSTALL="1")
     appdata.apply(Path(tempfile.mkdtemp(prefix="univus-check-")))

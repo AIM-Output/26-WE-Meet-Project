@@ -4,6 +4,7 @@
 	"main": "src/index.ts",
 	// wrangler 4.86.0 에 들어 있는 런타임이 아는 날짜까지만 쓸 수 있다 (README "버전을 고정한 이유")
 	"compatibility_date": "2026-04-20",
+	// 요청마다 주소 · 머리글 · IP 주소가 Cloudflare 에 7일까지 남는다(본문은 없다) — 앱의 안내에도 그렇게 적었다
 	"observability": {
 		"enabled": true
 	},
@@ -21,8 +22,20 @@
 	},
 	"vars": {
 		// 설치파일 원본은 GitHub Releases — 서버는 고정 주소(/download)만 내준다
-		"RELEASES_URL": "https://github.com/AIM-Output/26-WE-Meet-Project/releases/latest"
+		"RELEASES_URL": "https://github.com/AIM-Output/26-WE-Meet-Project/releases/latest",
+		// 휴대폰 알림을 누르면 열 주소의 앞부분. 서버 주소를 바꾸면 여기와 앱(C5_Phone_agent/phone/config.py)을 같이 고친다
+		"PUBLIC_URL": "https://univ-us-server.aim-output.workers.dev"
 	},
+	// 비밀값 VAPID_KEY 는 여기 적지 않는다 — `npm run push:key` 가 만들어 Cloudflare 에 넣는다 (README "휴대폰")
+	// 1분마다 때가 된 휴대폰 알림을 보낸다 (src/index.ts scheduled). 시각은 UTC
+	"triggers": {
+		"crons": ["* * * * *"]
+	},
+	// 로그인 없이 부를 수 있는 쓰기(익명 등록 · 연결 코드)를 한곳에서 1분에 30번까지만.
+	// 배포가 이 항목 때문에 거절되면 이 묶음만 지운다 — 코드는 없으면 제한 없이 돈다
+	"ratelimits": [
+		{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }
+	],
 	"d1_databases": [
 		{
 			"binding": "DB",

@@ -74,6 +74,12 @@ def deliver(push: Optional[notify.Push]) -> int:
     return n
 
 
+def planned_notices(start: datetime, end: datetime) -> list[dict]:
+    """앞으로 울릴 마감 알림 — C5 가 휴대폰에 미리 맡긴다."""
+    with store.connect() as con:
+        return notify.planned_notices(con, start, end)
+
+
 def sync_state() -> dict:
     return jobs.sync_state()
 

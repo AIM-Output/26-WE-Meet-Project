@@ -4,7 +4,7 @@
 - /                 frontend/out (next build 결과) 가 있으면 정적으로 서빙. 없으면 안내 페이지.
 개발 모드(desktop/ 에서 npm run dev)에서는 `next dev`(3000) 가 /api·/desktop/launch 를 여기(8020)로 넘겨준다 (frontend/next.config.ts rewrites).
 
-이 파일은 **붙이는 곳**이다. 기능 코드는 전부 기능 폴더에 있다 (C1 캘린더 · F6 · C2 · F1 · F2 · F3 · F4 · F5 · F7 · F8 · F11 · F12 · C4 브리핑).
+이 파일은 **붙이는 곳**이다. 기능 코드는 전부 기능 폴더에 있다 (C1 캘린더 · F6 · C2 · F1 · F2 · F3 · F4 · F5 · F7 · F8 · F11 · F12 · C4 브리핑 · C5 휴대폰).
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import academic, activity, attendance, briefing, calendar_events, chat, exams, graduation, materials, placement, priority, scholarship
 from . import config as C
-from . import eclass_data, login_creds, student_profile, terms, updates
+from . import eclass_data, login_creds, phone, student_profile, terms, updates
 
 
 def _upgrade_tasks() -> threading.Thread:
@@ -149,6 +149,8 @@ def get_status() -> dict:
         "update": updates.status(),          # 새 버전이 나왔으면 {version, url}, 아니면 null (겸사겸사 하루 한 번 묻는다 — 전역 결정 G10)
         # C4: 오늘 브리핑 상태 · 건수 · updatedAt (겸사겸사 예정 시각이 지났으면 만든다 — 위 기능들이 알림을 배달한 뒤라 맨 끝에 둔다)
         "briefing": briefing.status(),
+        # C5: 연결된 휴대폰 수 (겸사겸사 휴대폰에서 볼 자료와 알림을 맞춘다 — 위에서 배달한 알림까지 같이 올라가게 맨 끝)
+        "phone": phone.status(),
     }
 
 
@@ -275,6 +277,12 @@ if (_f12_router := activity.router()) is not None:
 # · 알림 센터의 안 읽은 알림)을 모아 하루 한 번 스냅샷을 만든다. 오늘 일정·마감은 /api/events 와 같은 합치기에서 읽는다.
 if (_c4_router := briefing.router(lambda start, end: calendar_events.collect(CALENDAR_SOURCES, start, end))) is not None:
     app.include_router(_c4_router)
+
+# C5 휴대폰 (공통 기능, 요구사항정의서 C5 절) — /api/phone* (C5_Phone_agent/phone/api.py)
+# 사용자가 고른 종류의 자료와 알림만 유니버스 서버(server/)에 맡긴다 — 동의하고 휴대폰을 연결한 동안만.
+if (_c5_router := phone.router(lambda start, end: calendar_events.collect(CALENDAR_SOURCES, start, end),
+                               placement.study_source(_busy_events))) is not None:
+    app.include_router(_c5_router)
 
 
 # ---------------------------------------------------------------- 데스크톱 앱

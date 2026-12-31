@@ -12,12 +12,13 @@ Tauri 껍데기(`desktop/`)가 로컬 서버 사이드카(`univ_us_local/backend
 ├── DEVELOPMENT.md            ← 지금 보는 문서
 ├── desktop/                  데스크톱 앱 (Tauri 껍데기 + 사이드카 빌드) · 개발 모드 · cli.py — desktop/README.md
 ├── univ_us_local/            앱 안의 대시보드 — backend(FastAPI, 사이드카가 된다) + frontend(Next.js)
-├── server/                   얇은 서버 (Cloudflare Workers + D1, TypeScript) — 남의 데이터가 필요한 기능(F16 팀플부터) · 앱과 따로 배포 — server/README.md
+├── server/                   얇은 서버 (Cloudflare Workers + D1, TypeScript) — 휴대폰(C5) · 남의 데이터가 필요한 기능(F16) · 앱과 따로 배포 — server/README.md
 ├── C0_Platform_agent/        C0 OS 공통 계층(osenv) — Windows·macOS 차이 · 앱 데이터 폴더 · 자식 프로세스 명령
 ├── C1_Calendar_agent/        C1 서비스 캘린더 — 내 일정·할 일 저장 + /api/events (모든 기능이 일정을 여기로 모은다)
 ├── C2_Profile_agent/         C2 내 프로필·학과 목록 (F1·F2·F11·F12 가 같이 씀)
 ├── C3_Login_agent/           C3 학교(SSO) 자동 로그인 — F6·C2·F2 가 같이 씀 · 자동 로그인 정보(DPAPI/키체인)
 ├── C4_Briefing_agent/        C4 브리핑 (요구사항정의서 C4 절) — 모든 기능의 오늘 할 것·임박 마감·새 알림을 모아 하루 한 번 스냅샷
+├── C5_Phone_agent/           C5 휴대폰 (요구사항정의서 C5 절) — 휴대폰 연결 · 고른 종류의 자료와 알림만 추려 서버에 올린다
 ├── F1_Bachelor_agent/        F1 학사일정 자동 등록·알림 (학교 공개 페이지 수집 — 로그인 불필요)
 ├── F2_Graduation_agent/      F2 졸업요건·학점 트래커
 ├── F3_Attendance_agent/      F3 출결·학사경고 예방
@@ -198,6 +199,7 @@ desktop/sidecar/.venv/Scripts/python.exe -X utf8 desktop/check_screens.py --app 
 | [C2_Profile_agent/README.md](C2_Profile_agent/README.md) | 내 프로필 저장 규칙·학과 목록(교육과정검색)·학사정보시스템 가져오기·API |
 | [C3_Login_agent/README.md](C3_Login_agent/README.md) | 학교 SSO 자동 로그인 — 신뢰 기기·재인증 순서·자동 로그인 정보·다른 기능이 빌려 쓰는 법 |
 | [C4_Briefing_agent/README.md](C4_Briefing_agent/README.md) | 브리핑 — 섹션별로 무엇을 어떤 규칙으로 모으는지·정시/놓친 브리핑·수집 기다리기·API |
+| [C5_Phone_agent/README.md](C5_Phone_agent/README.md) | 휴대폰 — 고를 수 있는 종류와 올리는 칸·언제 울리는지·연결 순서·맞추는 때·API |
 | [F1_Bachelor_agent/README.md](F1_Bachelor_agent/README.md) | 학사일정 수집 원천·규칙·매일 08:00 자동 수집 |
 | [F2_Graduation_agent/README.md](F2_Graduation_agent/README.md) | 졸업요건 계산 규칙·기본 룰셋과 근거·기이수성적 가져오기·API |
 | [F3_Attendance_agent/README.md](F3_Attendance_agent/README.md) | 출결 계산 규칙·시간표 자동 가져오기·자동 휴강·종강·기본값 출석·전 학과 점검·API |

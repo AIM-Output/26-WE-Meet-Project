@@ -27,7 +27,7 @@ F12_Activity_agent/
 │   ├── service.py           화면 모양 — 목록·상세·등급 이유·진행 상태·이력·원천·캘린더·할 일 · 타일·브리핑
 │   ├── llm.py               LLM 호출(선택, OpenAI 호환) — 관련도 판단에만 (초안 문단 draft.py 는 2026-11-19 걷어냄)
 │   ├── judge.py             LLM 관련도 판단(선택) — 키워드로 못 가른 모집 중 공지만, 하루 100건 상한 · 관심사를 보내므로 로컬 모델에만(G6)
-│   ├── notify.py            내 관심사 새 공지 즉시(하루 5건, 넘으면 묶음 1줄) · 담은 것 마감 D-3 (알림 센터 = F1 notifications, kind=opportunity)
+│   ├── notify.py            내 관심사 새 공지 즉시(하루 5건, 넘으면 묶음 1줄) · 담은 것 마감 D-3 (알림 센터 = F1 notifications, kind=opportunity) · planned(휴대폰에 맡길 것, C5)
 │   ├── runner.py            '지금 수집' · 앱이 떠 있을 때 06·18시 자동 (장학 수집이 돌면 끝난 뒤)
 │   ├── collect.py           수집 파이프라인 — 게시판 수집기는 F11 것(scholarship.sources) 그대로 · 내 학과 공지 게시판 찾기
 │   ├── api.py               FastAPI 라우터 /api/opportunities*

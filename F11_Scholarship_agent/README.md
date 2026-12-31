@@ -29,7 +29,7 @@ F11_Scholarship_agent/
 │   │                        규칙 판이 바뀐 공지 한꺼번에 다시 뽑기(refresh_stale — 한 요청만, 0.3초마다 저장) — 둘 다 F12 도 쓴다
 │   ├── jsonfile.py          설정 JSON 읽기 — 파일이 바뀌었는지 2초에 한 번만 본다(공지마다 stat 하면 Windows 에서 느리다, F12 도 쓴다)
 │   ├── service.py           화면 모양 — 목록·상세·이력·원천·캘린더·할 일 · 타일·브리핑
-│   ├── notify.py            새 해당·확인 필요 즉시 · '신청 예정' 마감 D-3·D-1 (알림 센터 = F1 notifications)
+│   ├── notify.py            새 해당·확인 필요 즉시 · '신청 예정' 마감 D-3·D-1 (알림 센터 = F1 notifications) · planned(휴대폰에 맡길 것, C5)
 │   ├── runner.py            '지금 수집' · 앱이 떠 있을 때 06·18시 자동 수집 (자식 프로세스)
 │   ├── collect.py           수집 파이프라인 (자식 프로세스에서만 — requests·bs4·pypdf)
 │   ├── attachments.py       첨부 PDF·HWP·HWPX·DOCX 글자 + 이미지 OCR (파일은 저장하지 않는다 — F12 도 이것을 쓴다)

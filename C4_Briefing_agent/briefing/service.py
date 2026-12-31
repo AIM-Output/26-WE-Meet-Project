@@ -203,6 +203,28 @@ def ensure_today(src: Sources, now: Optional[datetime] = None) -> dict:
         return {**base, "state": "ready", "briefing": _make(con, src, now, source, s), "created": True}
 
 
+def preview(src: Sources, start: datetime, end: datetime) -> list[dict]:
+    """start 뒤 end 까지의 아침 브리핑을 미리 한 줄씩 — 그날 아침 PC 가 꺼져 있어도 휴대폰에는 하루치 건수가 간다 (C5).
+    저장하지 않는다. 지금 알 수 있는 것만 센다: 갈 수업 · 일정 · 임박한 마감 (먼저 할 것 · 새 알림은 그날이 되어야 안다). 빈 날은 뺀다."""
+    with store.connect() as con:
+        s = S.load(con)
+        made = store.get(con, start.date().isoformat()) is not None
+    if not s["enabled"] or src.events is None:
+        return []
+    days = [start.date() + timedelta(days=n) for n in range((end.date() - start.date()).days + 1)]
+    days = [d for d in days if start < scheduled_at(s, d) <= end and not (made and d == start.date())]
+    if not days:
+        return []
+    events = src.events(days[0].isoformat(), (days[-1] + timedelta(days=C.SOON_DAYS + 1)).isoformat())
+    out = []
+    for d in days:
+        counts = compose.outlook(events, scheduled_at(s, d))
+        if any(counts.values()):
+            out.append({"id": f"briefing:{d.isoformat()}", "title": "오늘 브리핑 (미리 만든 요약)",
+                        "body": f"{compose.summary_of(counts)}. PC를 켜면 새로 만듭니다", "at": scheduled_at(s, d), "until": None})
+    return out
+
+
 def regenerate(src: Sources, now: Optional[datetime] = None) -> dict:
     """다시 만들기 — 지금 시점 기준으로 오늘 것을 덮어쓴다(C4-R24). 예정 시각 전·꺼짐이어도 사용자가 누르면 만든다."""
     now = (now or datetime.now()).replace(microsecond=0)
@@ -251,5 +273,5 @@ def save_settings(patch: dict, reset: bool = False, today: Optional[date] = None
         return out
 
 
-__all__ = ["Sources", "NotFound", "gather", "ensure_today", "regenerate", "get", "history", "status",
+__all__ = ["Sources", "NotFound", "gather", "ensure_today", "preview", "regenerate", "get", "history", "status",
            "settings_view", "save_settings", "scheduled_at", "view"]

@@ -291,6 +291,17 @@ def build(ing: dict, now: datetime, alerts_since: Optional[datetime] = None) -> 
             "emptyText": empty_text(sections) if empty else None}
 
 
+def outlook(events: list[dict], at: datetime) -> dict:
+    """합친 캘린더만으로 센 그날의 건수 — 며칠 앞의 브리핑을 미리 만들 때 (service.preview). 휴강은 갈 수업이 아니라서 빼고 센다."""
+    ing = {"events": events}
+    return {
+        "classes": sum(1 for ev in events if _props(ev).get("kind") == "class" and _props(ev).get("state") != "canceled"
+                       and _on_day(ev, at.date())),
+        "events": len(_events(ing, at.date())),
+        "deadlines": len(_deadlines(ing, at)),
+    }
+
+
 def empty_text(sections: list[dict]) -> str:
     """항목이 하나도 없는 날의 한 줄 (C4-R16) — 방학이면 까닭까지. 저장된 스냅샷도 이 규칙으로 읽는다."""
     why = next((s.get("empty") for s in sections if s.get("key") == "classes"), None)

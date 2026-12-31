@@ -48,6 +48,25 @@ def test_no_flood_for_items_seen_late(db):
     assert p.rows["dl:1:d1:202609300900"]["missed"] is False
 
 
+def test_planned_notices_are_exactly_what_will_be_delivered(db):
+    """휴대폰에 미리 맡기는 알림(C5) — 나중에 배달될 줄과 id · 글 · 시각이 같아야 PC 를 켰을 때 두 번 울리지 않는다."""
+    _setup(db, assign(1, "2026-10-01 23:59"), assign(2, "2026-10-02 23:59", submitted="제출 완료"), assign(3, "2026-10-05 07:30"))
+    plan = {p["id"]: p for p in notify.planned_notices(db, NOW, datetime(2026, 11, 1))}
+    assert {nid.split(":")[1] for nid in plan} == {"1", "3"}    # 제출한 것은 없다
+    first = plan["dl:1:d1:202609300900"]
+    assert first["until"] == datetime(2026, 10, 1, 23, 59) and first["title"] == "D-1 · 과제1"
+    assert notify.planned_notices(db, NOW, datetime(2026, 9, 29)) == []
+    p = FakePush()
+    notify._deliver_reminders(db, p, NOW)
+    before = set(p.rows)
+    assert before and not before & plan.keys()
+    for t in sorted(x["at"] for x in plan.values()):
+        notify._deliver_reminders(db, p, t)
+    assert p.rows.keys() - before == plan.keys()
+    for nid, x in plan.items():
+        assert (p.rows[nid]["title"], p.rows[nid]["body"]) == (x["title"], x["body"])
+
+
 def test_past_due_gets_nothing(db):
     _setup(db, assign(1, "2026-09-25 23:59"))
     assert notify._deliver_reminders(db, FakePush(), NOW) == 0

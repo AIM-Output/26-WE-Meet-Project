@@ -717,7 +717,7 @@ function InterestsModal({ open, onClose, data }: { open: boolean; onClose: () =>
           </div>
         ))}
         <p className="hint">쉼표로 여러 개를 한 번에 넣을 수 있습니다(예: 반도체, 해커톤). 칸에 적어 두고 &lsquo;추가&rsquo;를 안 눌러도 저장할 때 같이 넣습니다.</p>
-        <p className="hint">공백·대소문자는 무시하고, 영문 세 글자 이하(AI·SW)는 앞에 영문이 붙으면 걸리지 않습니다(RAIN 의 AI). 관심사는 내 프로필에 저장되고 이 PC 밖으로 나가지 않습니다.</p>
+        <p className="hint">공백·대소문자는 무시하고, 영문 세 글자 이하(AI·SW)는 앞에 영문이 붙으면 걸리지 않습니다(RAIN 의 AI). 관심사는 내 프로필에 저장됩니다. 휴대폰에서 대외활동을 보기로 골랐다면, 맞은 관심사가 새 공지 알림에 적혀 유니버스 서버를 거쳐 휴대폰으로 갑니다.</p>
       </div>
     </Modal>
   );

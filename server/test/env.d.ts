@@ -4,6 +4,9 @@ declare namespace Cloudflare {
     DB: D1Database;
     ASSETS: Fetcher;
     RELEASES_URL: string;
+    PUBLIC_URL: string;
+    VAPID_KEY: string;
+    LIMITER: RateLimit;
     TEST_MIGRATIONS: import('cloudflare:test').D1Migration[];
   }
   interface GlobalProps {

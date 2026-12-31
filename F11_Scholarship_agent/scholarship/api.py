@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from typing import Callable, Literal, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -74,6 +75,12 @@ def status_summary(get_profile: ProfileGetter, push: Optional[notify.Push] = Non
 def brief(get_profile: ProfileGetter, days: int = 3) -> list[dict]:
     with store.connect() as con:
         return service.brief(con, get_profile(), days)
+
+
+def planned_notices(get_profile: ProfileGetter, start: datetime, end: datetime) -> list[dict]:
+    """앞으로 울릴 마감 알림 — C5 가 휴대폰에 미리 맡긴다."""
+    with store.connect() as con:
+        return notify.planned(con, get_profile(), start, end)
 
 
 def touch() -> None:

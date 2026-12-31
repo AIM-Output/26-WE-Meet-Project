@@ -59,6 +59,7 @@ import type { SchDetail, SchHistory, SchOverview, SchProgress, SchSource, SchSou
 import type { ActDetail, ActGrade, ActHistory, ActOverview, ActProgress, ActSources, ActSync } from "./activities";
 import type { DeptEntry, ImportState, JobState, MasterSummary, ProfileDoc, ProfilePatch } from "./profile";
 import type { AcademicSchedule, AcademicSync, CalEvent, Course, NotificationList, SourceRowApi, SourcesResponse, Status, SyncState, UserEventInput } from "./types";
+import type { PhoneCode, PhonePick, PhoneView } from "./phone";
 import type { ChatEngine, ChatExternal, ChatLocalModel, ChatMsg, ChatProbe, ChatStatus, ChatTurn, PreviewEdits } from "./chat";
 
 // 개발 모드(npm run dev)에서는 next.config.ts 의 rewrites 가 /api → 127.0.0.1:8020 으로 넘기고,
@@ -132,6 +133,18 @@ export const api = {
   readFeed: (body: { ids?: string[]; read?: boolean; all?: boolean; semester?: string | null }) => req<FeedSummary & { updated: number }>("/eclass/feed/read", json("POST", body)),
   feedSettings: () => req<FeedSettings>("/eclass/feed/settings"),
   putFeedSettings: (body: Partial<FeedSettings>) => req<FeedSettings>("/eclass/feed/settings", json("PUT", body)),
+
+  // C5 휴대폰 (Frontend-Route 21절) — 서버에 물어 지금 연결된 휴대폰과, 코드를 넣고 기다리는 휴대폰까지 받는다
+  phone: () => req<PhoneView>("/phone?live=1"),
+  /** 휴대폰에서 볼 것 바꾸기 — 처음에는 동의(agree)가 함께 가야 한다. 끈 것은 서버에서 바로 지워진다 */
+  putPhonePicks: (picks: PhonePick[], agree = false) => req<PhoneView>("/phone/picks", json("PUT", { picks, agree })),
+  newPhoneCode: () => req<PhoneCode>("/phone/code", { method: "POST" }),
+  cancelPhoneCode: () => req<{ ok: boolean }>("/phone/code", { method: "DELETE" }),
+  allowPhone: (check: string) => req<PhoneView>("/phone/allow", json("POST", { check })),
+  testPhone: () => req<{ sent: number; failed: number }>("/phone/test", { method: "POST" }),
+  disconnectPhone: (id: string) => req<PhoneView>(`/phone/${enc(id)}`, { method: "DELETE" }),
+  /** 모두 끊고 서버에서 지우기 — 동의도 지운다 */
+  forgetPhones: () => req<PhoneView>("/phone", { method: "DELETE" }),
 
   // F1 학사일정 (Frontend-Route 6-9)
   academic: () => req<AcademicOverview>("/academic/events"),

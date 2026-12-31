@@ -1,0 +1,6 @@
+# 내 휴대폰 연결 — 공유하지 않는다
+data/
+
+__pycache__/
+*.pyc
+.pytest_cache/

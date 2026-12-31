@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import date, datetime, timedelta
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 from . import config as C
 from . import runs as R
@@ -101,19 +101,34 @@ def _parse(ts: Optional[str]) -> Optional[datetime]:
         return None
 
 
+def _reminders(con: sqlite3.Connection, now: datetime) -> Iterator[dict]:
+    """아직 남은 과제의 켜 둔 마감 알림 전부 (지난 것 · 앞으로 울릴 것) — 배달과 미리 보기가 같은 줄을 만든다."""
+    st = settings(con)
+    set_at = _parse(st["setAt"])
+    for r in con.execute("SELECT * FROM items WHERE removed_at IS NULL AND due != '' AND submitted = 0 AND user_done = 0"):
+        due = service.parse_due(r["due"])
+        if not due or now > due:
+            continue
+        gate = max(t for t in (_parse(r["first_seen"]), _parse(r["changed_at"]), set_at, datetime.min) if t)
+        parts = service.split_course(r["course"])
+        for code, fire, title in fire_times(due, r["name"], st["reminders"]):
+            if fire >= gate:
+                yield {"id": f"dl:{r['id'][3:]}:{code}:{fire:%Y%m%d%H%M}", "itemId": r["id"], "code": code, "title": title,
+                       "body": f"{parts['short'] or r['course']} · {r['type']} · {_when(due)} 마감", "at": fire, "due": due}
+
+
 def planned(con: sqlite3.Connection, now: Optional[datetime] = None) -> list[dict]:
     """앞으로 울릴 알림 (상세 창·명령줄 확인용)."""
     now = now or datetime.now()
-    codes = settings(con)["reminders"]
-    out = []
-    for r in con.execute("SELECT * FROM items WHERE removed_at IS NULL AND due != '' AND submitted = 0 AND user_done = 0"):
-        due = service.parse_due(r["due"])
-        if not due or due < now:
-            continue
-        for code, fire, title in fire_times(due, r["name"], codes):
-            if fire > now:
-                out.append({"id": r["id"], "code": code, "at": fire.isoformat(timespec="seconds"), "title": title})
+    out = [{"id": r["itemId"], "code": r["code"], "at": r["at"].isoformat(timespec="seconds"), "title": r["title"]}
+           for r in _reminders(con, now) if r["at"] > now]
     return sorted(out, key=lambda x: x["at"])
+
+
+def planned_notices(con: sqlite3.Connection, start: datetime, end: datetime) -> list[dict]:
+    """start 뒤 end 까지 울릴 마감 알림 — 휴대폰에 미리 맡겨 두면 PC 가 꺼져 있어도 제때 울린다 (C5). id 는 배달될 줄과 같다."""
+    return [{"id": r["id"], "title": r["title"], "body": r["body"], "at": r["at"], "until": r["due"]}
+            for r in _reminders(con, start) if start < r["at"] <= end]
 
 
 # ---------------------------------------------------------------- 배달
@@ -131,23 +146,13 @@ def deliver(con: sqlite3.Connection, push: Optional[Push], now: Optional[datetim
 
 
 def _deliver_reminders(con: sqlite3.Connection, push: Push, now: datetime) -> int:
-    st = settings(con)
-    set_at = _parse(st["setAt"])
     added = 0
-    for r in con.execute("SELECT * FROM items WHERE removed_at IS NULL AND due != '' AND submitted = 0 AND user_done = 0"):
-        due = service.parse_due(r["due"])
-        if not due or now > due:
+    for r in _reminders(con, now):
+        if r["at"] > now:
             continue
-        gate = max(t for t in (_parse(r["first_seen"]), _parse(r["changed_at"]), set_at, datetime.min) if t)
-        parts = service.split_course(r["course"])
-        for code, fire, title in fire_times(due, r["name"], st["reminders"]):
-            if fire > now or fire < gate:
-                continue
-            nid = f"dl:{r['id'][3:]}:{code}:{fire:%Y%m%d%H%M}"
-            body = f"{parts['short'] or r['course']} · {r['type']} · {_when(due)} 마감"
-            missed = (now - fire) > timedelta(minutes=C.MISSED_AFTER_MIN)
-            if push(nid, "deadline", r["id"], title, body, f"/?event={r['id']}", fire, missed, False):
-                added += 1
+        missed = (now - r["at"]) > timedelta(minutes=C.MISSED_AFTER_MIN)
+        if push(r["id"], "deadline", r["itemId"], r["title"], r["body"], f"/?event={r['itemId']}", r["at"], missed, False):
+            added += 1
     return added
 
 

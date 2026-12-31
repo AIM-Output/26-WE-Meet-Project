@@ -115,6 +115,24 @@ def test_notify_baseline_new_and_deadline(profile):
         assert pushed[-1][2].startswith("/scholarships?item=")
 
 
+def test_planned_deadline_is_exactly_what_will_be_delivered(profile):
+    """휴대폰에 미리 맡기는 알림(C5) — 나중에 배달될 줄과 id · 글이 같아야 PC 를 켰을 때 두 번 울리지 않는다."""
+    pushed = {}
+    with store.connect() as con:
+        seed(con)
+        now, end = datetime(2026, 10, 9, 10), datetime(2026, 12, 1)
+        assert notify.planned(con, profile, now, end) == []                             # '신청 예정'으로 표시한 것이 없다
+        service.patch(con, "www:1", {"progress": "approved"})
+        plan = notify.planned(con, profile, now, end)
+        assert [(p["id"], p["at"]) for p in plan] == [("sch:dl:www:1:2026-10-20:d3", datetime(2026, 10, 17, 9)),
+                                                      ("sch:dl:www:1:2026-10-20:d1", datetime(2026, 10, 19, 9))]
+        assert [p["id"][-2:] for p in notify.planned(con, profile, datetime(2026, 10, 17, 9), end)] == ["d1"]
+        store.set_meta(con, "baseline_at", "2999-01-01T00:00:00")
+        for p in plan:
+            notify.deliver(con, profile, lambda nid, ref, title, body, href: pushed.update({nid: (title, body)}), p["at"])
+    assert pushed == {p["id"]: (p["title"], p["body"]) for p in plan}
+
+
 def test_sources_rows_and_toggle(profile):
     with store.connect() as con:
         rows = {r["key"]: r for r in service.source_rows(con, profile)}

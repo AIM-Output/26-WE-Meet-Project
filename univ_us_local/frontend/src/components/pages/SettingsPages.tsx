@@ -19,6 +19,7 @@ import { FEATURE_LABEL, SETTINGS, type FeatureKey } from "@/lib/features";
 import type { SchSource, SchSources } from "@/lib/scholarships";
 import type { ActSources } from "@/lib/activities";
 import { EclassSourceSection } from "@/components/assignments/EclassSource";
+import { PhoneSection } from "@/components/phone/PhoneSection";
 import { RangeNote } from "@/components/term/TermParts";
 import type { FeedSettings, ReminderSettings } from "@/lib/assignments";
 import { RequirementsEditor } from "@/components/graduation/RequirementsEditor";
@@ -31,7 +32,7 @@ import type { AvailabilitySettings as Avail, AvailabilityView } from "@/lib/plac
 import type { ExamSettings } from "@/lib/exams";
 import type { BriefingSettings, BriefingSettingsPatch } from "@/lib/briefing";
 
-// 설정 5개 — 설정 허브 페이지는 만들지 않는다(헤더 ⚙ 드롭다운이 입구). 페이지 사이는 위쪽 링크로 옮겨 다닌다.
+// 설정 6개 — 설정 허브 페이지는 만들지 않는다(헤더 ⚙ 드롭다운이 입구). 페이지 사이는 위쪽 링크로 옮겨 다닌다.
 
 function SettingsShell({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   const path = usePathname()?.replace(/\/$/, "");
@@ -1122,8 +1123,9 @@ function DeadlineReminderRow() {
 }
 
 export function NotificationSettings() {
+  const phones = useAppData().status?.phone?.phones ?? 0;
   return (
-    <SettingsShell title="알림·브리핑" subtitle="PC 화면 안에서 끝나는 알림 — 헤더 종 + 놓친 알림 모아보기">
+    <SettingsShell title="알림·브리핑" subtitle="알림은 화면 위쪽의 종에 모입니다. 휴대폰을 연결하면 휴대폰에도 옵니다">
       <Section title="브리핑" icon={<CategoryIcon of="feature.briefing" />}>
         <BriefingRows />
       </Section>
@@ -1132,7 +1134,22 @@ export function NotificationSettings() {
         <DeadlineReminderRow />
         <EclassFeedNotifyRow />
       </Section>
-      <p className="text-[12px] text-faint">알림은 이 PC 화면에만 뜹니다. 브리핑·알림 시각·과제 마감 알림 설정도 모두 이 PC 안에 저장됩니다.</p>
+      <p className="text-[13px] text-muted">
+        {phones ? `연결한 휴대폰 ${phones}대에는 여기서 켠 것 가운데 휴대폰에서 볼 것으로 고른 종류만 갑니다. ` : "휴대폰에서도 받을 수 있습니다. "}
+        <Link href="/settings/phone" className="font-semibold text-primary hover:underline">
+          휴대폰 설정
+        </Link>
+      </p>
+    </SettingsShell>
+  );
+}
+
+/* ------------------------------------------------------------------ /settings/phone */
+
+export function PhoneSettings() {
+  return (
+    <SettingsShell title="휴대폰" subtitle="내가 고른 일정 · 과제와 알림을 휴대폰에서 봅니다">
+      <PhoneSection />
     </SettingsShell>
   );
 }

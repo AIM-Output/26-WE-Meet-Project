@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable, Optional
 from urllib.parse import quote
 
@@ -23,6 +23,29 @@ Push = Callable[[str, str, str, str, Optional[str]], None]    # (nid, ref_id, ti
 
 def _href(nid: str) -> str:
     return f"/scholarships?item={quote(nid, safe='')}"
+
+
+def _deadline(i: dict, days: int) -> tuple[str, str, str]:
+    """마감 알림 한 줄 (id, 제목, 본문) — 배달과 미리 보기가 같은 줄을 만든다."""
+    return (f"sch:dl:{i['id']}:{i['deadline'][:10]}:d{days}", f"장학 마감 D-{days} · {i['title'][:50]}",
+            f"{i['progressLabel']} — 신청은 본인이 직접 합니다")
+
+
+def planned(con: sqlite3.Connection, profile: Optional[dict], start: datetime, end: datetime) -> list[dict]:
+    """start 뒤 end 까지 울릴 마감 알림 — 휴대폰에 미리 맡겨 두면 PC 가 꺼져 있어도 제때 울린다 (C5)."""
+    if not any(s["progress"] == "approved" for s in store.states(con).values()):
+        return []                                        # 판정은 공지 전부를 훑는다 — 표시한 것이 없으면 할 일이 없다
+    h, m = (int(x) for x in C.ALERT_TIME.split(":"))
+    out = []
+    for i in service.evaluate(con, profile, start.date()):
+        if i["progress"] != "approved" or i["daysLeft"] is None:
+            continue
+        for days in C.DEADLINE_DAYS:
+            at = start.replace(hour=h, minute=m, second=0, microsecond=0) + timedelta(days=i["daysLeft"] - days)
+            if start < at <= end:
+                nid, title, body = _deadline(i, days)
+                out.append({"id": nid, "title": title, "body": body, "at": at, "until": None})
+    return out
 
 
 def deliver(con: sqlite3.Connection, profile: Optional[dict], push: Push, now: Optional[datetime] = None) -> int:
@@ -60,8 +83,8 @@ def deliver(con: sqlite3.Connection, profile: Optional[dict], push: Push, now: O
             tag = f"{i['deadline'][:10]}:d{i['daysLeft']}"
             if tag in done:
                 continue
-            push(f"sch:dl:{i['id']}:{tag}", i["id"], f"장학 마감 D-{i['daysLeft']} · {i['title'][:50]}",
-                 f"{i['progressLabel']} — 신청은 본인이 직접 합니다", _href(i["id"]))
+            nid, title, body = _deadline(i, i["daysLeft"])
+            push(nid, i["id"], title, body, _href(i["id"]))
             store.put_state(con, i["id"], deadline_alerts=json.dumps(done + [tag]))
             sent += 1
     return sent

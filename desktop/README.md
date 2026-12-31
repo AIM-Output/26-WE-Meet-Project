@@ -51,7 +51,7 @@ UnivUs (Tauri, Rust)                         univus-backend (PyInstaller onedir,
   앱이나 예약 수집이 돌고 있으면 묻고 끝낸 뒤에 비우고, '취소'하면 아무것도 지우지 않는다. 자료 폴더는 건드리지 않는다 — `src-tauri/installer/hooks.nsh`(프로그램 폴더나 서버 실행 파일의 이름을 바꾸면 여기도, `test_installer.py` 가 본다). 맥은 앱을 통째로 바꾸므로 남지 않는다.
 - **앱을 지우면** 예약 실행도 함께 지운다 — `src-tauri/installer/hooks.nsh`(작업 이름을 바꾸면 여기도, `test_installer.py` 가 본다). 맥은 제거 프로그램이 없어 사용자가 끄고 지운다(설명서 '맥에서 앱 지우기').
 - **학교 로그인**: 수집 원천 → e클래스 → `로그인 창 열기`(휴대폰 2차 인증 한 번) · `자동 로그인 정보 저장`(아이디·비밀번호를 DPAPI/키체인에 — 완전 무인).
-- **예약 실행**: 대시보드 `켜기` 가 Windows 작업 스케줄러 / 맥 launchd 에 **앱 실행 파일**을 등록한다(`--run-module eclass tick` · `bachelor tick`).
+- **예약 실행**: 대시보드 `켜기` 가 Windows 작업 스케줄러 / 맥 launchd 에 **앱 실행 파일**을 등록한다(`--run-module eclass tick` · `bachelor tick`). 휴대폰을 연결했으면 수집이 끝난 뒤 고른 종류의 새 자료와 알림을 서버에 올린다(`desktop.py` 의 `_send_to_phone`, C5) — 못 올려도 수집은 된 것이고 까닭은 그 실행 기록에 남는다.
   작업 이름 `UnivUs-F6-Eclass-Sync` · `UnivUs-F1-Academic-Sync`, launchd 라벨 `kr.univus.f6-eclass-sync` · `kr.univus.f1-academic-sync` — 바꾸면 기존 등록을 못 찾는다.
   Windows 에서 등록하는 것은 `UnivUs.exe`(창이 없는 프로그램)다 (2026-12-28). `--run-module` 로 불리면 `main()` 맨 앞에서 앱을 띄우지 않고 `sidecar\univus-backend.exe` 를 창 없이 띄우고,
   끝나기를 기다렸다가 같은 종료 코드로 끝난다(수집기를 못 띄우면 127) — `src-tauri/src/main.rs` 의 `run_module_if_asked`. 앱이 켜져 있어도 돈다(앱을 하나만 띄우는 장치보다 앞에서 갈린다).

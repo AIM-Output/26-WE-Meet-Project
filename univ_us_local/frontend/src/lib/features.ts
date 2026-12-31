@@ -65,4 +65,5 @@ export const SETTINGS = [
   { key: "requirements", href: "/settings/requirements", label: "졸업요건 기준" },
   { key: "availability", href: "/settings/availability", label: "가용 시간" },
   { key: "notifications", href: "/settings/notifications", label: "알림·브리핑" },
+  { key: "phone", href: "/settings/phone", label: "휴대폰" },
 ] as const;

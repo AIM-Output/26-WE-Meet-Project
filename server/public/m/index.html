@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>유니버스</title>
+    <meta name="robots" content="noindex" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#F8F4F0" />
+    <link rel="manifest" href="/m/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/m/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/fonts/pretendard/pretendardvariable-dynamic-subset.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/m/phone.css" />
+    <script src="/m/views.js" defer></script>
+    <script src="/m/phone.js" defer></script>
+  </head>
+  <body>
+    <!-- 그림은 Phosphor duotone — 같은 것은 앱(components/ui/CategoryIcon.tsx)과 같은 그림을 쓴다 -->
+    <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+      <symbol id="i-academic" viewBox="0 0 256 256"><path class="mark__tint" d="M149.6,143.41,157.67,176,128,158.54,98.33,176l8.07-32.59L80,121.61l34.65-2.67L128,88l13.35,30.94L176,121.61Z" /><path d="M208,32H184V24a8,8,0,0,0-16,0v8H88V24a8,8,0,0,0-16,0v8H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32Zm0,176H48V48H72v8a8,8,0,0,0,16,0V48h80v8a8,8,0,0,0,16,0V48h24V208Zm-31.38-94.36-29.84-2.31-11.43-26.5a8,8,0,0,0-14.7,0l-11.43,26.5-29.84,2.31a8,8,0,0,0-4.47,14.14l22.52,18.59-6.86,27.71a8,8,0,0,0,11.82,8.81L128,167.82l25.61,15.07a8,8,0,0,0,11.82-8.81l-6.86-27.71,22.52-18.59a8,8,0,0,0-4.47-14.14Zm-32.11,23.6a8,8,0,0,0-2.68,8.09l3.5,14.12-13.27-7.81a8,8,0,0,0-8.12,0l-13.27,7.81,3.5-14.12a8,8,0,0,0-2.68-8.09l-11.11-9.18,14.89-1.15a8,8,0,0,0,6.73-4.8l6-13.92,6,13.92a8,8,0,0,0,6.73,4.8l14.89,1.15Z" /></symbol>
+      <symbol id="i-deadline" viewBox="0 0 256 256"><path class="mark__tint" d="M224,128a96,96,0,1,1-96-96A96,96,0,0,1,224,128Z" /><path d="M232,136.66A104.12,104.12,0,1,1,119.34,24,8,8,0,0,1,120.66,40,88.12,88.12,0,1,0,216,135.34,8,8,0,0,1,232,136.66ZM120,72v56a8,8,0,0,0,8,8h56a8,8,0,0,0,0-16H136V72a8,8,0,0,0-16,0Zm40-24a12,12,0,1,0-12-12A12,12,0,0,0,160,48Zm36,24a12,12,0,1,0-12-12A12,12,0,0,0,196,72Zm24,36a12,12,0,1,0-12-12A12,12,0,0,0,220,108Z" /></symbol>
+      <symbol id="i-change" viewBox="0 0 256 256"><path class="mark__tint" d="M216,128a88,88,0,1,1-88-88A88,88,0,0,1,216,128Z" /><path d="M224,48V96a8,8,0,0,1-8,8H168a8,8,0,0,1,0-16h28.69L182.06,73.37a79.56,79.56,0,0,0-56.13-23.43h-.45A79.52,79.52,0,0,0,69.59,72.71,8,8,0,0,1,58.41,61.27a96,96,0,0,1,135,.79L208,76.69V48a8,8,0,0,1,16,0ZM186.41,183.29a80,80,0,0,1-112.47-.66L59.31,168H88a8,8,0,0,0,0-16H40a8,8,0,0,0-8,8v48a8,8,0,0,0,16,0V179.31l14.63,14.63A95.43,95.43,0,0,0,130,222.06h.53a95.36,95.36,0,0,0,67.07-27.33,8,8,0,0,0-11.18-11.44Z" /></symbol>
+      <symbol id="i-briefing" viewBox="0 0 256 256"><path class="mark__tint" d="M192,144a64.33,64.33,0,0,1-2,16H66a64,64,0,1,1,126-16Z" /><path d="M240,152H199.55a73.54,73.54,0,0,0,.45-8,72,72,0,0,0-144,0,73.54,73.54,0,0,0,.45,8H16a8,8,0,0,0,0,16H240a8,8,0,0,0,0-16ZM72,144a56,56,0,1,1,111.41,8H72.59A56.13,56.13,0,0,1,72,144Zm144,56a8,8,0,0,1-8,8H48a8,8,0,0,1,0-16H208A8,8,0,0,1,216,200ZM72.84,43.58a8,8,0,0,1,14.32-7.16l8,16a8,8,0,0,1-14.32,7.16Zm-56,48.84a8,8,0,0,1,10.74-3.57l16,8a8,8,0,0,1-7.16,14.31l-16-8A8,8,0,0,1,16.84,92.42Zm192,15.16a8,8,0,0,1,3.58-10.73l16-8a8,8,0,1,1,7.16,14.31l-16,8a8,8,0,0,1-10.74-3.58Zm-48-55.16,8-16a8,8,0,0,1,14.32,7.16l-8,16a8,8,0,1,1-14.32-7.16Z" /></symbol>
+      <symbol id="i-opportunity" viewBox="0 0 256 256"><path class="mark__tint" d="M128,32a96,96,0,1,0,96,96A96,96,0,0,0,128,32Zm16,112L80,176l32-64,64-32Z" /><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM172.42,72.84l-64,32a8.05,8.05,0,0,0-3.58,3.58l-32,64A8,8,0,0,0,80,184a8.1,8.1,0,0,0,3.58-.84l64-32a8.05,8.05,0,0,0,3.58-3.58l32-64a8,8,0,0,0-10.74-10.74ZM138,138,97.89,158.11,118,118l40.15-20.07Z" /></symbol>
+      <symbol id="i-scholarship" viewBox="0 0 256 256"><path class="mark__tint" d="M16,152H48v56H16a8,8,0,0,1-8-8V160A8,8,0,0,1,16,152ZM204,56a28,28,0,0,0-12,2.71h0A28,28,0,1,0,176,85.29h0A28,28,0,1,0,204,56Z" /><path d="M230.33,141.06a24.43,24.43,0,0,0-21.24-4.23l-41.84,9.62A28,28,0,0,0,140,112H89.94a31.82,31.82,0,0,0-22.63,9.37L44.69,144H16A16,16,0,0,0,0,160v40a16,16,0,0,0,16,16H120a7.93,7.93,0,0,0,1.94-.24l64-16a6.94,6.94,0,0,0,1.19-.4L226,182.82l.44-.2a24.6,24.6,0,0,0,3.93-41.56ZM16,160H40v40H16Zm203.43,8.21-38,16.18L119,200H56V155.31l22.63-22.62A15.86,15.86,0,0,1,89.94,128H140a12,12,0,0,1,0,24H112a8,8,0,0,0,0,16h32a8.32,8.32,0,0,0,1.79-.2l67-15.41.31-.08a8.6,8.6,0,0,1,6.3,15.9ZM164,96a36,36,0,0,0,5.9-.48,36,36,0,1,0,28.22-47A36,36,0,1,0,164,96Zm60-12a20,20,0,1,1-20-20A20,20,0,0,1,224,84ZM164,40a20,20,0,0,1,19.25,14.61,36,36,0,0,0-15,24.93A20.42,20.42,0,0,1,164,80a20,20,0,0,1,0-40Z" /></symbol>
+      <symbol id="i-attendance" viewBox="0 0 256 256"><path class="mark__tint" d="M168,100a60,60,0,1,1-60-60A60,60,0,0,1,168,100Z" /><path d="M144,157.68a68,68,0,1,0-71.9,0c-20.65,6.76-39.23,19.39-54.17,37.17a8,8,0,0,0,12.25,10.3C50.25,181.19,77.91,168,108,168s57.75,13.19,77.87,37.15a8,8,0,0,0,12.25-10.3C183.18,177.07,164.6,164.44,144,157.68ZM56,100a52,52,0,1,1,52,52A52.06,52.06,0,0,1,56,100Zm197.66,33.66-32,32a8,8,0,0,1-11.32,0l-16-16a8,8,0,0,1,11.32-11.32L216,148.69l26.34-26.35a8,8,0,0,1,11.32,11.32Z" /></symbol>
+      <symbol id="i-exam" viewBox="0 0 256 256"><path class="mark__tint" d="M224,56V216l-32-16-32,16-32-16L96,216,64,200,32,216V56a8,8,0,0,1,8-8H216A8,8,0,0,1,224,56Z" /><path d="M216,40H40A16,16,0,0,0,24,56V216a8,8,0,0,0,11.58,7.16L64,208.94l28.42,14.22a8,8,0,0,0,7.16,0L128,208.94l28.42,14.22a8,8,0,0,0,7.16,0L192,208.94l28.42,14.22A8,8,0,0,0,232,216V56A16,16,0,0,0,216,40Zm0,163.06-20.42-10.22a8,8,0,0,0-7.16,0L160,207.06l-28.42-14.22a8,8,0,0,0-7.16,0L96,207.06,67.58,192.84a8,8,0,0,0-7.16,0L40,203.06V56H216ZM60.42,167.16a8,8,0,0,0,10.74-3.58L76.94,152h38.12l5.78,11.58a8,8,0,1,0,14.32-7.16l-32-64a8,8,0,0,0-14.32,0l-32,64A8,8,0,0,0,60.42,167.16ZM96,113.89,107.06,136H84.94ZM136,128a8,8,0,0,1,8-8h16V104a8,8,0,0,1,16,0v16h16a8,8,0,0,1,0,16H176v16a8,8,0,0,1-16,0V136H144A8,8,0,0,1,136,128Z" /></symbol>
+      <symbol id="i-eclass" viewBox="0 0 256 256"><path class="mark__tint" d="M216,72V176H40V72A16,16,0,0,1,56,56H200A16,16,0,0,1,216,72Z" /><path d="M232,168h-8V72a24,24,0,0,0-24-24H56A24,24,0,0,0,32,72v96H24a8,8,0,0,0-8,8v16a24,24,0,0,0,24,24H216a24,24,0,0,0,24-24V176A8,8,0,0,0,232,168ZM48,72a8,8,0,0,1,8-8H200a8,8,0,0,1,8,8v96H48ZM224,192a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8v-8H224ZM152,88a8,8,0,0,1-8,8H112a8,8,0,0,1,0-16h32A8,8,0,0,1,152,88Z" /></symbol>
+      <symbol id="i-system" viewBox="0 0 256 256"><path class="mark__tint" d="M215.46,216H40.54C27.92,216,20,202.79,26.13,192.09L113.59,40.22c6.3-11,22.52-11,28.82,0l87.46,151.87C236,202.79,228.08,216,215.46,216Z" /><path d="M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z" /></symbol>
+      <symbol id="i-bell" viewBox="0 0 256 256"><path class="mark__tint" d="M208,192H48a8,8,0,0,1-6.88-12C47.71,168.6,56,147.81,56,112a72,72,0,0,1,144,0c0,35.82,8.3,56.6,14.9,68A8,8,0,0,1,208,192Z" /><path d="M224,71.1a8,8,0,0,1-10.78-3.42,94.13,94.13,0,0,0-33.46-36.91,8,8,0,1,1,8.54-13.54,111.46,111.46,0,0,1,39.12,43.09A8,8,0,0,1,224,71.1ZM35.71,72a8,8,0,0,0,7.1-4.32A94.13,94.13,0,0,1,76.27,30.77a8,8,0,1,0-8.54-13.54A111.46,111.46,0,0,0,28.61,60.32,8,8,0,0,0,35.71,72Zm186.1,103.94A16,16,0,0,1,208,200H167.2a40,40,0,0,1-78.4,0H48a16,16,0,0,1-13.79-24.06C43.22,160.39,48,138.28,48,112a80,80,0,0,1,160,0C208,138.27,212.78,160.38,221.81,175.94ZM150.62,200H105.38a24,24,0,0,0,45.24,0ZM208,184c-10.64-18.27-16-42.49-16-72a64,64,0,0,0-128,0c0,29.52-5.38,53.74-16,72Z" /></symbol>
+      <symbol id="i-phone" viewBox="0 0 256 256"><path class="mark__tint" d="M192,56V200H64V56Z" /><path d="M176,16H80A24,24,0,0,0,56,40V216a24,24,0,0,0,24,24h96a24,24,0,0,0,24-24V40A24,24,0,0,0,176,16ZM72,64H184V192H72Zm8-32h96a8,8,0,0,1,8,8v8H72V40A8,8,0,0,1,80,32Zm96,192H80a8,8,0,0,1-8-8v-8H184v8A8,8,0,0,1,176,224Z" /></symbol>
+      <symbol id="i-share" viewBox="0 0 256 256"><path d="M220,112v96a20,20,0,0,1-20,20H56a20,20,0,0,1-20-20V112A20,20,0,0,1,56,92H76a12,12,0,0,1,0,24H60v88H196V116H180a12,12,0,0,1,0-24h20A20,20,0,0,1,220,112ZM96.49,72.49,116,53v83a12,12,0,0,0,24,0V53l19.51,19.52a12,12,0,1,0,17-17l-40-40a12,12,0,0,0-17,0l-40,40a12,12,0,1,0,17,17Z" /></symbol>
+      <symbol id="i-add" viewBox="0 0 256 256"><path d="M208,28H48A20,20,0,0,0,28,48V208a20,20,0,0,0,20,20H208a20,20,0,0,0,20-20V48A20,20,0,0,0,208,28Zm-4,176H52V52H204ZM76,128a12,12,0,0,1,12-12h28V88a12,12,0,0,1,24,0v28h28a12,12,0,0,1,0,24H140v28a12,12,0,0,1-24,0V140H88A12,12,0,0,1,76,128Z" /></symbol>
+      <symbol id="i-caret" viewBox="0 0 256 256"><path d="M216.49,104.49l-80,80a12,12,0,0,1-17,0l-80-80a12,12,0,0,1,17-17L128,159l71.51-71.52a12,12,0,0,1,17,17Z" /></symbol>
+      <symbol id="i-schedule" viewBox="0 0 256 256"><path class="mark__tint" d="M216,48V88H40V48a8,8,0,0,1,8-8H208A8,8,0,0,1,216,48Z" /><path d="M208,32H184V24a8,8,0,0,0-16,0v8H88V24a8,8,0,0,0-16,0v8H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM72,48v8a8,8,0,0,0,16,0V48h80v8a8,8,0,0,0,16,0V48h24V80H48V48ZM208,208H48V96H208V208Zm-68-76a12,12,0,1,1-12-12A12,12,0,0,1,140,132Zm44,0a12,12,0,1,1-12-12A12,12,0,0,1,184,132ZM96,172a12,12,0,1,1-12-12A12,12,0,0,1,96,172Zm44,0a12,12,0,1,1-12-12A12,12,0,0,1,140,172Zm44,0a12,12,0,1,1-12-12A12,12,0,0,1,184,172Z" /></symbol>
+      <symbol id="i-assignment" viewBox="0 0 256 256"><path class="mark__tint" d="M200,88l-72,72H96V128l72-72Z" /><path d="M229.66,58.34l-32-32a8,8,0,0,0-11.32,0l-96,96A8,8,0,0,0,88,128v32a8,8,0,0,0,8,8h32a8,8,0,0,0,5.66-2.34l96-96A8,8,0,0,0,229.66,58.34ZM124.69,152H104V131.31l64-64L188.69,88ZM200,76.69,179.31,56,192,43.31,212.69,64ZM224,128v80a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V48A16,16,0,0,1,48,32h80a8,8,0,0,1,0,16H48V208H208V128a8,8,0,0,1,16,0Z" /></symbol>
+      <symbol id="i-notice" viewBox="0 0 256 256"><path class="mark__tint" d="M240,120a40,40,0,0,1-40,40H160V80h40A40,40,0,0,1,240,120Z" /><path d="M248,120a48.05,48.05,0,0,0-48-48H160.2c-2.91-.17-53.62-3.74-101.91-44.24A16,16,0,0,0,32,40V200a16,16,0,0,0,26.29,12.25c37.77-31.68,77-40.76,93.71-43.3v31.72A16,16,0,0,0,159.12,214l11,7.33A16,16,0,0,0,194.5,212l11.77-44.36A48.07,48.07,0,0,0,248,120ZM48,199.93V40h0c42.81,35.91,86.63,45,104,47.24v65.48C134.65,155,90.84,164.07,48,199.93Zm131,8,0,.11-11-7.33V168h21.6ZM200,152H168V88h32a32,32,0,1,1,0,64Z" /></symbol>
+      <symbol id="i-board" viewBox="0 0 256 256"><path class="mark__tint" d="M180.75,104.75,204,128l-82.06,81.94a48,48,0,0,1-67.88-67.88L153.37,41.37a32,32,0,0,1,45.26,45.26Z" /><path d="M209.66,122.34a8,8,0,0,1,0,11.32l-82.05,82a56,56,0,0,1-79.2-79.21L147.67,35.73a40,40,0,1,1,56.61,56.55L105,193A24,24,0,1,1,71,159L154.3,74.38A8,8,0,1,1,165.7,85.6L82.39,170.31a8,8,0,1,0,11.27,11.36L192.93,81A24,24,0,1,0,159,47L59.76,147.68a40,40,0,1,0,56.53,56.62l82.06-82A8,8,0,0,1,209.66,122.34Z" /></symbol>
+      <symbol id="i-material" viewBox="0 0 256 256"><path class="mark__tint" d="M208,88H152V32Z" /><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-32-80a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,136Zm0,32a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,168Z" /></symbol>
+      <symbol id="i-graduation" viewBox="0 0 256 256"><path class="mark__tint" d="M216,113.07v53.22a8,8,0,0,1-2,5.31c-11.3,12.59-38.9,36.4-86,36.4s-74.68-23.81-86-36.4a8,8,0,0,1-2-5.31V113.07L128,160Z" /><path d="M251.76,88.94l-120-64a8,8,0,0,0-7.52,0l-120,64a8,8,0,0,0,0,14.12L32,117.87v48.42a15.91,15.91,0,0,0,4.06,10.65C49.16,191.53,78.51,216,128,216a130,130,0,0,0,48-8.76V240a8,8,0,0,0,16,0V199.51a115.63,115.63,0,0,0,27.94-22.57A15.91,15.91,0,0,0,224,166.29V117.87l27.76-14.81a8,8,0,0,0,0-14.12ZM128,200c-43.27,0-68.72-21.14-80-33.71V126.4l76.24,40.66a8,8,0,0,0,7.52,0L176,143.47v46.34C163.4,195.69,147.52,200,128,200Zm80-33.75a97.83,97.83,0,0,1-16,14.25V134.93l16-8.53ZM188,118.94l-.22-.13-56-29.87a8,8,0,0,0-7.52,14.12L171,128l-43,22.93L25,96,128,41.07,231,96Z" /></symbol>
+      <symbol id="i-open" viewBox="0 0 256 256"><path d="M228,104a12,12,0,0,1-24,0V69l-59.51,59.51a12,12,0,0,1-17-17L187,52H152a12,12,0,0,1,0-24h64a12,12,0,0,1,12,12Zm-44,24a12,12,0,0,0-12,12v64H52V84h64a12,12,0,0,0,0-24H48A20,20,0,0,0,28,80V208a20,20,0,0,0,20,20H176a20,20,0,0,0,20-20V140A12,12,0,0,0,184,128Z" /></symbol>
+    </svg>
+
+    <header class="bar">
+      <span class="brand">
+        <img src="/icon.svg" alt="" width="30" height="30" />
+        <span translate="no">유니버스</span>
+      </span>
+    </header>
+
+    <main class="phone">
+      <p class="sr-only" id="said" role="status"></p>
+
+      <!-- 휴대폰과 PC 사이의 별 — 기다리는 동안 하나씩 켜지고, 허용되면 이어진다 (로고의 별자리와 같은 말투) -->
+      <svg class="sky" id="sky" data-sky="idle" viewBox="0 0 320 104" aria-hidden="true" focusable="false" hidden>
+        <use class="mark mark--sand" href="#i-phone" x="10" y="26" width="58" height="58" />
+        <use class="mark mark--sand" href="#i-eclass" x="250" y="24" width="60" height="60" />
+        <polyline class="sky__line" points="78,62 110,38 142,58 176,30 208,50 240,40" pathLength="1" />
+        <circle class="sky__star" cx="78" cy="62" r="5" />
+        <circle class="sky__star" cx="110" cy="38" r="6.5" />
+        <circle class="sky__star" cx="142" cy="58" r="5" />
+        <circle class="sky__star" cx="176" cy="30" r="7.5" />
+        <circle class="sky__star" cx="208" cy="50" r="5" />
+        <circle class="sky__star" cx="240" cy="40" r="6" />
+      </svg>
+
+      <section class="view" data-view="loading" aria-label="불러오는 중">
+        <div class="ghost ghost--title"></div>
+        <div class="ghost"></div>
+        <div class="ghost"></div>
+        <div class="ghost"></div>
+      </section>
+
+      <section class="view" data-view="offline" hidden>
+        <h1>인터넷에 닿지 못했습니다</h1>
+        <p class="lead">연결을 확인하고 다시 해 주세요. 이미 켜 둔 알림은 인터넷이 돌아오면 이어서 옵니다.</p>
+        <button class="btn btn--primary btn--wide" type="button" data-do="retry">다시 하기</button>
+      </section>
+
+      <section class="view" data-view="inapp" hidden>
+        <h1><span data-text="browser">크롬으로</span> 열어 주세요</h1>
+        <p class="lead">지금은 다른 앱 안에서 열려 있어서 알림을 받을 수 없습니다. 코드는 아직 쓰지 않았으니 그대로 이어서 쓸 수 있습니다.</p>
+        <a class="btn btn--primary btn--wide" id="open-outside" hidden>기본 브라우저로 열기</a>
+        <ol class="steps">
+          <li>이 화면의 메뉴(점 세 개나 공유 그림)를 누릅니다.</li>
+          <li><b>다른 브라우저로 열기</b>나 <b><span data-text="browser">크롬으로</span> 열기</b>를 고릅니다.</li>
+        </ol>
+      </section>
+
+      <section class="view" data-view="link" hidden>
+        <h1 id="link-title">PC와 연결하기</h1>
+        <p class="lead" id="link-lead"></p>
+        <form id="link-form" novalidate>
+          <label for="code">연결 코드 8자리</label>
+          <input
+            id="code"
+            name="code"
+            type="text"
+            inputmode="text"
+            autocomplete="off"
+            autocapitalize="characters"
+            autocorrect="off"
+            spellcheck="false"
+            enterkeyhint="go"
+            placeholder="ABCD EFGH"
+            aria-describedby="code-error"
+          />
+          <p class="error" id="code-error" role="alert"></p>
+          <button class="btn btn--primary btn--wide" type="submit">연결하기</button>
+        </form>
+        <button class="btn btn--ghost btn--wide" type="button" id="keep-link" data-do="retry" hidden>지금 연결 그대로 두기</button>
+        <p class="note">
+          <b>PC에서 고른 것은 개인정보까지 유니버스 서버에 올라갑니다. 유니버스 서버는 개인정보 보호를 보장하지 않습니다.</b>
+          이 휴대폰은 서버에 있는 것을 받아 봅니다. PC에서 고르기를 끄거나 휴대폰을 모두 끊으면 서버에서 지워집니다.
+        </p>
+      </section>
+
+      <section class="view" data-view="waiting" hidden>
+        <h1>PC에서 [허용]을 눌러 주세요</h1>
+        <p class="lead">PC 화면에 이 숫자가 보이면 이 휴대폰이 맞습니다.</p>
+        <p class="check">
+          <span class="check__name" data-text="name"></span>
+          <span class="check__number" data-text="check"></span>
+        </p>
+        <button class="btn btn--ghost btn--wide" type="button" data-do="other-code">다른 코드 넣기</button>
+      </section>
+
+      <section class="view" data-view="home" hidden>
+        <h1 class="sr-only" data-text="tab"></h1>
+        <nav class="tabs" id="tabs" aria-label="볼 것" hidden></nav>
+        <p class="fresh" id="fresh"></p>
+        <div id="panel" hidden></div>
+
+        <div id="notices">
+          <div class="card" data-push="addhome" hidden>
+            <h2>홈 화면에 추가하면 알림이 옵니다</h2>
+            <p>아이폰은 홈 화면에 추가한 유니버스에만 알림을 보내 줍니다.</p>
+            <ol class="steps">
+              <li>공유 버튼 <svg class="glyph" aria-hidden="true"><use href="#i-share"></use></svg> 을 누릅니다. 안 보이면 점 세 개 메뉴 안에 있습니다.</li>
+              <li><b>홈 화면에 추가</b> <svg class="glyph" aria-hidden="true"><use href="#i-add"></use></svg> 를 누릅니다.</li>
+              <li>홈 화면에 생긴 유니버스를 열고 <b>알림 켜기</b>를 누릅니다.</li>
+            </ol>
+          </div>
+
+          <div class="card" data-push="off" hidden>
+            <h2>이 휴대폰에 알림을 켤까요?</h2>
+            <p>PC에서 고른 것의 알림이 옵니다. 마감과 일정은 PC가 꺼져 있어도 제때 오고, 새 글은 PC가 가져오는 대로 옵니다.</p>
+            <button class="btn btn--primary btn--wide" type="button" data-do="push-on">알림 켜기</button>
+            <p class="error" id="push-error" role="alert"></p>
+          </div>
+
+          <div class="card" data-push="denied" hidden>
+            <h2>휴대폰 설정에서 알림이 막혀 있습니다</h2>
+            <p id="denied-help"></p>
+          </div>
+
+          <div class="card" data-push="oldios" hidden>
+            <h2>iOS 16.4부터 알림이 옵니다</h2>
+            <p>설정, 일반, 소프트웨어 업데이트에서 올린 뒤 다시 열어 주세요. 그동안은 이 화면을 열어서 볼 수 있습니다.</p>
+          </div>
+
+          <div class="card" data-push="unsupported" hidden>
+            <h2>이 브라우저로는 알림을 받을 수 없습니다</h2>
+            <p>크롬이나 삼성 인터넷으로 열면 알림을 켤 수 있습니다. 그동안은 이 화면을 열어서 볼 수 있습니다.</p>
+          </div>
+
+          <div class="card" data-push="notready" hidden>
+            <h2>지금은 알림을 켤 수 없습니다</h2>
+            <p>유니버스 서버가 준비되는 대로 켤 수 있습니다. 그동안은 이 화면을 열어서 볼 수 있습니다.</p>
+          </div>
+
+          <div class="card" id="install-card" hidden>
+            <h2>홈 화면에 추가해 두세요</h2>
+            <p>크롬은 알림이 많이 오는데 거의 열지 않는 사이트의 알림을 저절로 끄기도 합니다. 홈 화면에 추가한 것은 끄지 않습니다.</p>
+            <div class="card__buttons">
+              <button class="btn btn--ghost" type="button" data-do="install-later">나중에</button>
+              <button class="btn btn--primary" type="button" data-do="install">홈 화면에 추가</button>
+            </div>
+          </div>
+
+          <details class="soon" id="soon" hidden>
+            <summary>
+              <span><b>예정된 알림 <span data-text="soon-count"></span>건</b> <span class="soon__next" data-text="soon-next"></span></span>
+              <svg class="glyph soon__caret" aria-hidden="true"><use href="#i-caret"></use></svg>
+            </summary>
+            <div class="soon__body" id="soon-list"></div>
+          </details>
+
+          <div id="list"></div>
+          <div class="empty" id="empty" hidden>
+            <svg class="mark mark--sand" aria-hidden="true"><use href="#i-bell"></use></svg>
+            <p data-text="empty"></p>
+          </div>
+        </div>
+
+        <section class="mine" aria-labelledby="mine-title">
+          <h2 id="mine-title">이 휴대폰</h2>
+          <dl>
+            <div><dt>PC에 보이는 이름</dt><dd data-text="name"></dd></div>
+            <div><dt>알림</dt><dd><span data-text="push"></span> <button class="link" type="button" data-do="push-off" id="push-off" hidden>끄기</button></dd></div>
+          </dl>
+          <div class="mine__buttons">
+            <button class="btn btn--ghost btn--sm" type="button" data-do="install" id="install" hidden>홈 화면에 추가</button>
+            <button class="btn btn--ghost btn--sm" type="button" data-do="unlink">연결 끊기</button>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <dialog class="sheet" id="unlink-sheet" aria-labelledby="unlink-title">
+      <form method="dialog">
+        <h2 id="unlink-title">이 휴대폰의 연결을 끊을까요?</h2>
+        <p>알림이 더 오지 않고, 여기서 보던 것도 볼 수 없습니다. PC의 유니버스에 있는 것은 그대로입니다.</p>
+        <div class="sheet__buttons">
+          <button class="btn btn--ghost" value="no">그대로 두기</button>
+          <button class="btn btn--danger" value="yes">연결 끊기</button>
+        </div>
+      </form>
+    </dialog>
+
+    <noscript><p class="phone lead">이 화면은 자바스크립트를 켜야 쓸 수 있습니다.</p></noscript>
+  </body>
+</html>

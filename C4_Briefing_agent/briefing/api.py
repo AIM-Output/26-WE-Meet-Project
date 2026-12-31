@@ -38,6 +38,11 @@ def status_summary(src: Sources, now: Optional[datetime] = None) -> dict:
     return service.status(src, now)
 
 
+def preview(src: Sources, start: datetime, end: datetime) -> list[dict]:
+    """며칠 앞의 브리핑 한 줄씩 — C5 가 휴대폰에 미리 맡긴다."""
+    return service.preview(src, start, end)
+
+
 # ---------------------------------------------------------------- 라우터
 
 def build_router(src: Sources, on_change=None) -> APIRouter:
@@ -87,4 +92,4 @@ def build_router(src: Sources, on_change=None) -> APIRouter:
     return r
 
 
-__all__ = ["Sources", "build_router", "today", "status_summary"]
+__all__ = ["Sources", "build_router", "today", "status_summary", "preview"]

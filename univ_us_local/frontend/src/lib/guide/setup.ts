@@ -6,7 +6,7 @@ import type { AcademicSchedule, Status } from "../types";
 import type { OpenLink } from "./types";
 
 export interface SetupStep {
-  key: "profile" | "login" | "schedule" | "timetable" | "interests" | "model";
+  key: "profile" | "login" | "schedule" | "timetable" | "interests" | "model" | "phone";
   label: string;
   why: string;
   /** null = 아직 모른다(읽는 중이거나 읽지 못함) */
@@ -21,7 +21,7 @@ export interface SetupStep {
 
 export interface SetupInput {
   profile: Pick<ProfileDoc, "exists" | "complete"> | null;
-  status: Pick<Status, "eclass" | "attendance" | "activity" | "chat"> | null;
+  status: Pick<Status, "eclass" | "attendance" | "activity" | "chat" | "phone"> | null;
   eclassTask: Pick<TaskInfo, "available" | "registered"> | null;
   academicTask: Pick<AcademicSchedule, "available" | "registered"> | null;
 }
@@ -87,6 +87,15 @@ export function setupSteps({ profile, status, eclassTask, academicTask }: SetupI
       optional: true,
       open: { label: "받기", href: "/chat" },
       at: "model",
+    },
+    {
+      key: "phone",
+      label: "휴대폰 연결하기",
+      why: "고른 일정과 과제를 휴대폰에서 보고, 마감 알림을 PC가 꺼져 있어도 받습니다.",
+      done: status ? !!status.phone?.phones : null,
+      optional: true,
+      open: { label: "연결하기", href: "/settings/phone" },
+      at: "phone",
     },
   );
   return steps;

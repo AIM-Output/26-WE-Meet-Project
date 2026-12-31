@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 // 여기서 지키는 것: 깨진 링크가 없다 · 스케치북의 쪽 구조가 맞다(쪽마다 아이콘) · CSP(_headers)가 막을 인라인 코드가 없다.
 
 const ORIGIN = 'https://server.test';
+const PAGES = ['/', '/404', '/m/'];
 
 async function read(path: string): Promise<string> {
   const res = await env.ASSETS.fetch(`${ORIGIN}${path}`);
@@ -32,8 +33,8 @@ describe('웹 페이지 (public/)', () => {
     expect(html).toMatch(/<h1[^>]*>[^<]+/);
   });
 
-  it('첫 화면과 404 페이지가 가리키는 파일이 전부 있다', async () => {
-    for (const page of ['/', '/404']) {
+  it('페이지마다 가리키는 파일이 전부 있다', async () => {
+    for (const page of PAGES) {
       const files = localFiles(await read(page));
       expect(files.length, page).toBeGreaterThan(2);
       for (const file of files) await exists(file);
@@ -53,13 +54,37 @@ describe('웹 페이지 (public/)', () => {
   });
 
   it('인라인 스타일·스크립트가 없다 — _headers 의 CSP 가 막기 때문', async () => {
-    for (const page of ['/', '/404']) {
+    for (const page of PAGES) {
       const html = await read(page);
       expect(html, page).not.toMatch(/\sstyle="/);
       expect(html, page).not.toMatch(/<style[\s>]/);
       expect(html, page).not.toMatch(/<script(?![^>]*\ssrc=)[^>]*>/);
       expect(html, page).not.toMatch(/\son[a-z]+="/);
     }
+  });
+});
+
+describe('휴대폰 화면 (public/m/)', () => {
+  it('홈 화면에 추가할 때 쓰는 정보와 그림이 전부 있다', async () => {
+    const manifest = JSON.parse(await read('/m/manifest.webmanifest'));
+    expect(manifest).toMatchObject({ start_url: '/m/', scope: '/m/', display: 'standalone' });
+    expect(manifest.icons.map((icon: { purpose?: string }) => icon.purpose)).toContain('maskable');
+    for (const icon of manifest.icons) await exists(icon.src);
+    const worker = await read('/m/sw.js');
+    for (const file of worker.match(/\/m\/[a-z0-9-]+\.png/g) ?? []) await exists(file);
+  });
+
+  it('화면을 바꾸는 코드가 찾는 자리가 HTML 에 전부 있다', async () => {
+    const html = await read('/m/');
+    const code = (await read('/m/views.js')) + (await read('/m/phone.js'));
+    const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]!));
+    for (const [, id] of code.matchAll(/\$\('([a-z-]+)'\)/g)) expect(ids, `#${id}`).toContain(id);
+    for (const [, name] of code.matchAll(/setText\('([a-z-]+)'/g)) expect(html).toContain(`data-text="${name}"`);
+    for (const [, view] of code.matchAll(/show\('([a-z]+)'/g)) expect(html).toContain(`data-view="${view}"`);
+    for (const [, step] of code.matchAll(/'(addhome|oldios|unsupported|notready|denied|off)'/g)) expect(html).toContain(`data-push="${step}"`);
+    for (const [, act] of html.matchAll(/data-do="([a-z-]+)"/g)) expect(code).toContain(`act === '${act}'`);
+    for (const [, icon] of html.matchAll(/href="#(i-[a-z]+)"/g)) expect(ids).toContain(icon);
+    for (const [, icon] of code.matchAll(/(?:: \[|icon\()'([a-z]+)', '/g)) expect(ids, `i-${icon}`).toContain(`i-${icon}`);
   });
 });
 

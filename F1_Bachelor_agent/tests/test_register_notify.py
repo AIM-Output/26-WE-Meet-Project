@@ -145,6 +145,40 @@ def test_notifications(db):
     assert notify.mark_all_read(db) == 3
 
 
+def test_planned_is_exactly_what_will_be_delivered(db):
+    """휴대폰에 미리 맡기는 알림(C5) — 나중에 배달될 줄과 id · 글 · 시각이 같아야 PC 를 켰을 때 두 번 울리지 않는다."""
+    s = date(2026, 10, 10)
+    register(db, "jnu_calendar", [cand("등록금 납부", s, s + timedelta(days=2)), cand("수강 정정", s, type_="course_reg", st="10:00")])
+    db.execute("UPDATE events SET first_seen = '2000-01-01T00:00:00'")
+    start, end = datetime(2026, 10, 3, 9), datetime(2026, 10, 31)
+    plan = {p["id"]: p for p in notify.planned(db, P3, start, end)}
+    assert all(start < p["at"] <= end for p in plan.values())
+    half = next(p for p in plan.values() if p["title"].startswith("30분 후 시작"))
+    assert half["at"] == datetime(2026, 10, 10, 9, 30) and half["until"] == datetime(2026, 10, 10, 10)
+    assert notify.planned(db, P3, start, datetime(2026, 10, 3, 10)) == []
+    notify.deliver_due(db, P3, start)                                # 9시 정각의 D-7 은 이미 배달됐다 — 앞으로의 것이 아니다
+    before = {r["id"] for r in db.execute("SELECT id FROM notifications")}
+    assert before and not before & plan.keys()
+    notify.deliver_due(db, P3, end)
+    rows = {r["id"]: r for r in db.execute("SELECT * FROM notifications") if r["id"] not in before}
+    assert rows.keys() == plan.keys()
+    for nid, r in rows.items():
+        assert (r["title"], r["body"], r["fire_at"]) == (plan[nid]["title"], plan[nid]["body"], plan[nid]["at"].isoformat())
+
+
+def test_since_gives_every_line_but_hidden_ones(db):
+    register(db, "jnu_calendar", [cand("등록금 납부", date.today() + timedelta(days=1)), cand("숨길 일정", date.today() + timedelta(days=1))])
+    db.execute("UPDATE events SET first_seen = '2000-01-01T00:00:00'")
+    notify.push(db, "eclass", "m1", "새 글", nid="ec-post:1")
+    yesterday = datetime.now() - timedelta(days=1)
+    assert any("숨길 일정" in r["title"] for r in notify.since(db, P3, yesterday))      # 때가 된 것은 먼저 배달한다
+    service.update_event(db, one(db, "숨길 일정")["id"], {"status": "hidden"})
+    rows = notify.since(db, P3, yesterday)
+    assert not any("숨길 일정" in r["title"] for r in rows) and any("등록금 납부" in r["title"] for r in rows)
+    assert {"id", "kind", "title", "body", "fire_at", "delivered_at", "read_at", "missed"} == rows[0].keys()
+    assert notify.since(db, P3, datetime.now() + timedelta(minutes=1)) == []
+
+
 def test_notifications_not_before_first_seen(db):
     s = date(2026, 10, 10)
     register(db, "jnu_calendar", [cand("수강 정정", s, type_="course_reg", st="10:00")])

@@ -80,6 +80,14 @@ export const START: Topic = {
       open: { label: "대화 열기", href: "/chat" },
       search: "챗봇 ai 인공지능 다운로드 2.7GB",
     },
+    {
+      id: "phone",
+      ask: "휴대폰 연결하기 (선택)",
+      text: "설정의 휴대폰에서 [[휴대폰 연결]]을 누르고, 볼 것을 고른 뒤 나온 QR을 휴대폰 카메라로 찍습니다. 휴대폰에 앱을 따로 설치하지 않습니다.",
+      tip: "고른 일정과 과제를 휴대폰에서 보고, 마감 알림은 PC가 꺼져 있어도 받습니다. 순서는 [휴대폰](/guide?topic=phone&at=connect)에 있습니다.",
+      open: { label: "휴대폰 설정 열기", href: "/settings/phone" },
+      search: "핸드폰 스마트폰 모바일 앱 qr 큐알",
+    },
   ],
 };
 

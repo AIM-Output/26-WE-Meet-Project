@@ -38,4 +38,12 @@ describe('익명 등록 · 인증', () => {
     expect(res.status).toBe(200);
     expect(res.json.user.id).toBe(id);
   });
+
+  it('한곳에서 마구 등록하면 잠시 막는다 — 다른 곳은 그대로 된다', async () => {
+    const ip = crypto.randomUUID();
+    const statuses: number[] = [];
+    for (let i = 0; i < 32; i++) statuses.push((await api('POST', '/v1/users', { token: newToken(), ip })).status);
+    expect(statuses.filter((s) => s === 429).length).toBeGreaterThan(0);
+    expect((await api('POST', '/v1/users', { token: newToken() })).status).toBe(201);
+  });
 });
