@@ -35,7 +35,7 @@ Tauri 껍데기(`desktop/`)가 로컬 서버 사이드카(`univ_us_local/backend
 ├── Frontend-Route.md         화면·라우트·흐름 정의
 ├── WE-Meet_데스크톱앱_맥지원_계획.md   데스크톱 앱 · macOS · 얇은 서버로 가는 단계별 계획과 진행 기록
 ├── Frontend-Figma.md · Frontend-Screens.md   디자인 팀 가이드 · 그릴 화면 목록
-└── .github/workflows/        macos.yml(맥에서 테스트 + 사이드카 빌드) · release.yml(태그 → 설치 파일 → Releases 초안)
+└── .github/workflows/        checks.yml(PR 마다 — 서버 · 화면 · Windows 파이썬 테스트) · macos.yml(맥에서 테스트 + 사이드카 빌드) · release.yml(태그 → 설치 파일 → Releases 초안)
 ```
 
 ---
@@ -88,7 +88,7 @@ desktop/sidecar/.venv/bin/python -m pip install -r desktop/sidecar/requirements.
 (cd univ_us_local/frontend && npm ci) && (cd desktop && npm install)
 ```
 
-`git pull` 뒤 `requirements.txt`·`package-lock.json` 이 바뀌었으면 위 명령을 다시 실행합니다.
+`git pull` 뒤 `requirements.txt`·`constraints.txt`·`package-lock.json` 이 바뀌었으면 위 명령을 다시 실행합니다.
 
 ---
 
@@ -113,6 +113,7 @@ npm run dev
 | 테스트 | 기능 폴더에서 개발 venv 로 `python -m pytest tests -q` (C0 는 `python -m pytest C0_Platform_agent/tests -q`) |
 | 화면 타입 검사·린트 | `univ_us_local/frontend` 에서 `npx tsc --noEmit -p .` · `npx eslint src` |
 | 화면 테스트 | `univ_us_local/frontend` 에서 `node --test tests/` — 버튼 이름·주소를 바꾸면 사용 설명서(`src/lib/guide/topics`)도 함께 고쳐야 통과한다. 화면·서버 글에 기능 번호(`F6` 등)를 쓰면 걸린다 |
+| 서버 테스트 | `server` 에서 `npm test`(실제 실행 환경과 같은 workerd 안에서, 로컬 D1 로) · `npm run typecheck` |
 
 자세한 동작(세션 쿠키·포트·데이터 폴더·앱 창 함정)은 [desktop/README.md](desktop/README.md).
 
@@ -151,6 +152,12 @@ desktop/sidecar/.venv/Scripts/python.exe -X utf8 desktop/check_screens.py --app 
    이미 쓰는 사람에게는 늦어도 다음 날 앱 대시보드에 **새 버전이 나왔습니다** 가 뜹니다(초안과 pre-release 는 알리지 않습니다). 앱은 태그에서 버전을 읽으므로 태그는 `v` + 숫자 셋이어야 합니다 — [어떻게 확인하는지](desktop/README.md#동작).
 
 `desktop/sidecar/requirements.txt` 의 `playwright` 는 판을 **고정**해 둡니다. Playwright 는 판마다 정해진 Chromium 만 띄우므로, 판이 바뀐 릴리스로 올린 사용자는 앱을 켤 때 브라우저를 다시 받습니다. 올릴 때는 그 줄을 일부러 바꾸고, 개발 모드에서 로그인·수집이 되는지 본 뒤 릴리스합니다.
+
+나머지 파이썬 패키지는 `desktop/sidecar/constraints.txt` 에 **시험한 판 그대로** 적혀 있습니다. 릴리스는 GitHub 이 그날 새로 설치해 묶으므로, 적어 두지 않으면 아무도 시험하지 않은 판이 앱에 들어갑니다. 석 달에 한 번쯤, 그리고 쓰는 패키지에 보안 문제가 알려지면 올립니다:
+
+1. 빈 가상환경을 만들고 `requirements.txt` 에서 `-c constraints.txt` 줄을 뺀 사본으로 설치합니다.
+2. 그 가상환경으로 모든 폴더의 테스트를 돌립니다.
+3. 통과하면 `pip freeze` 결과로 `constraints.txt` 를 바꿉니다(맥에만 설치되는 것은 적지 않습니다). 다음 `build.py` 가 바뀐 것을 알아보고 개발 venv 도 맞춥니다.
 
 이미 있는 태그로 다시 만들려면 Actions → Release → **Run workflow** 에 태그를 넣습니다.
 아직 없는 것: 코드 서명([고를 수 있는 길과 고칠 곳](desktop/README.md#코드-서명--설치할-때-나오는-보안-경고-2026-12-27-조사)), 자동 업데이트(새 버전이 나왔다고 알리기만 합니다), 인텔 맥용.

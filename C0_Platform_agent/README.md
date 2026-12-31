@@ -14,7 +14,7 @@ Windows·macOS 에서 달라지는 것만 모은 표준 라이브러리 패키�
 | `process_path(pid)` (2026-12-27) | — | `ps -ww`(`-ww` 가 없으면 이름이 79글자에서 잘린다) |
 | `rotate_log(path)` (2026-12-27) | 기록 파일이 2MB 를 넘으면 `<이름>.1` 로 접는다(하나만 남긴다) — 서버 · 학사일정 · e클래스 · 장학 · 대외활동 기록 | 같음 |
 | `NO_WINDOW` | `CREATE_NO_WINDOW` | `0` |
-| `venv.ensure(dir, req)` | venv·패키지 — requirements 해시가 바뀌었을 때만 다시 설치 (desktop/sidecar/build.py) | 같음 |
+| `venv.ensure(dir, req)` | venv·패키지 — requirements 와 그것이 읽는 `-c`·`-r` 파일의 해시가 바뀌었을 때만 다시 설치 (desktop/sidecar/build.py) | 같음 |
 | `appdata.default_root/apply/migrate` | `%LOCALAPPDATA%\kr.univus.desktop\data` | `~/Library/Application Support/kr.univus.desktop/data` |
 | `creds.dpapi_protect/unprotect` · `creds.keychain_set/get/delete` | DPAPI(CurrentUser) | 로그인 키체인(keyring) — 무엇을 어떤 이름으로 넣을지는 C3 `auth.py` |
 | `launchd.register/unregister/info` | (작업 스케줄러는 각 기능의 `register-task.ps1`) | `~/Library/LaunchAgents/<label>.plist` — 시각마다 + 로그인 시 |

@@ -2,6 +2,7 @@
 # desktop/sidecar/build.py 가 설치한다 (처음 한 번은 py -3.12 desktop/sidecar/build.py — 또는 C0 에서 python -m osenv venv …).
 # 런타임에 묶여 들어가는 것 = 백엔드(fastapi·uvicorn) + C3(playwright·bs4) + F1(requests·lxml·truststore·pypdf) + F11 HWP(olefile)
 #                             + 맥 키체인·OCR(pyobjc)
+-c constraints.txt
 pyinstaller>=6.10,<7
 fastapi>=0.115
 uvicorn>=0.30
@@ -13,9 +14,11 @@ beautifulsoup4>=4.13,<5
 lxml>=6.0,<7
 requests>=2.32,<3
 truststore>=0.9,<1
-# 아래 둘은 알려진 보안 문제가 고쳐진 판부터 (2026-12-27 — 인증기관 목록에서 뚫린 곳을 뺀 판 · 깨진 PDF 에서 끝없이 도는 것을 막은 판)
+# 아래 셋은 알려진 보안 문제가 고쳐진 판부터 (인증기관 목록에서 뚫린 곳을 뺀 판 · 깨진 PDF 가 메모리를 다 쓰는 것을 막은 판 ·
+# 이상하게 겹친 화면을 읽을 때 끝없이 느려지는 것을 막은 판 — bs4 가 끌어온다)
 certifi>=2026.10.18
-pypdf>=6.21.4,<7
+pypdf>=7.2,<8
+soupsieve>=4.0
 # F11·F12 첨부 HWP 5.0 읽기(OLE 복합 문서, 순수 파이썬) · macOS 내장 OCR(Vision) — Windows OCR 은 PowerShell 로 설치 없이 (C0 osenv/ocr.py)
 olefile>=0.47,<1
 pyobjc-framework-Vision>=10; sys_platform == "darwin"

@@ -18,7 +18,7 @@ UnivUs (Tauri, Rust)                         univus-backend (PyInstaller onedir,
 | `src-tauri/` | Rust 껍데기 — `src/main.rs`(사이드카·창·트레이·바깥 링크), `tauri.conf.json`, `icons/` |
 | `src-tauri/tauri.dev.conf.json` | 개발 모드(`npm run dev`) 덧씌움 — 식별자 `.dev`, next dev 띄우기 |
 | `splash/` | 서버가 뜰 때까지 보이는 시작 화면 (Tauri API 없음) |
-| `sidecar/` | `univus-backend.spec`(PyInstaller) · `build.py` · `requirements.txt`(**저장소의 유일한 python venv** `sidecar/.venv` — 빌드·개발·테스트 공용) |
+| `sidecar/` | `univus-backend.spec`(PyInstaller) · `build.py` · `requirements.txt`(**저장소의 유일한 python venv** `sidecar/.venv` — 빌드·개발·테스트 공용) · `constraints.txt`(그 venv 에 들어가는 꾸러미의 시험한 판 — [올리는 법](../DEVELOPMENT.md#6-릴리스-팀원에게-배포)) |
 | `cli.py` | 개발용 명령줄 — 기능 모듈을 개발 데이터(또는 `--app` 앱 데이터)로 돌린다 |
 | `.dev-data/` | (git 제외) 개발 모드 데이터 |
 
@@ -121,7 +121,7 @@ tauri dev ─ beforeDevCommand ─▶ next dev 127.0.0.1:3000 (univ_us_local/fro
   (설치된 앱의 데이터를 복사, 덮어쓰지 않음). 비워 두면 첫 설정(온보딩) 화면부터 시작한다.
 - **명령줄**: 개발 venv 를 켜고 저장소 루트에서 `python desktop/cli.py <패키지> …` — 예 `eclass sync --dry-run` · `bachelor list` · `login status`.
   `--app` 을 앞에 붙이면 설치된 앱의 데이터로 (앱이 떠 있으면 수집·쓰기는 피할 것). 패키지 목록은 `cli.py` 머리말.
-- **테스트**: 기능 폴더마다 개발 venv 로 `python -m pytest tests -q` (C0 는 `python -m pytest C0_Platform_agent/tests -q`). CI(`.github/workflows/macos.yml`)도 같은 venv 로 돈다.
+- **테스트**: 기능 폴더마다 개발 venv 로 `python -m pytest tests -q` (C0 는 `python -m pytest C0_Platform_agent/tests -q`). CI 도 같은 꾸러미로 돈다 — `checks.yml`(Windows, PR 마다)와 `macos.yml`(맥).
 - 3000·8020 포트가 비어 있어야 한다. 묶은 사이드카를 dev 창으로 시험하려면 `UNIVUS_SIDECAR=<sidecar/dist/…/univus-backend(.exe)>` (이때는 데이터·포트가 설치본 규칙).
 - 앱 창 밖 브라우저로 `http://127.0.0.1:3000` 을 열면 API 가 403 이다 (세션 쿠키는 앱 창만 가진다) — 정상.
 

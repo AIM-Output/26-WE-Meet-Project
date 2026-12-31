@@ -1,0 +1,44 @@
+# 시험한 판 — requirements.txt 가 이 파일을 읽어(-c) 여기 적힌 꾸러미는 이 판만 설치한다.
+# 릴리스는 GitHub 이 그날 새로 설치해서 묶으므로, 적어 두지 않으면 우리가 시험하지 않은 '그날의 최신'이 앱에 들어간다 (2026-12-31).
+# 올리는 법: 빈 venv 에 requirements.txt 의 첫 줄(-c)을 빼고 설치 → 모든 테스트 → `pip freeze` 로 아래를 바꾼다. 석 달에 한 번쯤, 그리고 보안 문제가 알려지면.
+# 맥에만 설치되는 것(pyobjc · keyring 과 그것이 끌어오는 것)은 팀에 맥이 없어 적지 않았다 — GitHub 의 맥 검사가 그날의 판으로 본다.
+altgraph==0.17.5
+annotated-doc==0.0.7
+annotated-types==0.9.0
+anyio==4.17.0
+beautifulsoup4==4.15.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+click==8.5.1
+colorama==0.4.6
+fastapi==0.170.8
+greenlet==3.5.6
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.29.0
+idna==3.22
+iniconfig==2.3.1
+lxml==6.2.1
+olefile==0.47
+opentelemetry-api==1.46.2
+packaging==26.4
+pefile==2024.8.26
+playwright==1.65.2
+pluggy==1.7.0
+pydantic==2.14.4
+pydantic-core==2.50.5
+pygments==2.21.1
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+pypdf==7.4.2
+pytest==9.2.0
+pywin32-ctypes==0.2.3
+requests==2.34.2
+setuptools==84.2.1
+soupsieve==4.1.6
+starlette==1.11.2
+truststore==0.10.5
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+urllib3==2.8.1
+uvicorn==0.58.0
