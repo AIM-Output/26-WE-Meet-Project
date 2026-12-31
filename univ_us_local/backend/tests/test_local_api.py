@@ -61,8 +61,9 @@ def test_installed_app_has_no_developer_doors():
 
 
 FAKE_LLAMA = '''
-import os, sys, time
+import os, socket, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+socket.getfqdn = lambda name="": name or "localhost"      # 맥에서는 이것이 몇 초씩 걸린다
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass

@@ -1,9 +1,10 @@
 """사용자 조작 — 과목 동기화 · 시간표 저장/자동 반영 · 출결·휴강·보강 · 자동 휴강(학사일정·공지) · 누적 조정 · 경고 · 캘린더 · 이전."""
+import os
 from datetime import timedelta
 
 import pytest
 
-from attendance import jobs, notices, service, store
+from attendance import config as C, jobs, notices, service, store
 from conftest import ECLASS, NOW, OS_MEETINGS, SE_MEETINGS, make_eclass
 
 
@@ -140,8 +141,9 @@ def test_eclass_notice_auto_cancel(db):
     res = service.patch_session(db, s["id"], {"state": "scheduled", "attendance": "present"}, now=NOW)   # 사실 수업함
     assert res["session"]["state"] == "scheduled" and res["session"]["autoCancel"]["source"] == "eclass"
     # 공지가 바뀌면(eclass 동기화) 도장이 바뀌어 화면이 다시 부른다
-    stamp = service.data_stamp(db)
+    stamp, before = service.data_stamp(db), C.ECLASS_MANIFEST.stat().st_mtime_ns
     make_eclass([])
+    os.utime(C.ECLASS_MANIFEST, ns=(before + 10**9, before + 10**9))                        # 다음 수집은 나중이다 — 시계 눈금 안에서 두 번 쓰이면 시각이 같다
     assert service.data_stamp(db) != stamp and view(db)["summary"]["autoCanceled"]["eclass"] == 0
 
 

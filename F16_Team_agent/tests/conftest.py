@@ -2,6 +2,7 @@
 방은 여럿이 쓰는 것이라 PC 도 여러 대를 흉내 낸다 — sit('민준') 으로 자리를 옮겨 앉는다."""
 import copy
 import os
+import socket
 import sys
 import tempfile
 from datetime import datetime, timedelta
@@ -9,6 +10,8 @@ from pathlib import Path
 
 os.environ["F16_DATA_DIR"] = str(Path(tempfile.mkdtemp(prefix="f16test_")) / "data")
 os.environ["UNIVUS_SERVER_URL"] = "http://127.0.0.1:9"     # 아무도 듣지 않는 곳 — 흉내를 빠뜨린 테스트가 진짜 서버로 가지 않게
+# http.server 는 뜰 때 자기 이름을 찾는데, 맥에서는 그것이 한 번에 몇 초씩 걸린다 — 이 PC 안의 시험 서버에는 필요 없다
+socket.getfqdn = lambda name="": name or "localhost"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest  # noqa: E402

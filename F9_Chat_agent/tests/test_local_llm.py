@@ -173,8 +173,9 @@ class _Files(BaseHTTPRequestHandler):
 
 
 FAKE_SERVER = r'''
-import json, os, sys
+import json, os, socket, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+socket.getfqdn = lambda name="": name or "localhost"      # 맥에서는 이것이 몇 초씩 걸려 '준비되지 않음'이 된다 (conftest.py)
 if os.environ.get("FAKE_FAIL"):
     print("error: failed to load model", flush=True)
     sys.exit(3)
@@ -608,7 +609,7 @@ def test_a_system_proxy_does_not_hide_the_model_on_this_pc(served, world, monkey
         monkeypatch.setenv(k, "http://127.0.0.1:1")                  # 손으로 켠 프록시 — 여기에는 아무도 없다
     for k in ("no_proxy", "NO_PROXY"):
         monkeypatch.delenv(k, raising=False)
-    monkeypatch.setattr(served.L, "START_TIMEOUT", 15.0)
+    monkeypatch.setattr(served.L, "START_TIMEOUT", 60.0)
     r = client(world.deps()).post("/api/chat", json={"text": "학사일정 열어줘"})
     assert r.status_code == 200 and r.json()["messages"][1]["link"]["href"] == "/academic"
 
