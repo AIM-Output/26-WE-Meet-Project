@@ -77,7 +77,7 @@ univ_us_local/
 - 반응형: ≥1280 3단 · 768~1279 캘린더 위 2단 · <768 1단(캘린더 → 실행 → 할 일), 모달은 바텀 시트, 일정 추가는 오른쪽 아래 떠 있는 버튼.
 - `next.config.ts` 의 `trailingSlash: true` 로 `out/academic/index.html` 처럼 폴더마다 만들어져 주소창에 `/academic` 을 직접 쳐도 열린다.
 
-## API (`/api/docs` 에 Swagger)
+## API (개발 모드에서는 `/api/docs` 에 Swagger — 설치본에서는 닫혀 있다)
 
 | 메서드 | 경로 | 내용 |
 |---|---|---|
