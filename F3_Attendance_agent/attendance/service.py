@@ -370,7 +370,7 @@ def build_course(con: sqlite3.Connection, row: sqlite3.Row, sem: dict, pmap: S.P
     early["canceledCount"] = sum(1 for s in sessions if s["kind"] == "regular" and s["state"] == "canceled"
                                  and (s["autoCancel"] or {}).get("kind") == "end")
     # 공지에서 휴강을 찾았지만 걸 회차가 없는 것(날짜 못 찾음 · 그날 수업 없음)은 화면에 '확인 필요'로 링크만
-    days = {s["date"] for s in sessions if s["kind"] == "regular" or s.get("twin")}      # twin = 그날 정규 수업과 합친 학교 보강일
+    days = {s["date"] for s in sessions if s["origin"] != "user"}                        # 정규 수업 · 학교 지정 보강일
     hints = list(note.get("hints") or [])
     if sem["start"] and sem["end"]:
         hints += [{**v, "date": d, "why": f"공지의 휴강 날짜({int(d[5:7])}/{int(d[8:])})가 이 과목 수업일이 아닙니다"}

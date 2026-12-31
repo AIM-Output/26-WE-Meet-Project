@@ -52,7 +52,7 @@ export interface Meeting {
 export interface AutoCancel {
   source: CancelSource; // academic 학사일정 · eclass 공지 · user 내가 지정한 종강일(kind=end 일 때만)
   kind?: "end"; // 종강 뒤 (2026-11-27, F3-R18) — 마지막 수업 날 다음부터의 회차
-  reason: string | null; // 휴업일 이름 · 공지 제목
+  reason: string | null; // 휴업일 이름 · '10월 5일(월) 수업을 보강하는 날' · 공지 제목
   url: string | null; // 공지 링크
   posted?: string | null;
   lastDay?: string; // 종강 — 마지막 수업 날

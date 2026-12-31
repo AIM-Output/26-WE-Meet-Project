@@ -54,7 +54,9 @@ def test_one_session_per_day_and_auto_cancel_from_academic(f1):
     regular = [s for s in ss if s["kind"] == "regular"]
     assert len(regular) == 32                                   # 월 16 + 수 16 (9/1 화 개강 ~ 12/21 월 종강)
     hol = [s for s in regular if s["state"] == "canceled"]
-    assert [(s["date"], s["cancelSource"], s["autoCancel"]["reason"]) for s in hol] == [("2026-10-05", "academic", "개천절 대체휴일")]
+    assert [(s["date"], s["cancelSource"], s["autoCancel"]["reason"]) for s in hol] == [
+        ("2026-10-05", "academic", "개천절 대체휴일"), ("2026-12-09", "academic", "10월 5일(월) 수업을 보강하는 날"),
+        ("2026-12-14", "academic", "10월 9일(금) 수업을 보강하는 날")]
     mk = [s for s in ss if s["kind"] == "makeup"]
     assert len(mk) == 1 and mk[0]["date"] == "2026-12-09" and mk[0]["periods"] == [5, 6]
     assert mk[0]["origin"] == "school" and mk[0]["makeupFor"] == "2026-10-05" and mk[0]["id"] == "cl:74245:2026-12-09:mk"
@@ -159,6 +161,59 @@ def test_notice_cancel_on_same_weekday_makeup_day(f1):
     ss, _ = _thursday(notice={"2026-12-10": {"reason": "12/10 휴강", "url": "u", "posted": "2026-12-07"}})
     assert {(s["state"], s["cancelSource"]) for s in ss if s["date"] == "2026-12-10"} == {("canceled", "eclass")}
     assert calc.summarize(ss)["totalCount"] == 14
+
+
+# ── 다른 요일의 보강일 — 그날의 정규 수업은 하지 않는다 (사용자 결정, 2026-12-31) ──
+
+def _weekly(*weekdays, marks=None, notice=None, makeups=None, **kw):
+    c = cal()
+    return S.build("t", [{"validFrom": "", "meetings": [{"weekday": w, "periods": [5]} for w in weekdays]}], START, END, holidays=c["holidays"],
+                   school_makeups=c["makeups"] if makeups is None else makeups, user_makeups=[], marks=marks or {}, notice_cancels=notice, **kw)[0]
+
+
+def test_makeup_day_of_another_weekday_has_no_regular_class(f1):
+    # 화요일만 16회 — 12/8(화)는 '자체 보강일'(교수가 정하는 날)이라 수업한 것으로 둔다
+    assert [calc.summarize(_weekly(w))["totalCount"] for w in range(5)] == [15, 16, 15, 15, 15]
+    wed = {s["date"]: s for s in _weekly(2)}                                    # 수요일 과목 — 쉰 월요일과 상관없어도 12/9 에는 수업이 없다
+    assert (wed["2026-12-09"]["state"], wed["2026-12-09"]["baseState"]) == ("canceled", "canceled")
+    mon = [(s["date"], s["kind"], s["state"]) for s in _weekly(0) if s["date"] >= "2026-12-07"]
+    assert mon == [("2026-12-07", "regular", "scheduled"), ("2026-12-09", "makeup", "scheduled"),
+                   ("2026-12-14", "regular", "canceled"), ("2026-12-21", "regular", "scheduled")]
+    mark = {"cl:t:2026-12-09": {"state": "scheduled", "attendance": "present", "memo": None}}
+    assert calc.summarize(_weekly(2, marks=mark))["totalCount"] == 16              # 실제로 했으면 되돌린다
+
+
+def test_regular_class_stays_when_the_same_weekday_is_made_up_too(f1):
+    both = [{"date": "2026-12-10", "original": "2026-10-05", "name": "개천절"}, {"date": "2026-12-10", "original": "2026-09-24", "name": "추석"}]
+    assert [(s["kind"], s["state"]) for s in _weekly(3, makeups=both) if s["date"] == "2026-12-10"] == [("makeup", "scheduled")]
+
+
+def test_why_the_day_is_off(f1):
+    """휴업 > 다른 요일 보강일 > 공지 > 종강. 그날 하나뿐인 보강 회차에는 공지와 종강이 걸린다."""
+    notice = {"2026-12-09": {"reason": "12/9 휴강", "url": "u", "posted": "2026-12-07"}}
+    end = {"lastDay": "2026-12-02", "source": "eclass", "reason": "종강 안내", "url": "e", "posted": "2026-11-20"}
+    day = {s["kind"]: s["autoCancel"] for s in _weekly(0, 2, notice=notice, end_rule=end) if s["date"] == "2026-12-09"}
+    assert (day["regular"]["source"], day["makeup"]["reason"]) == ("academic", "12/9 휴강")
+    day = {s["kind"]: s["autoCancel"] for s in _weekly(0, 2, end_rule=end) if s["date"] == "2026-12-09"}
+    assert (day["regular"]["source"], day["makeup"]["kind"]) == ("academic", "end")
+
+
+def test_what_was_marked_on_that_day_moves_to_the_makeup_class(f1):
+    """예전 판은 그날의 정규 수업도 따로 세었다 — 거기에 내가 적은 결석이 말없이 사라지지 않는다."""
+    def one(regular=None, makeup=None):
+        marks = {k: {"state": None, "memo": None, "filled_by": None, **m}
+                 for k, m in (("cl:t:2026-12-09", regular), ("cl:t:2026-12-09:mk", makeup)) if m}
+        (r, x) = (s for s in _weekly(0, 2, marks=marks) if s["date"] == "2026-12-09")
+        assert (r["kind"], r["state"], r["attendance"]) == ("regular", "canceled", None)
+        return x["state"], x["attendance"], x["filledBy"], x["memo"]
+
+    default = {"attendance": "present", "filled_by": "default"}
+    assert one({"attendance": "absent", "memo": "감기"}) == ("scheduled", "absent", None, "감기")
+    assert one({"attendance": "absent"}, default) == ("scheduled", "absent", None, "")
+    assert one({"attendance": "absent"}, {"attendance": "present"}) == ("scheduled", "present", None, "")      # 보강 회차에 내가 적은 것이 먼저
+    assert one(default, default) == ("scheduled", "present", "default", "")
+    assert one(default) == ("scheduled", None, None, "")
+    assert one({"attendance": "absent"}, {"state": "canceled", "attendance": None}) == ("canceled", None, None, "")
 
 
 def test_versions_change_mid_semester(f1):
