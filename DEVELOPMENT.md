@@ -127,7 +127,7 @@ cd desktop
 npx tauri build                        # Windows: src-tauri/target/release/bundle/nsis/UnivUs_*_x64-setup.exe · 맥: bundle/dmg/
 ```
 
-설치본을 새로 깔기 전에 트레이 → **종료**. `frontend/out` 은 커밋하지 않습니다 — `build.py` 가 매번 만듭니다.
+설치본을 새로 깔기 전에 트레이 → **종료**. `frontend/out` 은 커밋하지 않습니다 — `build.py` 가 매번 만듭니다. 깔려 있는 화면 꾸러미가 `package-lock.json` 과 다르면 `build.py` 가 `npm ci` 부터 합니다(몇 분 더 걸립니다).
 
 설치하지 않고 모든 화면을 한 번씩 열어 보려면 (1분 안팎 · 진짜 데이터는 쓰지 않습니다 · 옵션은 [desktop/README.md](desktop/README.md#빌드-설치-파일)):
 
