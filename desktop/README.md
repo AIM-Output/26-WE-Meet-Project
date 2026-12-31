@@ -49,6 +49,7 @@ UnivUs (Tauri, Rust)                         univus-backend (PyInstaller onedir,
   릴리스하기 전에 이 줄을 보려면 `desktop/.dev-data/update.json` 에 `{"latest": "9.9.9"}` 를 적고 `npm run dev`.
 - **새 버전을 깔면** 앞 버전의 프로그램 폴더(`%LOCALAPPDATA%\UnivUs\sidecar`)를 먼저 비운다 (2026-12-27) — 덮어쓰기만 하면 새 버전에서 없앤 파일이 남고, 앱이 그것을 읽는다.
   앱이나 예약 수집이 돌고 있으면 묻고 끝낸 뒤에 비우고, '취소'하면 아무것도 지우지 않는다. 자료 폴더는 건드리지 않는다 — `src-tauri/installer/hooks.nsh`(프로그램 폴더나 서버 실행 파일의 이름을 바꾸면 여기도, `test_installer.py` 가 본다). 맥은 앱을 통째로 바꾸므로 남지 않는다.
+- **새 버전을 깔아도 트레이의 '로그인할 때 실행'은 그대로** — 설치 창의 기본값('설치하기 전에 제거하기')은 앞 버전의 제거 프로그램을 돌리고, 그것이 시작 프로그램 등록까지 지운다. 설치 창이 뜰 때 적어 두었다가 다 깐 뒤에 되돌린다(`src-tauri/installer/hooks.nsh`, 2026-12-31).
 - **앱을 지우면** 예약 실행도 함께 지운다 — `src-tauri/installer/hooks.nsh`(작업 이름을 바꾸면 여기도, `test_installer.py` 가 본다). 맥은 제거 프로그램이 없어 사용자가 끄고 지운다(설명서 '맥에서 앱 지우기').
 - **학교 로그인**: 수집 원천 → e클래스 → `로그인 창 열기`(휴대폰 2차 인증 한 번) · `자동 로그인 정보 저장`(아이디·비밀번호를 DPAPI/키체인에 — 완전 무인).
 - **예약 실행**: 대시보드 `켜기` 가 Windows 작업 스케줄러 / 맥 launchd 에 **앱 실행 파일**을 등록한다(`--run-module eclass tick` · `bachelor tick`). 휴대폰을 연결했으면 수집이 끝난 뒤 고른 종류의 새 자료와 알림을 서버에 올린다(`desktop.py` 의 `_send_to_phone`, C5) — 못 올려도 수집은 된 것이고 까닭은 그 실행 기록에 남는다.
