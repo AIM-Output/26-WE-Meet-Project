@@ -3,6 +3,7 @@
 아래 세 개는 실제로 수집된 공지의 본문이다(F6_Eclass_agent/data). 규칙을 고칠 때 이 세 개가 계속
 맞는지 먼저 본다 — 시험 날짜를 틀리는 것이 이 기능의 가장 큰 실패다.
 """
+import json
 import os
 import time
 from datetime import date
@@ -680,7 +681,8 @@ def test_load_reads_oldest_first_and_notices_an_edited_post(db):
     first = notices.load(today=date(2026, 10, 14))
     assert [e["date"] for e in first["byCourse"]["74245"]["exams"]] == ["2026-10-22", "2026-10-29"]
     assert notices.load(today=date(2026, 10, 14)) is first                 # 그대로면 다시 읽지 않는다
-    path = next(p for p in (C.ECLASS_ROOT / "data").rglob("*.md") if "10월 22일" in p.read_text(encoding="utf-8"))
+    post = json.loads(C.ECLASS_MANIFEST.read_text(encoding="utf-8"))["posts"]["1000:1"]      # 폴더를 뒤지면 앞 테스트가 남긴 글이 잡힌다
+    path = C.ECLASS_ROOT / post["path"].replace("\\", "/")                                   # (맥은 폴더 안의 순서가 이름순이 아니다)
     path.write_text(path.read_text(encoding="utf-8").replace("10월 22일", "10월 21일"), encoding="utf-8")
     st = path.stat()
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
