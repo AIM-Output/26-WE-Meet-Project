@@ -168,7 +168,7 @@ phones.delete('/:id', async (c) => {
   return c.json({ phones: await phonesOf(db, userId) });
 });
 
-/** 모두 끊고 서버에서 지우기 — 팀(F16)에 들어 있지 않으면 익명 사용자까지 지운다. */
+/** 모두 끊고 서버에서 지우기 — 팀플 방(F16)에 들어 있지 않으면 익명 사용자까지 지운다. */
 phones.delete('/', async (c) => {
   const db = c.env.DB;
   const userId = c.get('userId');
@@ -176,8 +176,8 @@ phones.delete('/', async (c) => {
     ...['phones', 'phone_codes', 'phone_picks', 'notices'].map((table) => db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(userId)),
     db
       .prepare(
-        `DELETE FROM users WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM teams WHERE owner_id = ?1)
-                             AND NOT EXISTS (SELECT 1 FROM team_members WHERE user_id = ?1)`,
+        `DELETE FROM users WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM rooms WHERE host_id = ?1)
+                             AND NOT EXISTS (SELECT 1 FROM room_members WHERE user_id = ?1)`,
       )
       .bind(userId),
   ]);

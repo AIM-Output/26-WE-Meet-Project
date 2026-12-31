@@ -10,7 +10,7 @@
 univ_us_local/
 ├── backend/            FastAPI (127.0.0.1:<지난번 포트 · 없으면 빈 포트>, 개발 모드 8020) — /api + 프론트 정적 서빙
 │   ├── desktop.py      사이드카 진입점 — 앱 데이터 폴더·지난번 포트 다시 쓰기·세션 쿠키·Chromium 첫 실행 내려받기 · --run-module
-│   ├── app/main.py     라우트 (courses / status / sync) + C1·F6·C3·C2·F1·F2·F3·F4·F5·F7·F8·F11·F12·C4·C5 라우터 include + 캘린더 소스 배선 · 앱 세션 확인
+│   ├── app/main.py     라우트 (courses / status / sync) + C1·F6·C3·C2·F1·F2·F3·F4·F5·F7·F8·F11·F12·C4·C5·F16 라우터 include + 캘린더 소스 배선 · 앱 세션 확인
 │   ├── app/login_creds.py ../C3_Login_agent 의 API(login.api)를 붙인다 — 자동 로그인 정보 저장·지우기 (C3)
 │   ├── app/calendar_events.py ../C1_Calendar_agent 의 API(calendar_core.api)를 붙인다 — /api/events · 내 일정·할 일 (C1)
 │   ├── app/eclass_data.py ../F6_Eclass_agent 의 API(eclass.api)를 붙인다 — 과제 마감·수집 실행·로그인 창·마감 알림 (F6)
@@ -27,6 +27,7 @@ univ_us_local/
 │   ├── app/activity.py ../F12_Activity_agent 의 API(activity.api)를 붙인다 — 관심사 등급·담기·원천·알림, 마감·서류 → C1 (F12) · 초안은 2026-11-19 폐기(걷어냄)
 │   ├── app/briefing.py ../C4_Briefing_agent 의 API(briefing.api)를 붙인다 — 각 기능의 브리핑 재료·수집 중 여부·알림 센터 한 줄을 넘겨준다 (C4)
 │   ├── app/phone.py    ../C5_Phone_agent 의 API(phone.api)를 붙인다 — 고른 종류의 자료와 알림(온 것 · 앞으로 울릴 것)을 모아 넘겨준다 (C5)
+│   ├── app/team.py     ../F16_Team_agent 의 API(team.api)를 붙인다 — '내 일정으로 채우기'가 읽을 일정(공강 계산과 같은 것) · 확정된 시간 → C1 내 일정(분류 '팀플') · 알림 센터 (F16)
 │   ├── app/terms.py    오늘의 학기 · 이번 학기 과목 수 · 과목이 없는 까닭 — C1 `calendar_core.terms`·`empty` 를 `/api/status` 의 `term` 으로 (전역 G8)
 │   ├── app/updates.py  새 버전이 나왔는지 하루 한 번 묻고 `/api/status` 의 `update` 로 알린다 — 내려받기·설치는 하지 않는다 (전역 G10)
 │   ├── app/config.py   기능 폴더 경로·포트·허용 Origin·과목 색·세션 쿠키
@@ -35,7 +36,7 @@ univ_us_local/
 │   ├── DESIGN.md       디자인 시스템 v3 Paper & Pine (토큰·글자·치수·아이콘·공용 부품 — 라이트만)
 │   ├── src/app/        라우트 20개 (Frontend-Route 2-1) — 각 page.tsx 는 Suspense 로 감싼 클라이언트 화면
 │   ├── src/components/ app(헤더·공용 데이터) · ui(공용 부품) · dashboard · events(상세·새 일정 모달) · guide(사용 설명서) · pages(기능 화면)
-│   └── src/lib/        api · useQueryState(모달=push/탭=replace) · priority·usePriority(F7, 서버 순위를 여러 부품이 나눠 씀) · briefing·useBriefing(C4 스냅샷) · guide/(사용 설명서의 글과 찾기) · demo/(예시 데이터)
+│   └── src/lib/        api · useQueryState(모달=push/탭=replace) · priority·usePriority(F7, 서버 순위를 여러 부품이 나눠 씀) · briefing·useBriefing(C4 스냅샷) · guide/(사용 설명서의 글과 찾기) · team(팀플 — 칸과 날짜 계산 · 방의 상태)
 └── README.md
 ```
 
@@ -69,9 +70,9 @@ univ_us_local/
 | `/briefing` | 브리핑 — 왼쪽 지난 날짜(보관 기간) · 오른쪽 그날 스냅샷(섹션 6종 · 놓친 브리핑 칩 · 못 읽은 재료) · `다시 만들기`/`지금 만들기` · `?date=` | **실제** (C4_Briefing_agent, 2026-10-25) |
 | `/chat` | **대화** — 날짜별 내역 · 쓰기는 미리보기 카드 확인 뒤 · `?q=` 로 질문을 실어 옴. 모델은 **로컬 LLM**(앱 내장, 2026-11-18 — 사이드카가 띄우는 llama-server, `F9_LLM_BASE_URL`), 처음 한 번 이 화면에서 내려받는다. 대시보드의 대화 타일이 모델 상태(받기 전 `모델 받기` · `받는 중`)를 보여 준다. 2026-12-26: 입력창 위에서 **답하는 곳**을 고른다 — `이 PC 안에서`(기본) / `외부 AI`(사용자가 동의하고 자기 API 키를 넣었을 때만 · 동의 · 연결 모달 `?external=1`) | **실제** (F9_Chat_agent) |
 | `/guide` | **사용 설명서** (2026-12-27) — 하고 싶은 일로 찾기 · 처음 설정 순서(앱 상태로 저절로 체크) · 대시보드 지도 · 주제 20개 · 앱이 알아서 하는 하루. 헤더의 물음표가 지금 화면의 주제를 연다. 글은 `src/lib/guide/topics/*.ts` | 글은 화면 코드 안 · 순서표와 하루 시간표만 **실제** 상태 |
-| `/team` | F16 기능 화면 뼈대 (2026-10-09 타일 없음) | 예시 |
+| `/team` | **팀플** — 들어 있는 방 · 방 만들기 · 초대 코드로 들어가기 · 서버에 올라가는 것 / `?room=` 방 하나(내 시간 끌어서 칠하기 · 내 일정으로 채우기 · 모두의 시간 · 추천 시간 · 팀원 · 방장의 확정과 방 설정) | **실제** (F16_Team_agent + 유니버스 서버, 2026-12-31). 방과 되는 시간은 서버에 있어 인터넷이 필요하다 — 닿지 못하면 마지막으로 본 내용과 까닭. 대시보드 `팀플` 타일 · 캘린더의 확정 일정 · 알림 센터도 같은 데이터 |
 
-- **예시 데이터**는 `src/lib/demo/` 에 모여 있고 화면마다 "예시 데이터" 띠로 표시한다. API 가 생기면 `lib/api.ts` 에 같은 모양의 함수를 만들고 바꿔 끼운다.
+- 예시 데이터로 도는 화면은 이제 없다 — 마지막이던 `/team` 을 2026-12-31 에 실제로 만들면서 `src/lib/demo/` 와 "예시 데이터" 띠를 지웠다.
 - 모달·패널은 쿼리 파라미터 + `push`(뒤로가기로 닫힘), 탭·필터는 `replace` — `lib/useQueryState.ts` 한곳에서 처리.
 - 반응형: ≥1280 3단 · 768~1279 캘린더 위 2단 · <768 1단(캘린더 → 실행 → 할 일), 모달은 바텀 시트, 일정 추가는 오른쪽 아래 떠 있는 버튼.
 - `next.config.ts` 의 `trailingSlash: true` 로 `out/academic/index.html` 처럼 폴더마다 만들어져 주소창에 `/academic` 을 직접 쳐도 열린다.

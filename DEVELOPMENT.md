@@ -12,7 +12,7 @@ Tauri 껍데기(`desktop/`)가 로컬 서버 사이드카(`univ_us_local/backend
 ├── DEVELOPMENT.md            ← 지금 보는 문서
 ├── desktop/                  데스크톱 앱 (Tauri 껍데기 + 사이드카 빌드) · 개발 모드 · cli.py — desktop/README.md
 ├── univ_us_local/            앱 안의 대시보드 — backend(FastAPI, 사이드카가 된다) + frontend(Next.js)
-├── server/                   얇은 서버 (Cloudflare Workers + D1, TypeScript) — 휴대폰(C5) · 남의 데이터가 필요한 기능(F16) · 앱과 따로 배포 — server/README.md
+├── server/                   얇은 서버 (Cloudflare Workers + D1, TypeScript) — 휴대폰(C5) · 팀플 방(F16) · 앱과 따로 배포 — server/README.md
 ├── C0_Platform_agent/        C0 OS 공통 계층(osenv) — Windows·macOS 차이 · 앱 데이터 폴더 · 자식 프로세스 명령
 ├── C1_Calendar_agent/        C1 서비스 캘린더 — 내 일정·할 일 저장 + /api/events (모든 기능이 일정을 여기로 모은다)
 ├── C2_Profile_agent/         C2 내 프로필·학과 목록 (F1·F2·F11·F12 가 같이 씀)
@@ -30,6 +30,7 @@ Tauri 껍데기(`desktop/`)가 로컬 서버 사이드카(`univ_us_local/backend
 ├── F9_Chat_agent/            F9 자연어 대화 (Function Calling) — 말로 일정 조회·등록(미리보기 → 확인)·화면 이동·수집 실행
 ├── F11_Scholarship_agent/    F11 장학 공지 매칭 — 학교·부서·사업단·내 학과 장학 게시판 + 상시 장학 안내 (신청서 초안은 2026-11-19 폐기 — 코드에서도 걷어냄)
 ├── F12_Activity_agent/       F12 대외활동 — F11 과 같은 원천에서 장학 외 공지(프로그램·공모전·취업·기자재 대여 …)를 관심사로 가른다 (신청서 초안은 2026-11-19 폐기)
+├── F16_Team_agent/           F16 팀플 일정 조율 (요구사항정의서 F16 절) — 팀플 방 · 되는 시간 · 추천 시간 · 확정된 시간을 캘린더와 알림으로 (방은 서버에 있다)
 ├── 요구사항정의서.md          기능별 요구사항 — 기능 개발 전 먼저 볼 문서
 ├── Frontend-Route.md         화면·라우트·흐름 정의
 ├── WE-Meet_데스크톱앱_맥지원_계획.md   데스크톱 앱 · macOS · 얇은 서버로 가는 단계별 계획과 진행 기록
@@ -210,6 +211,7 @@ desktop/sidecar/.venv/Scripts/python.exe -X utf8 desktop/check_screens.py --app 
 | [F8_Plan_agent/README.md](F8_Plan_agent/README.md) | 공강 배치 규칙·미배치 이유·고정·충돌·API |
 | [F11_Scholarship_agent/README.md](F11_Scholarship_agent/README.md) | 장학 원천 목록(학교·부서·사업단·내 학과, 2026-10-09 실측)·판정 규칙·API (신청서 초안 폐기 2026-11-19 — 요구사항정의서 F11 1절) |
 | [F12_Activity_agent/README.md](F12_Activity_agent/README.md) | 대외활동 — F11 원천 위의 덮어쓰기·거르는 규칙·분류·관심사 등급·알림 상한·API (신청서 초안 폐기 2026-11-19) |
+| [F16_Team_agent/README.md](F16_Team_agent/README.md) | 팀플 — 서버에 올리는 것과 올리지 않는 것·내 일정으로 채우는 규칙·추천 시간 규칙·캘린더와 알림·서버와 맞추는 때·API |
 | [WE-Meet_F9_LLM_학습_가이드.md](WE-Meet_F9_LLM_학습_가이드.md) | F9 대화 모델 — **로컬 LLM(앱 내장)** 으로 이어서 학습하는 방법·사람별 할 일 (2026-11-18 결정 — 사용자 정보는 외부 AI 로 보내지 않는다, 요구사항정의서 G6) |
 | [WE-Meet_데스크톱앱_맥지원_계획.md](WE-Meet_데스크톱앱_맥지원_계획.md) | macOS 지원 → 데스크톱 앱 → 얇은 서버로 가는 단계별 계획과 진행 기록 |
 | [WE-Meet_서버_플랫폼_검토.md](WE-Meet_서버_플랫폼_검토.md) | 왜 "내 PC 안에서만" 구조인지 (설계 배경) |

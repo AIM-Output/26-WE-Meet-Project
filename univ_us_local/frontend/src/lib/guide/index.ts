@@ -4,7 +4,7 @@ import { DATA, LOGIN, NOTIFICATIONS, PHONE, PLACEMENT, SEMESTER, TROUBLE } from 
 import { CALENDAR, DASHBOARD, START } from "./topics/basics";
 import { OPPORTUNITIES, SCHOLARSHIPS } from "./topics/chances";
 import { ASSIGNMENTS, ATTENDANCE, COURSES, EXAMS } from "./topics/classes";
-import { BRIEFING, CHAT } from "./topics/helpers";
+import { BRIEFING, CHAT, TEAM } from "./topics/helpers";
 import { ACADEMIC, GRADUATION } from "./topics/school";
 import type { Topic, TopicKey } from "./types";
 
@@ -16,7 +16,7 @@ export const GUIDE_GROUPS: { label: string; topics: Topic[] }[] = [
   { label: "수업", topics: [ASSIGNMENTS, ATTENDANCE, EXAMS, COURSES] },
   { label: "학교", topics: [ACADEMIC, GRADUATION] },
   { label: "기회", topics: [SCHOLARSHIPS, OPPORTUNITIES] },
-  { label: "도우미", topics: [BRIEFING, CHAT] },
+  { label: "도우미", topics: [BRIEFING, CHAT, TEAM] },
   { label: "앱 전체", topics: [PLACEMENT, LOGIN, NOTIFICATIONS, PHONE, SEMESTER, DATA, TROUBLE] },
 ];
 

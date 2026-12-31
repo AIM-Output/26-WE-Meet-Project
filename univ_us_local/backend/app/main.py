@@ -4,7 +4,7 @@
 - /                 frontend/out (next build 결과) 가 있으면 정적으로 서빙. 없으면 안내 페이지.
 개발 모드(desktop/ 에서 npm run dev)에서는 `next dev`(3000) 가 /api·/desktop/launch 를 여기(8020)로 넘겨준다 (frontend/next.config.ts rewrites).
 
-이 파일은 **붙이는 곳**이다. 기능 코드는 전부 기능 폴더에 있다 (C1 캘린더 · F6 · C2 · F1 · F2 · F3 · F4 · F5 · F7 · F8 · F11 · F12 · C4 브리핑 · C5 휴대폰).
+이 파일은 **붙이는 곳**이다. 기능 코드는 전부 기능 폴더에 있다 (C1 캘린더 · F6 · C2 · F1 · F2 · F3 · F4 · F5 · F7 · F8 · F11 · F12 · F16 팀플 · C4 브리핑 · C5 휴대폰).
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import academic, activity, attendance, briefing, calendar_events, chat, exams, graduation, materials, placement, priority, scholarship
 from . import config as C
-from . import eclass_data, login_creds, phone, student_profile, terms, updates
+from . import eclass_data, login_creds, phone, student_profile, team, terms, updates
 
 
 def _upgrade_tasks() -> threading.Thread:
@@ -146,6 +146,7 @@ def get_status() -> dict:
         "scholarship": scholarship.status(),  # F11: 해당 · 확인 필요 · 마감 임박 · 수집 상태 (겸사겸사 새 장학 알림 배달 · 06·18시 자동 수집)
         "activity": activity.status(),        # F12: 내 관심사 · 관련 있음 · 담은 것 · 마감 임박 (겸사겸사 관심 기회 알림 · 장학 다음 06·18시 수집)
         "chat": chat.status(),               # F9: 대화 가능 여부 · LLM 설정 · 모델 이름 (설정이 없으면 화면이 입력창을 잠근다)
+        "team": team.status(),               # F16: 들어 있는 방 · 아직 시간을 내지 않은 방 · 다음에 만날 때 (겸사겸사 방에 달라진 것이 있는지 뒤에서 확인한다)
         "update": updates.status(),          # 새 버전이 나왔으면 {version, url}, 아니면 null (겸사겸사 하루 한 번 묻는다 — 전역 결정 G10)
         # C4: 오늘 브리핑 상태 · 건수 · updatedAt (겸사겸사 예정 시각이 지났으면 만든다 — 위 기능들이 알림을 배달한 뒤라 맨 끝에 둔다)
         "briefing": briefing.status(),
@@ -271,6 +272,13 @@ if (_f11_router := scholarship.router()) is not None:
 # 가른다. 담으면 신청 마감이 C1 내 일정이 된다(제출은 하지 않는다 · 신청서 초안은 2026-11-19 폐기).
 if (_f12_router := activity.router()) is not None:
     app.include_router(_f12_router)
+
+# F16 팀플 일정 조율 — /api/team* (F16_Team_agent/team/api.py)
+# 방을 만들어 초대 코드를 돌리고, 저마다 되는 시간을 내면 겹치는 시간을 찾아 방장이 확정한다. 방 · 이름표 · 되는 시간(0과 1)은
+# 유니버스 서버(server/)에 있다. '내 일정으로 채우기'는 공강 계산(F8)이 읽는 일정(수업 · 시험 · 내 일정)을 이 PC 안에서 읽어 0과 1만 낸다.
+# 확정된 시간은 C1 내 일정(분류 '팀플')이 되어 캘린더 · 브리핑 · 휴대폰으로 간다.
+if (_f16_router := team.router(_busy_events)) is not None:
+    app.include_router(_f16_router)
 
 # C4 브리핑 (아침 브리핑 — 공통 기능, 요구사항정의서 C4 절) — /api/briefing* · /api/settings/briefing (C4_Briefing_agent/briefing/api.py)
 # 각 기능이 브리핑용으로 내놓은 값(F3 오늘 수업 · F6 마감 · F7 먼저 할 것 · F1 학사 D-3 · F5 오늘 공부 · F8 블록 · F11·F12 마감

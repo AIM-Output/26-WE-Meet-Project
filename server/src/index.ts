@@ -7,10 +7,10 @@ import { download } from './routes/download';
 import { health } from './routes/health';
 import { m } from './routes/m';
 import { phones } from './routes/phones';
-import { teams } from './routes/teams';
+import { purgeRooms, rooms } from './routes/rooms';
 import { users } from './routes/users';
 
-// 유니버스 얇은 서버 — PC 앱 혼자서는 할 수 없는 일만 맡는다(요구사항정의서 G5): 휴대폰에서 보기와 알림(C5), 팀(F16).
+// 유니버스 얇은 서버 — PC 앱 혼자서는 할 수 없는 일만 맡는다(요구사항정의서 G5): 휴대폰에서 보기와 알림(C5), 팀플 방(F16).
 // 새 기능은 routes/ 에 파일을 만들고 아래에 한 줄 붙인다. API 는 /v1 아래에 둔다.
 const app = new Hono<AppEnv>();
 
@@ -32,7 +32,7 @@ app.use('/v1/*', async (c, next) => {
 app.route('/health', health);
 app.route('/download', download);
 app.route('/v1/users', users);
-app.route('/v1/teams', teams);
+app.route('/v1/rooms', rooms);
 app.route('/v1/phones', phones);
 app.route('/v1/m', m);
 
@@ -65,6 +65,9 @@ export default {
   /** 1분마다 (wrangler.jsonc triggers) — 때가 된 휴대폰 알림을 보낸다. */
   async scheduled(controller, env) {
     await ringDue(env, RINGS_PER_MINUTE);
-    if (new Date(controller.scheduledTime).toISOString().slice(11, 16) === PURGE_AT) await purge(env.DB);
+    if (new Date(controller.scheduledTime).toISOString().slice(11, 16) === PURGE_AT) {
+      await purge(env.DB);
+      await purgeRooms(env.DB);
+    }
   },
 } satisfies ExportedHandler<Bindings>;

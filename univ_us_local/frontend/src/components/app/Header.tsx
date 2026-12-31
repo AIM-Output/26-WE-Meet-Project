@@ -135,6 +135,7 @@ const KIND: Record<AppNotification["kind"], Kind> = {
   attendance: { mark: "feature.attendance", label: "출결" },
   exam: { mark: "feature.exams", label: "시험" },
   eclass: { mark: "feature.assignments", label: "E클래스" },
+  team: { mark: "feature.team", label: "팀플" },
   system: { mark: "alert.system", label: "시스템" },
 };
 const ANY_KIND: Kind = { mark: "alert.other", label: "알림" };

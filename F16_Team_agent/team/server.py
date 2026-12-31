@@ -1,0 +1,46 @@
+"""유니버스 서버에 보내는 요청 하나. 답이 오류면 화면에 그대로 보일 문장을 담아 Failed 를 낸다.
+(C5 휴대폰의 server.py 와 같은 일을 한다 — 기능 폴더끼리는 서로 불러 쓰지 않아 따로 둔다.)"""
+from __future__ import annotations
+
+import json
+import ssl
+import urllib.error
+import urllib.request
+from typing import Optional
+
+from . import config as C
+
+
+class Failed(Exception):
+    """code 는 서버가 준 것(room_not_found · room_full · not_host …)이거나 offline · server."""
+
+    def __init__(self, code: str, message: str, status: int = 503) -> None:
+        super().__init__(message)
+        self.code, self.message, self.status = code, message, status
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """OS 신뢰 저장소를 쓴다 — 다른 기능과 같은 처리. truststore 가 없으면 기본값."""
+    try:
+        import truststore
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except Exception:                                     # noqa: BLE001
+        return ssl.create_default_context()
+
+
+def call(method: str, path: str, key: str, body: Optional[dict] = None) -> dict:
+    request = urllib.request.Request(
+        C.SERVER + path, method=method, data=None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "UnivUs"})
+    context = _ssl_context() if C.SERVER.startswith("https:") else None
+    try:
+        with urllib.request.urlopen(request, timeout=C.TIMEOUT, context=context) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        try:
+            error = json.loads(e.read())["error"]
+            raise Failed(str(error["code"]), str(error["message"]), e.code) from None
+        except (ValueError, KeyError, TypeError):         # 서버의 답이 아니다 — 점검 중이거나 하루 한도를 넘었거나, 중간에서 막았다
+            raise Failed("server", "서버가 답하지 않습니다. 잠시 뒤에 다시 해 주세요", 503) from None
+    except (OSError, ValueError) as e:                    # URLError · 시간 초과 · 끊김 · 서버의 답이 아닌 것(와이파이 로그인 화면)
+        raise Failed("offline", "서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요") from e

@@ -42,6 +42,7 @@ LAYOUT: dict[str, tuple[Optional[str], Optional[str]]] = {
     "F9_Chat_agent": ("F9_DATA_DIR", None),
     "F11_Scholarship_agent": ("F11_DATA_DIR", "F11_STATE_DIR"),
     "F12_Activity_agent": ("F12_DATA_DIR", "F12_STATE_DIR"),
+    "F16_Team_agent": ("F16_DATA_DIR", None),
 }
 BROWSERS = "pw-browsers"                                   # Playwright Chromium (첫 실행 때 내려받는다)
 

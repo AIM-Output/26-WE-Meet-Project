@@ -152,7 +152,7 @@ describe('휴대폰 연결', () => {
     expect(res.json.error.code).toBe('too_many_phones');
   });
 
-  it('모두 끊고 지우기 — 익명 사용자까지 사라진다. 팀에 있으면 사용자는 남긴다', async () => {
+  it('모두 끊고 지우기 — 익명 사용자까지 사라진다. 팀플 방에 있으면 사용자는 남긴다', async () => {
     const alone = await registerUser();
     await linkPhone(alone.token);
     await sync(alone.token, { items: [notice('a', { at: minutes(-5) })], data: { schedule: { events: [] } } });
@@ -163,9 +163,15 @@ describe('휴대폰 연결', () => {
     expect((await api('GET', '/v1/users/me', { token: alone.token })).status).toBe(401);
 
     const teamed = await registerUser();
-    await api('POST', '/v1/teams', { token: teamed.token, body: { name: '팀', displayName: '나' } });
+    const tomorrow = new Date(Date.now() + 33 * 3_600_000).toISOString().slice(0, 10); // 한국 날짜로 내일
+    const room = await api('POST', '/v1/rooms', {
+      token: teamed.token,
+      body: { name: '방', dates: [tomorrow], from: 600, to: 720, length: 60, me: { name: '나' } },
+    });
+    expect(room.status).toBe(201);
     await api('DELETE', '/v1/phones', { token: teamed.token });
     expect((await api('GET', '/v1/users/me', { token: teamed.token })).status).toBe(200);
+    expect((await api('GET', '/v1/rooms', { token: teamed.token })).json.rooms).toHaveLength(1);
   });
 
   it('PC 쪽은 토큰, 휴대폰 쪽은 쿠키가 있어야 하고 다른 사이트에서는 바꿀 수 없다', async () => {

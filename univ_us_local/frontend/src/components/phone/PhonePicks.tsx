@@ -6,7 +6,7 @@ import type { PhonePick } from "@/lib/phone";
 // what 은 무엇이 올라가는지 알려 주는 글이다: C5_Phone_agent/phone/picks.py 가 올리는 칸을 늘리면 여기도 고치고 CONSENT_VERSION 을 올린다.
 
 export const PICKS: { key: PhonePick; mark: MarkPath; label: string; what: string }[] = [
-  { key: "schedule", mark: "day.schedule", label: "일정", what: "오늘부터 60일의 수업 시간과 강의실, 내가 넣은 일정과 할 일(메모까지), 캘린더에 넣은 학사일정" },
+  { key: "schedule", mark: "day.schedule", label: "일정", what: "오늘부터 60일의 수업 시간과 강의실, 내가 넣은 일정과 할 일(메모까지), 캘린더에 넣은 학사일정. 팀플 방의 알림(방 이름, 정해진 시간과 장소)도 함께 갑니다" },
   { key: "assignments", mark: "eclass.assignment", label: "과제", what: "과제 · 퀴즈 · 동영상의 이름과 마감, 링크, 제출했는지" },
   { key: "exams", mark: "feature.exams", label: "시험·발표", what: "시험 날짜와 장소, 범위, 공부 진도, 앞으로 2주의 공부 계획" },
   { key: "attendance", mark: "feature.attendance", label: "출결", what: "과목마다 출석 · 결석 · 지각 · 공결 횟수와 더 빠질 수 있는 횟수. 어느 날 빠졌는지는 올리지 않습니다" },

@@ -10,6 +10,7 @@ import { useTerm } from "@/lib/useTerm";
 import { isOpen } from "@/lib/priority";
 import { useAppData } from "@/components/app/AppData";
 import { hm } from "@/lib/exams";
+import { kstToday, teamTile } from "@/lib/team";
 
 // 기능 판 = 메뉴(GNB 대신). 단순 링크가 아니라 숫자가 살아 있는 칸이다(Frontend-Route 3절).
 // 하루에도 몇 번씩 보는 판이라 나타나는 움직임은 두지 않는다.
@@ -37,6 +38,7 @@ export default function FeatureTiles() {
   const brf = status?.briefing; // C4 — 오늘 브리핑 (서버 스냅샷)
   const feedUnread = status?.eclass?.feed?.unread ?? 0; // E클래스 새 공지·자료 (안 읽음)
   const chatSt = status?.chat; // F9 — 대화(내장 모델) 상태
+  const team = status?.team; // F16 — 팀플 방 · 다음에 만날 때
 
   const data = useMemo<Record<string, TileData>>(() => {
     const openList = current.filter(isOpen);
@@ -153,26 +155,29 @@ export default function FeatureTiles() {
                 : chatSt.local.state === "unsupported"
                   ? { value: "—", sub: chatSt.local.message || "이 PC 에서는 쓸 수 없습니다" }
                   : { value: "물어보기", sub: "내장 모델 · 일정 등록 · 조회" },
+      // F16 팀플 — 내가 시간을 낼 방이 먼저, 그다음 다가오는 만남
+      team: teamTile(team, kstToday()),
     };
-  }, [current, why, academicStatus, reviewCount, grad, attd, mats, exams, sch, act, brf, feedUnread, chatSt]);
+  }, [current, why, academicStatus, reviewCount, grad, attd, mats, exams, sch, act, brf, feedUnread, chatSt, team]);
 
   return (
     <section aria-labelledby="features-title">
       <h2 id="features-title" className="sr-only">
         기능
       </h2>
-      {/* 종이 한 장을 네 묶음으로 나눈다 — 묶음 사이 선은 1px 틈으로 비치는 바탕색이다 */}
-      <div className="card grid gap-px overflow-hidden bg-border md:grid-cols-3 xl:grid-cols-5">
+      {/* 종이 한 장을 네 묶음으로 나눈다 — 묶음 사이 선은 1px 틈으로 비치는 바탕색이다.
+          칸이 둘보다 많은 묶음(수업 · 도우미)은 두 칸 폭. 좁을 때는 넓은 묶음이 한 줄, 좁은 두 묶음이 나란히 한 줄 */}
+      <div className="card grid gap-px overflow-hidden bg-border md:grid-cols-2 xl:grid-cols-6">
         {FEATURE_GROUPS.map((g) => {
           const wide = g.items.length > 2;
           return (
-            <div key={g.label} className={`bg-surface p-2 ${wide ? "md:col-span-3 xl:col-span-2" : ""}`}>
+            <div key={g.label} className={`bg-surface p-2 ${wide ? "md:col-span-2" : ""}`}>
               <h3 className="px-3 pt-2 pb-1 text-[13px] font-semibold text-muted">{g.label}</h3>
-              <ul className={`grid grid-cols-2 ${wide ? "md:grid-cols-4 xl:grid-cols-2" : "md:grid-cols-1"}`}>
+              <ul className={`grid grid-cols-2 ${wide ? "md:grid-cols-4 xl:grid-cols-2" : "xl:grid-cols-1"}`}>
                 {g.items.map((f) => {
                   const d = data[f.key];
                   return (
-                    <li key={f.key}>
+                    <li key={f.key} className={f.wide ? "col-span-2" : undefined}>
                       <Link
                         href={f.href}
                         className="flex h-full items-start gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-surface-2"

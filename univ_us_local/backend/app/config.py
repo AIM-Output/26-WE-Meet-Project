@@ -35,6 +35,7 @@ F11_AGENT_DIR = Path(os.environ.get("F11_AGENT_DIR") or PROJECT_ROOT / "F11_Scho
 F12_AGENT_DIR = Path(os.environ.get("F12_AGENT_DIR") or PROJECT_ROOT / "F12_Activity_agent")     # F12 대외활동 (activity.api)
 C4_AGENT_DIR = Path(os.environ.get("C4_AGENT_DIR") or PROJECT_ROOT / "C4_Briefing_agent")        # C4 브리핑 (briefing.api) — 다른 기능을 모은다
 C5_AGENT_DIR = Path(os.environ.get("C5_AGENT_DIR") or PROJECT_ROOT / "C5_Phone_agent")           # C5 휴대폰 (phone.api) — 고른 자료와 알림을 유니버스 서버에 올린다
+F16_AGENT_DIR = Path(os.environ.get("F16_AGENT_DIR") or PROJECT_ROOT / "F16_Team_agent")         # F16 팀플 일정 조율 (team.api) — 방 · 이름표 · 되는 시간을 유니버스 서버에 둔다
 
 FRONTEND_OUT = ROOT / "frontend" / "out"                     # `npm run build` 결과 (정적 export)
 

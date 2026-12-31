@@ -17,7 +17,7 @@ from . import config as C
 
 # 종류 → 딸린 알림(알림 센터의 kind). 화면에 이 순서로 보인다
 PICKS: dict[str, tuple[str, ...]] = {
-    "schedule": ("academic",),
+    "schedule": ("academic", "team"),                     # team = 팀플 방의 알림(F16) — 정해진 시간은 내 일정이 되어 자료에도 들어 있다
     "assignments": ("deadline", "change", "system"),
     "exams": ("exam",),
     "attendance": ("attendance",),

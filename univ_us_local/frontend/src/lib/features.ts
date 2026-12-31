@@ -11,12 +11,15 @@ export type FeatureKey =
   | "scholarships"
   | "opportunities"
   | "briefing"
-  | "chat";
+  | "chat"
+  | "team";
 
 export interface Feature {
   key: FeatureKey;
   label: string;
   href: string;
+  /** 판에서 두 칸 폭 — 묶음의 칸 수가 홀수일 때 마지막 칸이 줄을 채운다 */
+  wide?: boolean;
 }
 
 /** 기능 판의 네 묶음 — 묶음 순서·묶음 안 순서가 그대로 판의 순서다 (2026-12-27) */
@@ -39,7 +42,6 @@ export const FEATURE_GROUPS: { label: string; items: Feature[] }[] = [
   },
   {
     // 2026-10-09 '기회'(F11~13 한 화면)를 나눴다 — 장학(F11)은 /scholarships, 대외활동·사업단(F12·F13)은 /opportunities.
-    // 팀플(F16, /team) 자리에 대외활동을 둔다(10칸 배치 유지). /team 화면은 남아 있고 판에서만 빠졌다.
     label: "기회",
     items: [
       { key: "scholarships", label: "장학", href: "/scholarships" },
@@ -51,6 +53,7 @@ export const FEATURE_GROUPS: { label: string; items: Feature[] }[] = [
     items: [
       { key: "briefing", label: "브리핑", href: "/briefing" }, // 공통 기능 (계획서의 F10 아침 브리핑)
       { key: "chat", label: "대화", href: "/chat" },
+      { key: "team", label: "팀플", href: "/team", wide: true }, // F16 — 2026-12-31 판에 돌아왔다(팀원들과 만날 시간 맞추기)
     ],
   },
 ];

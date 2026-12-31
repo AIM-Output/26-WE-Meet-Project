@@ -1,337 +1,250 @@
 "use client";
 
-import { useState } from "react";
-import { CheckSquareIcon, CopyIcon, InfoIcon, StarIcon, WifiSlashIcon } from "@/components/ui/icons";
+import { useCallback, useState } from "react";
+import { CalendarCheckIcon, CloudArrowUpIcon, PlusIcon, SignInIcon } from "@/components/ui/icons";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
+import { Chip, StatusBadge } from "@/components/ui/Chip";
+import { Banner, ErrorPanel, SkeletonCards } from "@/components/ui/Feedback";
 import { Page, PageHeader, Section } from "@/components/ui/Layout";
-import { Tabs } from "@/components/ui/Tabs";
-import { Banner, DemoNotice } from "@/components/ui/Feedback";
-import { Chip, DdayChip, StatusBadge } from "@/components/ui/Chip";
-import { Modal } from "@/components/ui/Modal";
-import { ProgressBar } from "@/components/ui/Progress";
-import { WeekGrid } from "@/components/ui/WeekGrid";
 import { useToast } from "@/components/ui/Toast";
+import { useAppData } from "@/components/app/AppData";
+import { AskModal } from "@/components/team/RoomDialogs";
+import { JoinRoomModal, NewRoomModal, say } from "@/components/team/RoomForms";
+import { RoomScreen } from "@/components/team/RoomScreen";
+import { TeamFacts, TeamWarning } from "@/components/team/TeamFacts";
+import { usePolling } from "@/components/team/usePolling";
+import { api } from "@/lib/api";
+import { clock, datesLabel, lengthLabel, roomState, whenLabel, type Clock, type RoomBrief, type RoomView, type TeamView } from "@/lib/team";
 import { closeQuery, navigateQuery, useQueryParam, useQueryValue } from "@/lib/useQueryState";
-import { demoBusy, demoCandidates, demoPoll, demoTeam, demoTeamTasks, TEAM_DAYS, TEAM_HOURS, type Vote } from "@/lib/demo";
-import { parseLocal } from "@/lib/dates";
 
-// /team — 일정 조율 / 할 일 / 팀원 (Frontend-Route 18절). 서버가 필요한 첫 화면 — 실패를 이 화면 안에 가둔다.
-// '정보 없음'을 가능으로 세지 않는다.
+// /team — 팀플: 팀원들과 만날 시간 맞추기 (Frontend-Route 18절).
+//   /team             들어 있는 방 목록 · 방 만들기(?new=1) · 초대 코드로 들어가기(?join=1)
+//   /team?room=<id>   방 하나 — 시간 칸 · 추천 시간 · 팀원 (components/team/RoomScreen)
+// 방과 되는 시간은 유니버스 서버에 있다. 방에 들어가기 전에는 서버에 아무것도 보내지 않는다.
 
-const TABS = ["schedule", "tasks", "members"] as const;
-const initials = (n: string) => n.slice(0, 1);
+const OPEN = ["", "1"] as const;
 
 export default function TeamPage() {
   const toast = useToast();
-  const [tab, setTab] = useQueryParam("tab", "schedule", TABS);
-  const [offline, setOffline] = useState(false);
-  const t = demoTeam;
+  const roomId = useQueryValue("room");
+  const [team, setTeam] = useState<TeamView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [seed, setSeed] = useState<RoomView | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setTeam(await api.team());
+      setError(null);
+    } catch (e) {
+      setError(say(e));
+    }
+    return true;
+  }, []);
+
+  /** 방을 만들었거나 들어갔다 — 그 방으로. 창을 연 자리를 방 주소로 바꿔 뒤로 가면 목록이다 */
+  const enter = (view: RoomView) => {
+    setSeed(view);
+    navigateQuery({ new: null, join: null, do: null, room: view.room.id }, "replace");
+  };
+  const exit = (message?: string, next?: TeamView) => {
+    if (next) setTeam(next);
+    if (message) toast(message, { tone: "success" });
+    // 방 안의 창(?do=)을 연 채로 방이 없어졌으면(방 닫기) 뒤로 가도 그 방이다 — 주소에서 방을 뺀다
+    if (new URLSearchParams(window.location.search).has("do")) navigateQuery({ room: null, do: null }, "replace");
+    else closeQuery(["room"]);
+  };
+
+  if (roomId) return <RoomScreen key={roomId} id={roomId} seed={seed?.room.id === roomId ? seed : null} onExit={exit} />;
+  return <TeamList team={team} error={error} load={load} setTeam={setTeam} onEnter={enter} />;
+}
+
+function TeamList({
+  team,
+  error,
+  load,
+  setTeam,
+  onEnter,
+}: {
+  team: TeamView | null;
+  error: string | null;
+  load: () => Promise<boolean>;
+  setTeam: (team: TeamView) => void;
+  onEnter: (view: RoomView) => void;
+}) {
+  const toast = useToast();
+  const { refresh: reloadCalendar } = useAppData();
+  const [isNew, setNew] = useQueryParam("new", "", OPEN);
+  const [isJoin, setJoin] = useQueryParam("join", "", OPEN);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  usePolling(load, 30_000);
+
+  const entered = (view: RoomView) => {
+    void reloadCalendar(); // 이미 만날 시간이 정해진 방에 들어가면 그 일정이 바로 캘린더에 들어간다
+    onEnter(view);
+  };
+  const forget = async () => {
+    setBusy(true);
+    try {
+      setTeam(await api.forgetTeam());
+      toast("서버에서 내 것을 모두 지웠습니다", { tone: "success" });
+    } catch (e) {
+      toast(`지우지 못했습니다: ${say(e)}`, { tone: "error" });
+    }
+    setBusy(false);
+    setAsking(false);
+  };
 
   return (
-    <Page wide>
+    <Page>
       <PageHeader
         icon={<CategoryIcon of="feature.team" />}
-        title={t.name}
-        subtitle="팀플 일정 조율"
+        title="팀플"
+        subtitle="팀원들과 만날 시간을 한 번에 맞춥니다"
         actions={
-          <>
-            <select className="field field-sm w-auto" aria-label="팀 선택" defaultValue={t.id}>
-              <option value={t.id}>{t.name}</option>
-            </select>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(`${window.location.origin}/team?join=${t.code}`);
-                  toast(`초대 링크를 복사했습니다 · 코드 ${t.code}`, { tone: "success" });
-                } catch {
-                  toast(`초대 코드: ${t.code}`);
-                }
-              }}
-            >
-              <CopyIcon aria-hidden />
-              초대 링크 복사
-            </button>
-          </>
+          // 방이 아직 없으면 같은 버튼이 아래 안내에 있다
+          !!team?.rooms.length && (
+            <>
+              <button type="button" className="btn btn-sm" onClick={() => setJoin("1", "push")}>
+                <SignInIcon aria-hidden />
+                초대 코드로 들어가기
+              </button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setNew("1", "push")}>
+                <PlusIcon aria-hidden />
+                방 만들기
+              </button>
+            </>
+          )
         }
       />
-      <div className="mb-5 space-y-3">
-        {/* 공유 고지 — 접히지 않는다 */}
-        <div className="flex gap-3 rounded-xl border border-primary-soft-2 bg-primary-soft px-4 py-3 text-[14px] text-primary">
-          <InfoIcon className="mt-0.5 size-4 flex-none" aria-hidden />
-          <p>
-            <b>공유되는 것:</b> 바쁜 시간대(시각만) · 표시 이름 · 팀 할 일
-            <br />
-            <b>공유되지 않는 것:</b> 일정 제목 · 과목명 · 성적 · 이름 · 학번
-          </p>
+
+      {!team ? (
+        error ? (
+          <ErrorPanel message={`팀플을 불러오지 못했습니다 — ${error}`} onRetry={() => void load()} />
+        ) : (
+          <SkeletonCards count={2} className="md:grid-cols-2" />
+        )
+      ) : (
+        <div className="space-y-5">
+          {(team.error || error) && <Banner tone="warn">{team.error ?? error}. 마지막으로 확인한 내용을 보여 줍니다</Banner>}
+
+          {team.rooms.length ? (
+            <ul className="grid gap-3 md:grid-cols-2">
+              {team.rooms.map((room) => (
+                <li key={room.id}>
+                  <RoomCard room={room} now={team.now} onOpen={() => navigateQuery({ room: room.id }, "push")} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Intro onNew={() => setNew("1", "push")} onJoin={() => setJoin("1", "push")} />
+          )}
+
+          <Section title="서버에 올라가는 것" icon={<CloudArrowUpIcon aria-hidden />}>
+            <div className="space-y-4">
+              <TeamWarning />
+              <TeamFacts />
+              {team.consented && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-4">
+                  <div className="min-w-[220px] flex-1">
+                    <p className="text-[14px] font-semibold">서버에서 내 것 모두 지우기</p>
+                    <p className="text-[13px] text-muted">들어 있는 모든 방에서 나가고, 서버에 올린 이름표와 되는 시간을 지웁니다. 캘린더에 넣은 일정은 그대로 남습니다.</p>
+                  </div>
+                  <button type="button" className="btn btn-danger btn-sm" onClick={() => setAsking(true)}>
+                    모두 지우기
+                  </button>
+                </div>
+              )}
+            </div>
+          </Section>
         </div>
-        <DemoNotice what="팀플은" />
-        {offline && (
-          <Banner
-            tone="danger"
-            icon={<WifiSlashIcon aria-hidden />}
-            action={
-              <button type="button" className="btn btn-sm" onClick={() => setOffline(false)}>
-                다시 시도
-              </button>
-            }
-          >
-            팀 기능은 인터넷 연결이 필요합니다 — 다른 화면은 그대로 쓸 수 있습니다
-          </Banner>
-        )}
-      </div>
-      <Tabs
-        className="mb-5"
-        label="팀 보기"
-        value={tab}
-        onChange={(x) => setTab(x)}
-        items={[
-          { key: "schedule", label: "일정 조율" },
-          { key: "tasks", label: "할 일", count: demoTeamTasks.filter((x) => !x.done).length },
-          { key: "members", label: "팀원", count: t.members.length },
-        ]}
-      />
-      {tab === "schedule" && <Schedule />}
-      {tab === "tasks" && <Tasks />}
-      {tab === "members" && <Members onLeave={() => toast("팀플은 아직 준비 중이라 팀을 나갈 수 없습니다", { tone: "error" })} />}
-      <PollPanel />
+      )}
+
+      {team && <NewRoomModal open={isNew === "1"} team={team} onClose={() => closeQuery(["new"])} onDone={entered} />}
+      {team && <JoinRoomModal open={isJoin === "1"} team={team} onClose={() => closeQuery(["join"])} onDone={entered} />}
+      <AskModal open={asking} title="서버에서 내 것을 모두 지울까요?" action="모두 지우기" busy={busy} onClose={() => setAsking(false)} onYes={() => void forget()}>
+        {team?.rooms.length ? `방 ${team.rooms.length}개에서 나가고, ` : ""}서버에 올린 이름표와 되는 시간이 지워집니다. 내가 방장인 방은 가장 먼저 들어온 사람에게 넘어가고, 혼자 있는 방은 없어집니다. 되돌릴 수 없습니다.
+      </AskModal>
     </Page>
   );
 }
 
-function Schedule() {
-  const stale = demoTeam.members.filter((m) => m.stale || !m.sharing).length;
-  const total = demoTeam.members.length;
-  const best = (d: number, h: number) => demoCandidates.find((c) => c.day === d && c.hour === h);
+function RoomCard({ room, now, onOpen }: { room: RoomBrief; now: Clock; onOpen: () => void }) {
+  const state = roomState(room, now);
+  const c = room.confirmed;
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-      <Section title="바쁜 시간 겹쳐 보기" action={<span className="text-[12px] text-faint">진할수록 바쁜 사람이 많음 · 이름·제목 없음</span>}>
-        <div className="mb-3 flex flex-wrap items-center gap-2 text-[13px]">
-          <select className="field field-sm w-auto" aria-label="길이" defaultValue="1">
-            <option value="1">1시간</option>
-            <option value="2">2시간</option>
-          </select>
-          <select className="field field-sm w-auto" aria-label="기간" defaultValue="7">
-            <option value="7">다음 7일</option>
-          </select>
-          <select className="field field-sm w-auto" aria-label="시간대" defaultValue="a">
-            <option value="a">평일 09~22시</option>
-          </select>
-          <button type="button" className="btn btn-primary btn-sm">
-            찾기
-          </button>
-        </div>
-        {stale > 0 && (
-          <Banner tone="warn" className="mb-3">
-            {stale}명의 정보가 오래되었거나 없어 정확하지 않을 수 있습니다
-          </Banner>
+    <button type="button" className="card card-hover flex h-full w-full flex-col gap-1 p-4 text-left" onClick={onOpen}>
+      <span className="flex items-start gap-2">
+        <span className="min-w-0 flex-1 truncate text-[16px] font-bold tracking-tight">{room.name}</span>
+        {state === "confirmed" ? (
+          <StatusBadge tone="primary">확정</StatusBadge>
+        ) : state === "mine" ? (
+          <StatusBadge tone="warn">내 시간을 내 주세요</StatusBadge>
+        ) : state === "all" ? (
+          <StatusBadge tone="ok">모두 냈습니다</StatusBadge>
+        ) : state === "waiting" ? (
+          <Chip tone="neutral" square>
+            {room.members}명 중 {room.answered}명 냄
+          </Chip>
+        ) : (
+          <Chip tone="neutral" square>
+            {state === "done" ? "만남이 끝남" : "후보 날짜가 지남"}
+          </Chip>
         )}
-        <WeekGrid
-          caption="팀원 바쁜 시간 히트맵"
-          days={TEAM_DAYS}
-          hours={TEAM_HOURS}
-          cellHeight={24}
-          renderCell={(d, hi) => {
-            const n = demoBusy[d][TEAM_HOURS.indexOf(hi as (typeof TEAM_HOURS)[number])];
-            const c = best(d, hi);
-            return (
-              <div
-                className="relative grid h-full place-items-center rounded"
-                style={{ background: n === 0 ? "var(--surface-2)" : `color-mix(in oklab, var(--primary) ${Math.round((n / total) * 85) + 8}%, var(--surface))` }}
-                title={`${TEAM_DAYS[d]} ${hi}시 — ${n}명 바쁨`}
-                aria-label={`${TEAM_DAYS[d]} ${hi}시 ${n}명 바쁨${c ? ", 후보" : ""}`}
-              >
-                {c && <StarIcon weight="fill" className="size-3.5 text-accent" aria-hidden />}
-              </div>
-            );
-          }}
-        />
-      </Section>
-      <Section title="후보">
-        <ul className="space-y-2">
-          {demoCandidates.map((c) => (
-            <li key={c.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${c.best ? "border-primary bg-primary-soft/40" : "border-border"}`}>
-              {c.best && <StarIcon weight="fill" className="size-4 text-accent" aria-label="최선" />}
-              <span className="min-w-0 flex-1">
-                <span className="num block text-[14px] font-semibold">{c.label}</span>
-                <span className="text-[13px] text-muted">{c.note}</span>
-              </span>
-              <span className="num text-[13px] font-bold">
-                {c.available}/{c.total}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-3 flex justify-end">
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => navigateQuery({ poll: demoPoll.id }, "push")}>
-            <CheckSquareIcon aria-hidden />
-            투표 열기
-          </button>
-        </div>
-      </Section>
-    </div>
-  );
-}
-
-function PollPanel() {
-  const poll = useQueryValue("poll");
-  const toast = useToast();
-  const [mine, setMine] = useState<Vote[]>(demoPoll.votes.m1);
-  const members = demoTeam.members;
-  const votes: Record<string, Vote[]> = { ...demoPoll.votes, m1: mine };
-  const POINT: Record<string, number> = { 가능: 2, 어려움: 1, 불가: 0 };
-  const score = demoPoll.options.map((_, i) => members.reduce((s, m) => s + (POINT[votes[m.id]?.[i] ?? ""] ?? 0), 0));
-  const notVoted = members.filter((m) => (votes[m.id] ?? []).every((v) => v === null));
-  const cell = (v: Vote) =>
-    v === "가능" ? <StatusBadge tone="ok">가능</StatusBadge> : v === "어려움" ? <StatusBadge tone="warn">어려움</StatusBadge> : v === "불가" ? <StatusBadge tone="danger">불가</StatusBadge> : <span className="text-faint">—</span>;
-  return (
-    <Modal open={!!poll} onClose={() => closeQuery(["poll"])} size="lg" title={`회의 시간 투표 · ${demoPoll.closes} 마감`}>
-      <div className="overflow-x-auto pt-1">
-        <table className="w-full min-w-[520px] text-[14px]">
-          <thead>
-            <tr className="text-left text-[12px] text-muted">
-              <th className="py-2 pr-2 font-semibold">팀원</th>
-              {demoPoll.options.map((o) => (
-                <th key={o} className="num px-2 py-2 font-semibold">
-                  {o}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {members.map((m) => (
-              <tr key={m.id} className={m.me ? "bg-primary-soft/40" : ""}>
-                <td className="py-2 pr-2 font-semibold">{m.me ? "나" : m.name}</td>
-                {demoPoll.options.map((o, i) => (
-                  <td key={o} className="px-2 py-2">
-                    {m.me ? (
-                      <select
-                        className="field field-sm w-auto"
-                        aria-label={`${o} 내 투표`}
-                        value={mine[i] ?? ""}
-                        onChange={(e) => setMine((xs) => xs.map((x, j) => (j === i ? ((e.target.value || null) as Vote) : x)))}
-                      >
-                        <option value="">선택</option>
-                        <option>가능</option>
-                        <option>어려움</option>
-                        <option>불가</option>
-                      </select>
-                    ) : (
-                      cell(votes[m.id]?.[i] ?? null)
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))}
-            <tr className="font-bold">
-              <td className="py-2 pr-2">점수</td>
-              {score.map((s, i) => (
-                <td key={i} className="num px-2 py-2">
-                  {s}
-                </td>
-              ))}
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-        <span className="text-[13px] text-muted">
-          {notVoted.length}명 미투표 — {notVoted.map((m) => (m.me ? "(나)" : m.name)).join(", ")}
+      </span>
+      <span className="num text-[13px] text-muted">
+        {datesLabel(room.dates)} · {clock(room.from)}–{clock(room.to)} · {lengthLabel(room.length)} 만남
+      </span>
+      {c ? (
+        <span className="mt-2 flex items-start gap-1.5 text-[14px] font-semibold text-primary">
+          <CalendarCheckIcon className="mt-0.5 size-4 flex-none" aria-hidden />
+          <span className="min-w-0">
+            <span className="num">{whenLabel(c.date, c.start, c.length)}</span>
+            {c.place ? ` · ${c.place}` : ""}
+          </span>
         </span>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm ml-auto"
-          onClick={() => {
-            closeQuery(["poll"]);
-            toast("10/1(목) 14:00 회의를 확정했습니다 — 전원 캘린더에 들어갑니다 (예시)", { tone: "success" });
-          }}
-        >
-          확정 (팀장)
-        </button>
-      </div>
-    </Modal>
+      ) : (
+        <span className="mt-2 text-[14px] text-muted">{room.members === 1 ? "아직 혼자입니다 — 초대 코드를 보내 보세요" : `${room.members}명 중 ${room.answered}명이 되는 시간을 냈습니다`}</span>
+      )}
+      <span className="mt-auto pt-1 text-[12px] text-faint">
+        팀원 {room.members}명{room.isHost ? " · 내가 방장" : ""}
+      </span>
+    </button>
   );
 }
 
-function Tasks() {
-  const [tasks, setTasks] = useState(demoTeamTasks);
-  const done = tasks.filter((t) => t.done).length;
-  const name = (id: string) => demoTeam.members.find((m) => m.id === id);
-  return (
-    <div className="space-y-4">
-      <Section>
-        <p className="num mb-2 text-[14px] font-semibold">
-          {tasks.length}건 중 {done}건 완료
-        </p>
-        <ProgressBar value={done} max={tasks.length} tone="ok" label="팀 할 일 진행" />
-      </Section>
-      <ul className="overflow-hidden rounded-xl border border-border bg-surface">
-        {tasks.map((t) => {
-          const overdue = !t.done && t.due < new Date().toISOString().slice(0, 10);
-          const mineTask = t.owners.includes("m1");
-          return (
-            <li key={t.id} className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3 last:border-b-0">
-              <input
-                type="checkbox"
-                className="size-4 accent-[var(--primary)]"
-                checked={t.done}
-                aria-label={`${t.title} 완료`}
-                onChange={(e) => setTasks((xs) => xs.map((x) => (x.id === t.id ? { ...x, done: e.target.checked } : x)))}
-              />
-              <span className={`min-w-0 flex-1 text-[14px] font-medium ${t.done ? "text-faint line-through" : ""}`}>
-                {t.title}
-                {"doneBy" in t && t.done && t.doneBy && <span className="ml-2 text-[12px] font-normal text-faint">{t.doneBy}이 {t.doneAt} 완료</span>}
-              </span>
-              {mineTask && <Chip tone="primary">나</Chip>}
-              <span className="flex -space-x-1.5">
-                {t.owners.map((o) => (
-                  <span key={o} className="grid size-7 place-items-center rounded-full border-2 border-surface bg-surface-3 text-[12px] font-bold" title={name(o)?.name}>
-                    {initials(name(o)?.name ?? "?")}
-                  </span>
-                ))}
-              </span>
-              {overdue ? <span className="text-[12px] font-semibold text-danger-text">마감 지남 · {name(t.owners[0])?.name}</span> : <DdayChip date={parseLocal(t.due)} done={t.done} />}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
+const STEPS = [
+  ["방을 만들고 초대 코드를 보냅니다", "후보 날짜와 하루의 시간대를 정하면 초대 코드가 나옵니다. 단체방에 붙여 넣으면 됩니다."],
+  ["저마다 되는 시간을 칠합니다", "내 수업과 일정이 없는 시간을 한 번에 채울 수도 있습니다. 일정의 내용은 서버에 올라가지 않습니다."],
+  ["겹치는 시간을 골라 확정합니다", "여럿이 함께 되는 때를 꼽아 줍니다. 방장이 확정하면 저마다의 캘린더에 일정으로 들어갑니다."],
+] as const;
 
-function Members({ onLeave }: { onLeave: () => void }) {
+/** 아직 방이 없을 때 — 어떻게 쓰는지 */
+function Intro({ onNew, onJoin }: { onNew: () => void; onJoin: () => void }) {
   return (
-    <div className="space-y-4">
-      <ul className="overflow-hidden rounded-xl border border-border bg-surface">
-        {demoTeam.members.map((m) => (
-          <li key={m.id} className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3 last:border-b-0">
-            <span className="grid size-9 place-items-center rounded-full bg-primary-soft text-[14px] font-bold text-primary">{initials(m.name)}</span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[14px] font-semibold">
-                {m.name}
-                {m.me && " (나)"}
-              </span>
-              <span className="text-[12px] text-muted">
-                {m.role} · 마지막 갱신 {m.updated}
-              </span>
-            </span>
-            {m.stale && <StatusBadge tone="warn">정보 오래됨</StatusBadge>}
-            {!m.sharing && <StatusBadge tone="neutral">공유 안 함</StatusBadge>}
+    <section className="card p-5 md:p-6" aria-labelledby="team-intro">
+      <h2 id="team-intro" className="text-[17px] font-bold tracking-tight">
+        단체방에서 “언제 돼?”를 묻는 대신
+      </h2>
+      <ol className="mt-4 grid gap-x-6 gap-y-4 md:grid-cols-3">
+        {STEPS.map(([title, text], i) => (
+          <li key={title} className="border-t-2 border-primary-soft-2 pt-3">
+            <p className="num text-[13px] font-bold text-primary">{i + 1}</p>
+            <p className="mt-0.5 text-[15px] font-bold tracking-tight">{title}</p>
+            <p className="mt-1 text-[13px] text-muted">{text}</p>
           </li>
         ))}
-      </ul>
-      <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn btn-sm">
-          공유 일시 중지
+      </ol>
+      <div className="mt-5 flex flex-wrap gap-2">
+        <button type="button" className="btn btn-primary" onClick={onNew}>
+          <PlusIcon aria-hidden />
+          방 만들기
         </button>
-        <button type="button" className="btn btn-sm">
-          복구 코드 재발급
-        </button>
-        <button type="button" className="btn btn-danger btn-sm" onClick={onLeave}>
-          팀 나가기 (내 공유 데이터 즉시 삭제)
+        <button type="button" className="btn" onClick={onJoin}>
+          <SignInIcon aria-hidden />
+          초대 코드로 들어가기
         </button>
       </div>
-    </div>
+    </section>
   );
 }

@@ -44,18 +44,6 @@ export function Banner({
   );
 }
 
-/** 예시 내용 표시 — 아직 만드는 중인 화면. what 은 조사까지("팀플은") */
-export function DemoNotice({ what = "이 화면은" }: { what?: string }) {
-  return (
-    <p className="flex items-center gap-2 rounded-lg border border-dashed border-border-strong px-3 py-2 text-[13px] text-muted">
-      <InfoIcon className="size-4 flex-none text-faint" aria-hidden />
-      <span>
-        <b className="font-semibold text-text">예시 화면</b> — {what} 아직 준비 중이라 보기용 내용을 보여 줍니다.
-      </span>
-    </p>
-  );
-}
-
 export type SyncTone = "ok" | "running" | "retry" | "login" | "partial" | "failed";
 
 /** 동기화 상태 띠 — 정상(숨김) / 진행 중 / 로그인·일부 확인(노랑) / 실패(빨강) */
