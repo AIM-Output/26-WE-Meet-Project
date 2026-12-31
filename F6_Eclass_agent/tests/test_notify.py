@@ -3,7 +3,9 @@ from datetime import datetime
 
 from conftest import NOW, FakePush, assign, write_data
 
+from eclass import config as C
 from eclass import notify, reconcile, service
+from eclass import runs as R
 
 
 def test_fire_times_rules():
@@ -137,3 +139,21 @@ def test_new_bundle_skips_items_already_done_or_past(db):
 def test_when_text_midnight():
     assert notify._when(datetime(2026, 10, 5, 0, 0)) == "10/4(일) 24:00"
     assert notify._when(datetime(2026, 10, 4, 23, 59)) == "10/4(일) 23:59"
+
+
+def test_long_outage_is_told_once(db, state, monkeypatch):
+    """실행 이력은 최근 것만 남는다 — 오래 실패하면 '첫 실패'가 계속 뒤로 밀려, 수집할 때마다 같은 알림이 새 알림으로 울렸다 (2026-12-31)."""
+    monkeypatch.setattr(C, "RUNS_KEEP", 40)
+    p = FakePush()
+
+    def fail(n, first=0):
+        for i in range(first, first + n):
+            R.append_run(_run(f"2026-10-{1 + i // 6:02d}T{i % 6 * 4:02d}:00:00", 2, error="로그인이 풀렸습니다"))
+            notify.deliver(db, p, NOW)
+    R.append_run(_run("2026-09-30T20:00:00", 0))
+    fail(100)
+    assert sorted(k.split(":")[1] for k in p.rows) == ["login", "streak"]
+    R.append_run(_run("2026-10-17T16:00:00", 0))
+    notify.deliver(db, p, NOW)
+    fail(1, first=101)
+    assert len(p.rows) == 3                                      # 다시 되다가 또 풀리면 새로 알린다

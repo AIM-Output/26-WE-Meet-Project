@@ -290,3 +290,55 @@ def test_updated_at_moves_only_when_something_changed(db):
     stamp = store.updated_at(db)
     catalog.scan(db)
     assert store.updated_at(db) == stamp                         # 화면이 공연히 다시 부르지 않게
+
+
+# ---------------------------------------------------------------- 목록을 못 읽은 때 · 다시 세기 (2026-12-31)
+
+def test_unreadable_manifest_keeps_everything_as_it_was(db):
+    """수집기가 목록 파일을 바꿔 쓰는 순간이거나 파일이 깨졌을 때 — 예전에는 모든 자료가 'e클래스에서 내려감'이 되고 지우기 버튼까지 생겨,
+    목록이 다시 바뀔 때까지(몇 시간) 그대로였다."""
+    catalog.ensure_scan(db)
+    before = [tuple(r) for r in store.all_rows(db)]
+    good = C.ECLASS_MANIFEST.read_bytes()
+    for bad in (good[: len(good) // 2], b"", b"[]"):
+        C.ECLASS_MANIFEST.write_bytes(bad)
+        s = catalog.ensure_scan(db)
+        assert (s["detached"], s["changed"], s["removed"]) == (0, 0, 0)
+        assert [tuple(r) for r in store.all_rows(db)] == before
+    C.ECLASS_MANIFEST.write_bytes(good)
+    assert catalog.ensure_scan(db)["skipped"] is False           # 못 읽은 것은 '훑었다'고 적지 않았다 — 다음에 물을 때 다시 훑는다
+    assert catalog.ensure_scan(db)["skipped"] is True
+
+
+def test_upload_still_works_while_the_manifest_is_unreadable(db):
+    catalog.ensure_scan(db)
+    C.ECLASS_MANIFEST.write_bytes(b"{")
+    dest = C.UPLOAD_DIR / "100" / "보충.pdf"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(make_pdf(3))
+    catalog.scan(db)
+    rows = {r["title"]: r for r in store.all_rows(db)}
+    assert rows["보충.pdf"]["pages"] == 3 and len(rows) == 5 and not any(r["detached"] for r in rows.values())
+
+
+def test_half_uploaded_file_is_not_a_material(db):
+    """올리는 중인 파일은 목록에 넣지 않는다 — 조각이 올 때마다 목록 전체를 다시 훑지도 않는다."""
+    catalog.ensure_scan(db)
+    part = C.UPLOAD_DIR / "100" / "보충.pdf.part"
+    part.parent.mkdir(parents=True, exist_ok=True)
+    part.write_bytes(make_pdf(3)[:50])
+    assert catalog.ensure_scan(db)["skipped"] is True
+    catalog.scan(db)
+    assert len(store.all_rows(db)) == 4
+
+
+def test_new_scan_version_counts_pdf_pages_again(db):
+    """쪽수 세는 법을 고친 뒤 첫 실행 — 파일이 그대로여도 PDF 는 한 번 다시 읽는다."""
+    catalog.ensure_scan(db)
+    db.execute("UPDATE materials SET pages = 40 WHERE ext IN ('.pdf', '.pptx')")
+    store.set_meta(db, scan_version="2")
+    s = catalog.ensure_scan(db)
+    pages = {r["title"]: r["pages"] for r in store.all_rows(db)}
+    assert (pages["os01_orientation.pdf"], pages["3주차 보충.pdf"], pages["Week1.pptx"]) == (18, 7, 40)
+    assert (s["reread"], s["changed"]) == (2, 2)
+    assert catalog.scan(db)["reread"] == 0

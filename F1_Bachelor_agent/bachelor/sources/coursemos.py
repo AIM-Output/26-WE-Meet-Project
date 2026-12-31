@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 from urllib.parse import urljoin, urlparse
 
-from .base import FormatChanged, Http, Post, finish, recent
+from .base import FormatChanged, Http, Post, check_opened, finish, list_page, recent
 from .jnu_board import is_academic
 
 _NOTICE = re.compile(r"""href=["']([^"']*?(/[a-z]{2}/[\w/-]*?notice))["'][^>]*>\s*([^<]{1,20}?)\s*<""")
@@ -44,11 +44,14 @@ def list_posts(cfg: dict, http: Http, pages: int) -> list[Post]:
     posts: dict[str, Post] = {}
     path = cfg["path"]
     for page in range(1, pages + 1):
-        soup = http.soup(f"{cfg['base']}{path}?p={page}")
+        soup = list_page(http, f"{cfg['base']}{path}?p={page}", page)
+        if soup is None:
+            break
         if page == 1 and not soup.select_one("ul[data-role=table]"):
             raise FormatChanged(f"게시판 목록(ul[data-role=table])을 찾지 못했습니다: {path}")
         found = 0
-        for li in soup.select("ul[data-role=table] li.tbody"):
+        rows = soup.select("ul[data-role=table] li.tbody")
+        for li in rows:
             a = li.select_one("span.title a[href]") or li.select_one("a[href*='/view/']")
             m = re.search(r"/view/(\d+)", a["href"]) if a else None
             if not m:
@@ -61,6 +64,8 @@ def list_posts(cfg: dict, http: Http, pages: int) -> list[Post]:
                 posted_at=_ymd(t.get("datetime") if t else li.get_text(" ", strip=True)),
                 writer=w.get_text(" ", strip=True) if w else None, pinned="notice" in (li.get("class") or [])))
             found += 1
+        if page == 1 and not found and any(li.select_one("a[href]") for li in rows):
+            raise FormatChanged("게시판 목록은 열렸는데 글을 하나도 읽지 못했습니다")
         if found == 0:
             break
     return list(posts.values())
@@ -69,6 +74,7 @@ def list_posts(cfg: dict, http: Http, pages: int) -> list[Post]:
 def fetch_detail(post: Post, http: Http, cfg: Optional[dict] = None) -> Post:
     soup = http.soup(post.url)
     body = soup.select_one("article") or soup.select_one(".content")
+    check_opened(body)
     if soup.title:
         t = re.sub(r"\s+", " ", soup.title.get_text(" ", strip=True)).rsplit(" - ", 1)[0].strip()
         if t and t not in ("공지사항", "학부 공지사항", "공지", "게시판"):

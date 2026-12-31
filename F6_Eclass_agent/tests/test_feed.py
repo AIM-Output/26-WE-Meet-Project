@@ -101,3 +101,70 @@ def test_unknown_activity_attachment_skipped_with_mac_paths(db):
                                     "course": COURSES[0]["name"], "course_id": COURSES[0]["id"], "activity": sub}
     C.MANIFEST_FILE.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
     assert [r["title"] for r in feed.incoming().values() if r["kind"] == "material"] == ["week1.pdf"]
+
+
+# ---------------------------------------------------------------- 첫 수집 (2026-12-31)
+
+def posts(n):
+    return [(str(i), "공지사항 게시판", f"글 {i}", "본문") for i in range(n)]
+
+
+def test_posts_that_arrive_during_the_first_sync_are_not_news(db):
+    """앱은 첫 수집이 도는 중에도 계속 묻는다 — 그때까지 받은 몇 건만 기준선이 되고, 뒤이어 받은 옛 글이 한 건씩 알림으로 쏟아졌다."""
+    p = FakePush()
+    for n in (1, 4, 9):
+        write_manifest(posts(n))
+        assert feed.sync(db, NOW, complete=False)["new"] == 0
+        assert feed.deliver(db, p, NOW) == 0
+    write_manifest(posts(12))
+    r = feed.sync(db, NOW)                                       # 수집이 끝까지 돌았다
+    assert (r["new"], r["baseline"]) == (0, 3) and feed.summary(db, NOW)["unread"] == 0
+    write_manifest(posts(13))
+    assert feed.sync(db, LATER, complete=False)["new"] == 1      # 그 뒤에 올라온 글은 새 글이다
+    assert feed.deliver(db, p, LATER) == 1 and len(p.rows) == 1
+
+
+def test_first_sync_that_was_cut_and_finished_later(db):
+    """반쯤에서 끊긴 첫 수집(연결 끊김 · 앱을 끔) — 화면이 그만큼만 보고, 다음 수집이 나머지를 마저 받는다."""
+    p = FakePush()
+    write_manifest(posts(5))
+    feed.sync(db, NOW, complete=False)
+    write_manifest(posts(40))
+    r = feed.sync(db, LATER)
+    assert (r["new"], r["baseline"]) == (0, 35)
+    assert feed.deliver(db, p, LATER) == 0 and feed.summary(db, LATER)["unread"] == 0
+
+
+def test_same_manifest_still_closes_the_first_sync(db):
+    """마지막 글까지 화면이 먼저 본 경우 — 목록이 그대로여도 끝난 수집이 기준선을 닫는다."""
+    write_manifest(posts(5))
+    feed.sync(db, NOW, complete=False)
+    assert feed.sync(db, NOW, complete=False)["skipped"] is True
+    feed.sync(db, NOW)
+    write_manifest(posts(6))
+    assert feed.sync(db, LATER, complete=False)["new"] == 1
+
+
+def test_old_posts_of_a_board_that_opens_later_are_not_news(db):
+    """첫 수집에서 열리지 않은 게시판 — 나중에 열려도 몇 주 전 글까지 새 글로 알리지 않는다."""
+    write_manifest(posts(1))
+    feed.sync(db, NOW)
+    write_manifest(posts(4))
+    m = json.loads(C.MANIFEST_FILE.read_text(encoding="utf-8"))
+    m["posts"]["1446165:1"]["date"] = m["posts"]["1446165:2"]["date"] = "2026-09-07 10:00"
+    C.MANIFEST_FILE.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
+    r = feed.sync(db, LATER)
+    assert (r["new"], r["baseline"]) == (1, 2)
+
+
+def test_unreadable_manifest_changes_nothing(db):
+    """수집기가 목록 파일을 바꿔 쓰는 순간 — 빈 목록으로 읽으면 모든 글이 내려간 것이 된다."""
+    write_manifest(posts(3), [("900", "week1.pdf", "ubfile")])
+    feed.sync(db, NOW)
+    good = C.MANIFEST_FILE.read_bytes()
+    for bad in (good[:80], b""):
+        C.MANIFEST_FILE.write_bytes(bad)
+        assert feed.sync(db, LATER)["skipped"] is True
+        assert feed.list_items(db)["counts"]["all"] == 4
+    C.MANIFEST_FILE.write_bytes(good)
+    assert feed.sync(db, LATER) == {"new": 0, "baseline": 0, "removed": 0, "skipped": False}

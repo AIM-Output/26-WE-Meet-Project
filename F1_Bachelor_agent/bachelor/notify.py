@@ -11,6 +11,7 @@
     m30       시각이 있는 일정의 시작 30분 전         '30분 후 시작 · 수강신청'
     - 알림 시점이 일정을 처음 본 시각(또는 승인·담기·알림을 켠 시각)보다 앞이면 만들지 않는다
       (공지가 D-2 에 올라오면 D-1 알림만 — 5절 '이미 지난 시점의 알림은 만들지 않는다')
+    - 기준 시각을 바꾸면 그때부터의 알림만 새 시각으로 만든다 (id 에 시각이 들어 있어, 가리지 않으면 지난 알림이 모두 다시 나온다)
     - id 에 (일정, 코드, 울릴 시각)을 넣어 재동기화해도 중복되지 않는다. 날짜가 바뀌면 새 시각으로 다시 만든다.
 """
 from __future__ import annotations
@@ -99,6 +100,7 @@ def _when_text(e: dict) -> str:
 def _reminders(con: sqlite3.Connection, profile: Optional[dict], now: datetime) -> Iterator[dict]:
     """켜 둔 알림 전부 (지난 것 · 앞으로 울릴 것) — 배달(deliver_due)과 미리 보기(planned)가 같은 줄을 만든다."""
     at = _alert_time(con)
+    moved = _parse(get_meta(con, "alert_time_at"))        # 기준 시각을 바꾼 때 — '시작 30분 전'은 기준 시각과 상관없다
     profile_since = _parse((profile or {}).get("updatedAt"))
     for e in list_events(con, profile, now.date()):
         if not e["onCalendar"]:
@@ -112,6 +114,8 @@ def _reminders(con: sqlite3.Connection, profile: Optional[dict], now: datetime) 
             set_at = _parse(opts.get(code, {}).get("setAt"))
             if set_at and set_at > g:
                 g = set_at
+            if moved and moved > g and code != "m30":
+                g = moved
             if fire < g:
                 continue
             yield {"id": f"rem:{e['id']}:{code}:{fire:%Y%m%d%H%M}", "eventId": e["id"], "title": title,

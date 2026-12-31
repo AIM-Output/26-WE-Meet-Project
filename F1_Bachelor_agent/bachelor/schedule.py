@@ -49,8 +49,15 @@ def last_run() -> dict:
         return {}
 
 
+def full_run(last: dict) -> dict:
+    """원천을 모두 돈 마지막 수집 — 원천 하나만 다시 받은 것으로 그날 수집을 다 했다고 치면 나머지 원천을 그날 못 받는다."""
+    if "full" in last:
+        return last["full"] if isinstance(last["full"], dict) else {}
+    return {} if "--source" in (last.get("args") or []) else last          # 0.3.2 까지 남긴 기록
+
+
 def ran_ok_since(slot: datetime, last: Optional[dict] = None) -> Optional[dict]:
-    last = last_run() if last is None else last
+    last = full_run(last_run() if last is None else last)
     if (last.get("started_at") or "") >= slot.isoformat(timespec="seconds") and last.get("exit_code") in OK_CODES:
         return last
     return None

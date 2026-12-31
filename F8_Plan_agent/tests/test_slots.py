@@ -112,3 +112,10 @@ def test_event_crossing_midnight_is_split():
             "extendedProps": {"kind": "user"}}]
     _, busy = service.split_events(evs)
     assert busy[TUE][0]["end"] == 24 * 60 and (busy["2026-09-30"][0]["start"], busy["2026-09-30"][0]["end"]) == (0, 60)
+
+
+def test_finished_timed_todo_frees_its_time():
+    """끝낸 할 일은 그 시간을 더 차지하지 않는다 — 아직 안 끝낸 것은 그대로 차지한다 (2026-12-31)."""
+    evs = [ev(TUE, "09:00", "18:00", "보고서", isTodo=True, done=True)]
+    assert day(TUE, evs, spec()) == [(hm("09:00"), hm("12:00")), (hm("13:00"), hm("18:00"))]
+    assert day(TUE, [ev(TUE, "09:00", "18:00", "보고서", isTodo=True, done=False)], spec()) == []

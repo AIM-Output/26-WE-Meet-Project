@@ -13,7 +13,7 @@ from datetime import date, datetime
 from typing import Optional
 from urllib.parse import parse_qs, urljoin, urlparse
 
-from .base import FormatChanged, Http, Post, finish, recent
+from .base import FormatChanged, Http, Post, check_opened, check_rows, finish, list_page, recent
 from .jnu_board import is_academic
 
 _LINK = re.compile(r"""href=["']([^"']*?/bbs/board\.php\?bo_table=([\w-]+))["'][^>]*>([^<]{0,30})""")
@@ -54,12 +54,15 @@ def discover(first, http: Http) -> Optional[dict]:
 def list_posts(cfg: dict, http: Http, pages: int) -> list[Post]:
     posts: dict[str, Post] = {}
     for page in range(1, pages + 1):
-        soup = http.soup(f"{cfg['base']}/bbs/board.php?bo_table={cfg['table']}&page={page}")
+        soup = list_page(http, f"{cfg['base']}/bbs/board.php?bo_table={cfg['table']}&page={page}", page)
+        if soup is None:
+            break
         box = soup.select_one("#bo_list")
         if page == 1 and box is None:
             raise FormatChanged("그누보드 게시판 목록(#bo_list)을 찾지 못했습니다")
         found = 0
-        for tr in (box.select("tbody tr") if box else []):
+        rows = box.select("tbody tr") if box else []
+        for tr in rows:
             a = tr.select_one(".td_subject a[href], .bo_tit a[href]")
             if a is None:
                 continue
@@ -74,6 +77,7 @@ def list_posts(cfg: dict, http: Http, pages: int) -> list[Post]:
                                        posted_at=_posted(d.get_text()) if d else None,
                                        pinned="bo_notice" in (tr.get("class") or [])))
             found += 1
+        check_rows(rows, found, page)
         if found == 0:
             break
     return list(posts.values())
@@ -82,6 +86,8 @@ def list_posts(cfg: dict, http: Http, pages: int) -> list[Post]:
 def fetch_detail(post: Post, http: Http, cfg: Optional[dict] = None) -> Post:
     soup = http.soup(post.url)
     t = soup.select_one("#bo_v_title .bo_v_tit") or soup.select_one("#bo_v_title")
+    body = soup.select_one("#bo_v_con")
+    check_opened(t, body)
     if t:
         post.title = re.sub(r"\s+", " ", t.get_text(" ", strip=True))
     info = soup.select_one("#bo_v_info")
@@ -91,7 +97,7 @@ def fetch_detail(post: Post, http: Http, cfg: Optional[dict] = None) -> Post:
             post.posted_at = posted
     post.attachments = [{"name": re.sub(r"\s+", " ", a.get_text(" ", strip=True)), "url": urljoin(post.url, a["href"])}
                         for a in soup.select("#bo_v_file a[href]") if "download" in a["href"]]
-    return finish(post, soup.select_one("#bo_v_con"))
+    return finish(post, body)
 
 
 def select(posts: list[Post], cfg: Optional[dict] = None) -> list[Post]:

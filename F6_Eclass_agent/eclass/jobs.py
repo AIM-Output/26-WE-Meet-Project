@@ -144,9 +144,9 @@ def start_sync() -> dict:
     st = sync_state()
     if st["running"]:
         return {**st, "already_running": True}
-    if pids := _sync_processes():
-        return {**st, "already_running": True,
-                "error": f"e클래스 수집이 이미 돌고 있습니다 (pid {pids[0]}, 잠금 파일 없음) — 끝난 뒤 다시 누르세요."}
+    # 다음 재시도를 기다리며 쉬는 예약 실행은 수집 중이 아니다 — 그동안 버튼이 최대 45분 막혔다. 누르면 그것이 먼저 돈다(runner.tick, 2026-12-31)
+    if not st["retry"] and _sync_processes():
+        return {**st, "already_running": True, "error": "e클래스를 지금 가져오고 있습니다. 끝나면 화면이 저절로 바뀝니다."}
     with _lock:
         if _sync["running"]:
             return {**sync_state(), "already_running": True}
@@ -186,6 +186,7 @@ def _run_login(then_sync: bool) -> None:
         code = C.EXIT_LAUNCH
     ok = code == 0
     err = None if ok else {1: "로그인 창이 닫혔습니다", 2: "시간 안에 로그인되지 않았습니다",
+                           3: "학교 로그인 화면에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.",
                            C.EXIT_TIMEOUT: "시간이 초과되었습니다"}.get(code, f"로그인 창을 열지 못했습니다 (코드 {code})")
     with _lock:
         _login.update(running=False, finished_at=now_iso(), exit_code=code, ok=ok, error=err)

@@ -84,7 +84,10 @@ def build_router(sources: Sequence[Source] = ()) -> APIRouter:
         current = store.get_event(uid)
         if not current:
             raise HTTPException(404, "일정이 없습니다.")
-        fields = body.model_dump(exclude_unset=True)
+        # null 은 '비운다'는 뜻이다 — 비울 수 있는 것은 끝(end)과 메모뿐이라 나머지는 보내지 않은 것으로 본다
+        fields = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in ("end", "memo")}
+        if "memo" in fields:
+            fields["memo"] = fields["memo"] or ""
         if "title" in fields:
             fields["title"] = fields["title"].strip()
         _check_dates(fields.get("start", current["start"]), fields.get("end", current["end"]))

@@ -81,6 +81,8 @@ def split_events(events: Iterable[dict]) -> tuple[dict[str, list[dict]], dict[st
         kind = p.get("kind")
         if ev.get("allDay") or kind in (None, "deadline", "study"):
             continue
+        if kind == "user" and p.get("isTodo") and p.get("done"):
+            continue                                                  # 끝낸 할 일은 그 시간을 더 차지하지 않는다 (충돌 표시와 같은 규칙)
         s = parse_dt(ev.get("start"))
         if s is None:
             continue

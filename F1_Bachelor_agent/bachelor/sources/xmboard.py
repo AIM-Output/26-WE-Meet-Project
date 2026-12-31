@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
 
-from .base import FormatChanged, Http, Post, SourceError, finish, recent
+from .base import FormatChanged, Http, Post, SourceError, check_opened, check_rows, finish, recent
 from .jnu_board import is_academic
 
 _LINK = re.compile(r"""href=["']([^"']*?/board/\?board=([\w-]+)&(?:amp;)?site=([\w-]+)&(?:amp;)?mn=(\d+))["'][^>]*>\s*([^<]{1,24}?)\s*<""")
@@ -104,7 +104,12 @@ def list_posts(cfg: dict, http: Http, pages: int) -> list[Post]:
     posts: dict[str, Post] = {}
     http.get(_page_url(cfg))
     for page in range(1, pages + 1):
-        soup = BeautifulSoup(_fragment(cfg, http, "lists", f"&page={page}"), "lxml")
+        try:
+            soup = BeautifulSoup(_fragment(cfg, http, "lists", f"&page={page}"), "lxml")
+        except SourceError:
+            if page == 1:
+                raise
+            break                                           # 둘째 쪽을 못 받아도 첫 쪽에서 읽은 글로 계속한다
         rows = soup.select("table tbody tr")
         if page == 1 and not rows:
             raise FormatChanged("의과대학 게시판 목록(table tbody tr)을 찾지 못했습니다")
@@ -123,6 +128,7 @@ def list_posts(cfg: dict, http: Http, pages: int) -> list[Post]:
                 writer=w.get_text(" ", strip=True) if w else None,
                 pinned=not re.fullmatch(r"\d+", (tr.select_one("td.t_num").get_text(strip=True) if tr.select_one("td.t_num") else "0"))))
             found += 1
+        check_rows(rows, found, page)
         if found == 0:
             break
     return list(posts.values())
@@ -133,12 +139,14 @@ def fetch_detail(post: Post, http: Http, cfg: Optional[dict] = None) -> Post:
         raise SourceError("의과대학 게시판 설정이 없습니다")
     soup = BeautifulSoup(_fragment(cfg, http, "view", f"&post_idx={post.post_id}"), "lxml")
     t = soup.select_one(".board-view__title")
+    body = soup.select_one(".board-view__contents") or soup.select_one(".board_view_contents")
+    check_opened(t, body)
     if t:
         post.title = re.sub(r"^제목\s*", "", re.sub(r"\s+", " ", t.get_text(" ", strip=True)))
     post.attachments = [{"name": re.sub(r"\s+", " ", a.get_text(" ", strip=True)) or "첨부",
                          "url": a["href"] if a["href"].startswith("http") else cfg["base"] + a["href"]}
                         for a in soup.select("a[href]") if re.search(r"download|/file/", a["href"])]
-    return finish(post, soup.select_one(".board-view__contents") or soup.select_one(".board_view_contents"))
+    return finish(post, body)
 
 
 def select(posts: list[Post], cfg: Optional[dict] = None) -> list[Post]:

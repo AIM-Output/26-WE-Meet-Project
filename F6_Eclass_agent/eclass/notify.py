@@ -141,8 +141,22 @@ def deliver(con: sqlite3.Connection, push: Optional[Push], now: Optional[datetim
     now = now or datetime.now()
     n = _deliver_changes(con, push, now)
     n += _deliver_reminders(con, push, now)
-    n += _deliver_failures(push, run_list if run_list is not None else R.list_runs(30))
+    runs = run_list if run_list is not None else R.list_runs()
+    n += _deliver_failures(push, runs, _failing_since(con, runs))
     return n
+
+
+def _failing_since(con: sqlite3.Connection, runs: list[dict]) -> Optional[str]:
+    """이번 연속 실패가 시작된 때. 실행 이력은 최근 것만 남아 오래 실패하면 '첫 실패'가 계속 뒤로 밀린다 — 실패 알림의 id 가 그 시각이라
+    수집할 때마다 같은 알림이 다시 울렸다. 처음 본 시각을 적어 두고 성공할 때까지 쓴다 (2026-12-31)."""
+    s = R.failure_streak(runs)
+    kept = store.get_meta(con, "failing_since")
+    if kept and s["since"] and (s["lastOkAt"] or "") < kept <= s["since"]:
+        return kept
+    if kept != s["since"]:
+        with store.writing(con):
+            store.set_meta(con, "failing_since", s["since"])
+    return s["since"]
 
 
 def _deliver_reminders(con: sqlite3.Connection, push: Push, now: datetime) -> int:
@@ -195,21 +209,22 @@ def _deliver_changes(con: sqlite3.Connection, push: Push, now: datetime) -> int:
     return added
 
 
-def _deliver_failures(push: Push, run_list: list[dict]) -> int:
+def _deliver_failures(push: Push, run_list: list[dict], since: Optional[str] = None) -> int:
     if not run_list:
         return 0
     s = R.failure_streak(run_list)
     if s["count"] == 0 or not s["since"]:
         return 0
     added = 0
+    since = since or s["since"]
     ok = f" · 마지막 성공 {s['lastOkAt'][:16].replace('T', ' ')}" if s["lastOkAt"] else ""
     if s["lastCode"] == C.EXIT_LOGIN:
-        if push(f"dl-sys:login:{s['since']}", "system", None, "e클래스 로그인이 필요합니다",
+        if push(f"dl-sys:login:{since}", "system", None, "e클래스 로그인이 필요합니다",
                 f"자동 재로그인이 되지 않았습니다 — 수집 원천에서 '로그인 창 열기'로 한 번 로그인하세요{ok}",
                 "/settings/sources", None, False, False):
             added += 1
     if s["count"] >= C.FAILURE_STREAK_WARN:
-        if push(f"dl-sys:streak:{s['since']}", "system", None, f"e클래스 수집이 {s['count']}회 연속 실패했습니다",
+        if push(f"dl-sys:streak:{since}", "system", None, f"e클래스 수집이 {s['count']}회 연속 실패했습니다",
                 f"{s['lastError'] or '원인 불명'}{ok}", "/settings/sources", None, False, False):
             added += 1
     return added

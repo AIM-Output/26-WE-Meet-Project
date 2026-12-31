@@ -20,7 +20,7 @@ C3_Login_agent/
 ├── login/                  파이썬 패키지 (import login)
 │   ├── config.py           경로 · SSO 주소 · 브라우저 위치 · browser_env()
 │   ├── auth.py             DPAPI(이 Windows 계정 전용)·맥 키체인 자격증명 — ENTROPY 는 절대 바꾸지 말 것
-│   ├── session.py          session_ok · refresh_via_sso · auto_login · reauthenticate · interactive_login (playwright)
+│   ├── session.py          session_state · session_ok · saved_state · refresh_via_sso · auto_login · reauthenticate · interactive_login (playwright)
 │   ├── creds.py            자격증명 저장·보기·지우기 (명령줄)
 │   ├── api.py              /api/login/creds — 앱의 '자동 로그인 정보' 화면 (비밀번호는 돌려주지 않는다)
 │   ├── __init__.py         status() · problem() — playwright 없이도 import 된다(대시보드 백엔드용)
@@ -52,6 +52,12 @@ python desktop/cli.py login creds        # 자격증명 저장 (--show 아이디
 3. 그래도 안 되면 → 저장된 자격증명으로 headless 자동 로그인 (신뢰 기기라 2차 인증 생략)
 4. 신뢰 기기까지 만료됐으면 → 실패. 빌려 쓰는 쪽이 '로그인 필요'로 알린다 → `로그인 창 열기` 한 번(아이디·비밀번호는 자동 입력, 휴대폰 인증만)
 
+- **서버에 닿지 못한 것은 로그인이 풀린 것이 아니다** — `session_state(ctx)` 가 `ok` · `expired` · `unreachable`(연결 실패 · 시간 초과 · 서버 오류)로
+  가른다. `unreachable` 이면 다시 로그인하지 않고 연결 문제로 알린다 (2026-12-31).
+- 로그인 창은 저장해 둔 아이디·비밀번호를 **창 하나에 한 번만** 채운다(틀린 비밀번호를 되풀이해 넣으면 계정이 잠길 수 있다). 학교 화면이 띄운
+  알림창은 닫지 않고 둔다 — 까닭을 읽을 수 있게. 화면에 연결하지 못하면 종료 코드 3.
+- 세션 파일은 임시 파일에 다 쓴 뒤 바꿔 끼운다. 깨진 파일은 '로그인한 적 없음'으로 본다(`saved_state()` 가 None).
+
 반드시 `lms_sso.php`(SSO 시작점) → 'SSO 로그인' → `idpm.jnu.ac.kr` 경유로 가야 신뢰 기기 쿠키가 확인된다.
 전체 세션(state)을 그대로 써야 하며, 쿠키를 골라내면 신뢰 인식이 깨진다.
 
@@ -62,8 +68,11 @@ sys.path.append(r"...\C3_Login_agent")         # 환경변수 C3_AGENT_DIR 로 �
 import login
 login.config.use_browsers()                     # sync_playwright() 전에 — Chromium 위치
 with sync_playwright() as p:
-    ctx = p.request.new_context(storage_state=str(login.STATE_FILE))
-    if not login.session_ok(ctx) and not login.reauthenticate(p):
+    ctx = p.request.new_context(storage_state=login.saved_state())      # 파일이 없거나 깨졌으면 None = 로그인 전
+    state = login.session_state(ctx)
+    if state == "unreachable":
+        ...  # 연결 문제 — 로그인은 건드리지 않는다
+    elif state == "expired" and not login.reauthenticate(p):
         ...  # 로그인 필요
 ```
 

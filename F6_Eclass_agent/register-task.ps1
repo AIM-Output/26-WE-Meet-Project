@@ -100,6 +100,6 @@ $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings -User $env:USERNAME -Force -Description "유니버스 전남대 e클래스 과제·마감·자료 자동 수집" | Out-Null
 
 Write-Host "작업 '$TaskName' 등록 완료 ($IntervalHours 시간마다: $($slots -join '·')시 + 로그인 시, 로그인 중에만, $(if ($Launcher) { '창 없음' } else { '창 숨김' }))."
-Write-Host "로그: $stateDir\sync.log"
+Write-Host "로그: $(if ($Log) { $Log } else { "$stateDir\sync.log" })"
 Write-Host "지금 한 번 실행해 보기:  Start-ScheduledTask -TaskName '$TaskName'"
 Write-Host "해제:                    powershell -ExecutionPolicy Bypass -File .\register-task.ps1 -Remove"

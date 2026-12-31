@@ -71,3 +71,11 @@ def test_corrupt_file_falls_back_per_field():
     assert s["defaultHours"]["quiz"] == 2 and s["defaultHours"]["video"] == 50 / 60
     C.SETTINGS_FILE.write_text("{깨진 json", encoding="utf-8")
     assert S.load() == C.default_settings()
+
+
+@pytest.mark.parametrize("broken", ['{"defaultHours": [1, 2]}', '{"defaultHours": "2"}', '{"defaultHours": null}', '[]', '{'])
+def test_wrong_shape_in_the_file_falls_back_to_defaults(broken):
+    """파일의 모양이 달라도 기본값으로 — 목록과 설정 창이 같이 멈추지 않게."""
+    C.SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    C.SETTINGS_FILE.write_text(broken, encoding="utf-8")
+    assert S.load()["defaultHours"] == C.default_settings()["defaultHours"]

@@ -1,6 +1,7 @@
 """첫 화면은 여러 요청이 같은 순간에 과제·새 글을 묻는다 — 새 판으로 올린 뒤 처음 켤 때 과목 표를 함께 채우다
 'UNIQUE constraint failed: courses.id' 로 과제·우선순위·새 글이 비었다 (2026-12-27)."""
 import json
+import os
 import threading
 
 from conftest import NOW, assign, write_data
@@ -65,3 +66,15 @@ def test_posts_arrive_once(db):
             feed.sync(con)
     assert together(read) == []
     assert db.execute("SELECT COUNT(*) FROM feed").fetchone()[0] == 30
+
+
+def test_screen_waits_for_the_running_sync(db, state):
+    """수집기는 마감을 먼저 적고 파일을 계속 받는다 — 그 사이 화면이 먼저 반영하면 수집이 끝났을 때 '새 과제 N건'이 0건이 된다 (2026-12-31).
+    처음 들여올 때는 기다리지 않는다 — 첫 수집은 오래 걸려, 파일을 다 받기 전에도 마감이 보여야 한다."""
+    C.LOCK_FILE.write_text(json.dumps({"pid": os.getpid(), "started_at": "2026-09-28T12:00:00", "source": "button"}), encoding="utf-8")
+    write_data([assign(1, "2026-10-05 23:59")], stamp="a")
+    assert service.ensure_reconciled(db)["new"] == 1
+    write_data([assign(1, "2026-10-05 23:59"), assign(2, "2026-10-06 23:59")], stamp="b")
+    assert service.ensure_reconciled(db) is None
+    C.LOCK_FILE.unlink()
+    assert service.ensure_reconciled(db)["new"] == 1          # 수집이 끊겼으면 화면이 반영한다

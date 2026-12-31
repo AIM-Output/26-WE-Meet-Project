@@ -11,7 +11,8 @@
     각 기능 폴더가 갖고 있고, 백엔드가 build_router(sources=[...]) 로 넘겨주면 /api/events 에서 합쳐진다.
 
 지키는 선
-  - 내 일정·할 일은 이 PC 의 data/univus.db 에만 있다. 밖으로 나가지 않는다 (C1 7절 · 전역 결정 G1).
+  - 내 일정·할 일은 이 PC 의 data/univus.db 에만 저장한다 (C1 7절 · 전역 결정 G1). 이 폴더의 코드는 밖으로 보내지 않는다 —
+    사용자가 고른 것만 휴대폰(C5) · 외부 AI 대화(F9)가 읽어 보낸다.
   - 날짜는 tz 없는 로컬 문자열. 종일 일정의 end 는 exclusive (C1-R14).
 """
 from __future__ import annotations

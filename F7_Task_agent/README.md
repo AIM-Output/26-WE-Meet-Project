@@ -25,7 +25,7 @@ F7_Task_agent/
 │   ├── sources.py           명령줄 전용 — F6 원장 · C1 내 일정 · F3 수업 · F5 학습 분량을 직접 읽는다
 │   ├── api.py               FastAPI 라우터 (univ_us_local 이 include — 재료는 백엔드가 함수로 넘겨준다)
 │   └── __main__.py          명령줄
-├── tests/                   pytest 60개 (5절 예시 표 · 그룹 경계 · 이유 문구 · 자정 마감 · 오늘 남은 시간 · 설정 · 성능)
+├── tests/                   pytest 65개 (5절 예시 표 · 그룹 경계 · 이유 문구 · 자정 마감 · 오늘 남은 시간 · 설정 · 성능)
 └── data/                    (gitignore) — 내 설정
     └── settings.json
 ```

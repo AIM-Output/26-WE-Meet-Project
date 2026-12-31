@@ -20,6 +20,7 @@ from datetime import date, timedelta
 from typing import Optional
 
 from . import config as C
+from .audience import applies_to_me
 from .models import Candidate
 from .store import dumps, loads, now_iso, priority_map
 from .textutil import iso_date, normalize_title, short_hash
@@ -171,11 +172,22 @@ def add_notification(con: sqlite3.Connection, nid: str, kind: str, ref_id: Optio
         "VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)", (nid, kind, ref_id, title, body, fire_at or now, now, href))
 
 
-def register(con: sqlite3.Connection, source_key: str, cands: list[Candidate], *,
-             post_id: Optional[str] = None, snapshot_since: Optional[date] = None) -> dict:
+def _worth_telling(ev: Optional[sqlite3.Row], c: Candidate, before: dict, after: dict, profile: Optional[dict],
+                   today: date) -> bool:
+    """날짜 변경 알림을 낼 일정인가 — 이미 지난 일정(예전 날짜도 새 날짜도)과 나에게 해당하지 않는 일정은 내지 않는다.
+    담거나 승인한 것은 해당과 상관없이 낸다."""
+    if max((d.get("end_date") or d.get("start_date") or "") for d in (before, after)) < today.isoformat():
+        return False
+    picked = ev is not None and (ev["pinned"] or ev["user_status"] == "approved")
+    return bool(picked) or applies_to_me(c.audience, profile) is not False
+
+
+def register(con: sqlite3.Connection, source_key: str, cands: list[Candidate], *, post_id: Optional[str] = None,
+             snapshot_since: Optional[date] = None, profile: Optional[dict] = None, today: Optional[date] = None) -> dict:
     """원천 하나(학사일정 표 전체) 또는 공지 글 하나의 후보 전체를 반영한다.
 
     snapshot_since: 학사일정 표처럼 매번 전체를 받는 원천이면 그 기간 안에서 이번에 안 보인 항목을 '원문 삭제'로 표시.
+    profile: 날짜 변경 알림을 '내 해당'만 내기 위한 프로필 (없으면 가리지 않는다).
     반환: {"new": n, "changed": n, "same": n, "removed": n}
     """
     now = now_iso()
@@ -238,10 +250,12 @@ def register(con: sqlite3.Connection, source_key: str, cands: list[Candidate], *
             if _is_representative(con, row["event_id"], ident, prio):
                 con.execute("UPDATE events SET changed_at = ?, changed_before = ?, updated_at = ? WHERE id = ?",
                             (now, dumps(before), now, row["event_id"]))
-                add_notification(
-                    con, f"chg:{row['event_id']}:{now}", "change", row["event_id"],
-                    f"{c.title} 날짜가 바뀌었습니다", f"{fmt_dates(before)} → {fmt_dates(after)}",
-                    f"/academic?event={row['event_id']}")
+                ev = con.execute("SELECT pinned, user_status FROM events WHERE id = ?", (row["event_id"],)).fetchone()
+                if _worth_telling(ev, c, before, after, profile, today or date.today()):
+                    add_notification(
+                        con, f"chg:{row['event_id']}:{now}", "change", row["event_id"],
+                        f"{c.title} 날짜가 바뀌었습니다", f"{fmt_dates(before)} → {fmt_dates(after)}",
+                        f"/academic?event={row['event_id']}")
         else:
             stats["same"] += 1
         con.execute(f"UPDATE items SET {', '.join(f'{k} = ?' for k in sets)} WHERE ident = ?", (*sets.values(), ident))

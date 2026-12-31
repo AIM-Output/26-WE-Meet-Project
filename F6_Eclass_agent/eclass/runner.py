@@ -46,6 +46,7 @@ def run_once(source: str, attempt: int = 1, dry_run: bool = False, courses: Opti
     print(f"-- 수집 시작 ({source}{f' · 재시도 {attempt - 1}회째' if attempt > 1 else ''})")
     rec = {"pid": os.getpid(), "started_at": started.isoformat(timespec="seconds"), "source": source,
            "attempt": attempt, "slot": slot, "dryRun": dry_run, "args": sys.argv[1:]}
+    detail = None                               # 개발자가 볼 오류 원문 — error 는 알림과 실행 기록에 그대로 나온다
     try:
         from . import collect                  # playwright · bs4 — 수집 프로세스에서만
         res = collect.run(dry_run=dry_run, courses_only=courses, only=only)
@@ -53,8 +54,9 @@ def run_once(source: str, attempt: int = 1, dry_run: bool = False, courses: Opti
         partial, warnings, error_kind = res.partial, res.warnings, res.error_kind
     except Exception as e:                      # noqa: BLE001 — 무엇이 터져도 이력은 남긴다
         traceback.print_exc()
-        code, counts, error, full = C.EXIT_ERROR, {}, f"{type(e).__name__}: {str(e)[:200]}", False
+        code, counts, error, full = C.EXIT_ERROR, {}, "가져오는 중에 문제가 생겼습니다 — 잠시 뒤 다시 시도해 주세요", False
         partial, warnings, error_kind = False, [], None
+        detail = f"{type(e).__name__}: {str(e)[:200]}"
     ledger = None
     if code == C.EXIT_OK and not dry_run:
         try:
@@ -65,18 +67,18 @@ def run_once(source: str, attempt: int = 1, dry_run: bool = False, courses: Opti
                   f" · 제출 확인 {ledger['submitted']}")
         except Exception as e:                  # noqa: BLE001
             traceback.print_exc()
-            error = f"원장 반영 실패: {type(e).__name__}: {str(e)[:160]}"
+            error, detail = "가져온 과제를 저장하지 못했습니다 — 잠시 뒤 다시 시도해 주세요", f"{type(e).__name__}: {str(e)[:200]}"
         try:                                    # 새 글·자료 (과제 원장과 따로 — 실패해도 수집 결과에 영향 없음)
             with store.connect() as con:
                 from . import feed
-                fr = feed.sync(con)
+                fr = feed.sync(con, complete=not courses and {"files", "boards"} <= (only or {"files", "boards"}))
             if fr.get("new") or fr.get("baseline"):
                 print(f"-- 새 글·자료: {fr.get('new', 0)}건" + (f" (처음 들여옴 {fr['baseline']}건은 기준선)" if fr.get("baseline") else ""))
             counts = {**counts, "feedNew": fr.get("new", 0)}
         except Exception:                       # noqa: BLE001
             traceback.print_exc()
     rec.update(finished_at=datetime.now().isoformat(timespec="seconds"), duration_s=round(time.monotonic() - t0, 1),
-               exit_code=code, counts=counts, error=error, ledger=ledger,
+               exit_code=code, counts=counts, error=error, detail=detail, ledger=ledger,
                partial=partial, warnings=warnings, errorKind=error_kind)
     R.release_lock(rec)
     print(f"-- 수집 끝: 코드 {code}{f' ({error})' if error else ''} · {rec['duration_s']}초")

@@ -33,10 +33,11 @@ def next_slot(now: datetime, interval: int) -> datetime:
 
 
 def ran_since(runs: list[dict], since: datetime) -> Optional[dict]:
-    """since 이후에 시작한 실행(건너뜀 제외)이 있으면 가장 최근 것."""
+    """since 이후에 시작한 실행(건너뜀 제외)이 있으면 가장 최근 것. 사람이 눌렀다가 실패한 실행은 치지 않는다 — 켜자마자 눌러 인터넷이
+    아직 안 붙은 한 번 때문에 그 주기의 예약 수집을 통째로 건너뛰었다 (2026-12-31)."""
     key = since.isoformat(timespec="seconds")
     for r in runs:                                   # 최신 먼저
-        if r.get("exit_code") == C.EXIT_BUSY:
+        if r.get("exit_code") == C.EXIT_BUSY or (r.get("source") in ("button", "manual") and r.get("exit_code") != C.EXIT_OK):
             continue
         if (r.get("started_at") or "") >= key:
             return r

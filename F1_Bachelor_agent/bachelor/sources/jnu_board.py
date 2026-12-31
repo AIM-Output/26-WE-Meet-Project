@@ -12,7 +12,7 @@ import re
 from typing import Iterable
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
-from .base import FormatChanged, Http, Post, finish, recent
+from .base import FormatChanged, Http, Post, check_opened, check_rows, finish, list_page, recent
 
 # 학사 일정이 들어 있을 만한 제목 (2026-11-25 전 학과 게시판 128곳의 제목 1,956개로 보탬 — 대체교과목·분반·재입학·휴강·전공보고서 …)
 ACADEMIC_TITLE = re.compile(
@@ -55,7 +55,9 @@ def _list_url(cfg: dict, page: int) -> str:
 def list_posts(cfg: dict, http: Http, pages: int) -> list[Post]:
     posts: dict[str, Post] = {}
     for page in range(1, pages + 1):
-        soup = http.soup(_list_url(cfg, page))
+        soup = list_page(http, _list_url(cfg, page), page)
+        if soup is None:
+            break
         rows = soup.select("table.board_list tr")
         if page == 1 and not soup.select_one("table.board_list"):
             raise FormatChanged("게시판 목록 표(table.board_list)를 찾지 못했습니다")
@@ -75,6 +77,7 @@ def list_posts(cfg: dict, http: Http, pages: int) -> list[Post]:
                                        writer=tds[2] if len(tds) >= 4 else None,
                                        pinned=bool(label and "공지" in label.get_text())))
             found += 1
+        check_rows(rows, found, page)
         if found == 0:
             break
     return list(posts.values())
@@ -86,6 +89,7 @@ def fetch_detail(post: Post, http: Http, cfg: dict | None = None) -> Post:
     title_el = view.select_one(".view_head h3") or view.select_one(".view_head .title")
     date_el = view.select_one("span[id$=lbl_WriteDate]")
     body_el = view.select_one(".view_body .con") or view.select_one(".view_body")
+    check_opened(title_el, body_el)
     if title_el:
         post.title = title_el.get_text(" ", strip=True)
     if date_el:

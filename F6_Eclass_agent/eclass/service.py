@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import config as C
-from . import reconcile, semesters, store
+from . import reconcile, runs, semesters, store
 from .semesters import Book, terms
 
 COURSE_RE = re.compile(r"^(?P<short>.*?)\s*\[(?P<section>\d+)\]\s*\((?P<code>[A-Za-z0-9]+)\)\s*$")
@@ -322,8 +322,10 @@ def summary(con: sqlite3.Connection, now: Optional[datetime] = None) -> dict:
 
 def ensure_reconciled(con: sqlite3.Connection) -> Optional[dict]:
     """수집 JSON 이 원장보다 새로우면 반영한다 (runner 가 반영하지 못한 경우의 안전망). 반영했으면 결과.
-    앱을 올린 뒤 처음이면 과목의 학기를 짚어 두고, 학기가 바뀔 때 사라짐으로 돌렸던 과제를 되돌린다(semesters.ensure)."""
+    앱을 올린 뒤 처음이면 과목의 학기를 짚어 두고, 학기가 바뀔 때 사라짐으로 돌렸던 과제를 되돌린다(semesters.ensure).
+    수집기는 마감을 먼저 적고 파일을 계속 받는다(2026-12-31) — 도는 중이면 끝난 뒤 수집기가 반영하게 둔다(여기서 먼저 하면 '새 과제 N건'이
+    0건이 된다). 처음 들여올 때는 기다리지 않는다 — 파일을 다 받기 전에도 마감이 보이게."""
     semesters.ensure(con)
-    if reconcile.stale(con):
+    if reconcile.stale(con) and not (store.get_meta(con, "baselined") and runs.live_lock()):
         return reconcile.apply(con, full=False)
     return None

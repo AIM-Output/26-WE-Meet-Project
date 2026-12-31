@@ -9,6 +9,7 @@ HTTP 상태로 바꾸는 일은 api.py 가 한다.
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Callable, Optional, Sequence
 
 from . import store
@@ -23,8 +24,14 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$")
 def date_error(start: Optional[str], end: Optional[str]) -> Optional[str]:
     """start·end 형식과 앞뒤를 본다. 문제가 없으면 None."""
     for label, v in (("start", start), ("end", end)):
-        if v is not None and not DATE_RE.match(v):
+        if v is None:
+            continue
+        if not DATE_RE.match(v):
             return f"{label} 형식이 잘못됐습니다: {v!r} (YYYY-MM-DD 또는 YYYY-MM-DDTHH:MM[:SS])"
+        try:
+            datetime.fromisoformat(v)
+        except ValueError:                              # 2월 30일 · 25시 — 넣어 두면 날짜를 세는 다른 기능이 멈춘다
+            return "달력에 없는 날짜나 시각입니다."
     if start and end and end <= start:
         return "종료가 시작보다 빠르거나 같습니다."
     return None
@@ -32,7 +39,10 @@ def date_error(start: Optional[str], end: Optional[str]) -> Optional[str]:
 
 def parse_user_id(event_id: str) -> Optional[int]:
     """내 일정 id(숫자)만 고칠 수 있다. 'dl:'(마감)·'ac:'(학사)·'cl:'(수업)은 원천이 따로 있다 (C1 3절)."""
-    return int(event_id) if event_id.isdigit() else None
+    if not event_id.isdecimal():                         # isdigit 는 '²' 도 숫자로 본다 — int() 가 받지 못한다
+        return None
+    n = int(event_id)
+    return n if n < 1 << 63 else None                    # SQLite 정수에 담기지 않는 번호는 없는 일정이다
 
 
 def overlaps(ev: dict, start: Optional[str], end: Optional[str]) -> bool:

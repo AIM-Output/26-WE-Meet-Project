@@ -131,6 +131,7 @@ _SEP_BETWEEN = re.compile(rf"{_RANGE_SEP}|부터|에서")
 # 날짜가 아니라 문서 번호 — '붙임2.7.' '별표 1.2.' '표 3.1.' ('발표 11.6.' 의 '표' 는 아니다)
 _DOC_REF = re.compile(r"(?:붙임|별첨|별표|별지|(?<![가-힣])(?:표|그림|서식|양식))\s*$")
 YEAR_WINDOW = 3                       # 따옴표 없는 두 자리 연도는 글이 쓰인 해에서 이만큼 안쪽일 때만 연도로 본다
+MAX_CROSS_YEAR_DAYS = 240             # 끝이 시작보다 앞선 기간을 '해가 넘어간 것'으로 볼 수 있는 길이 — 이보다 길면 잘못 적힌 것이다
 
 
 @dataclass
@@ -212,6 +213,8 @@ def _accept(text: str, m: re.Match) -> bool:
         return False           # '수업일수 1/4선'
     if m["y"] or m["y2"]:
         return True
+    if m["sep"] == "-" and m["tail"]:
+        return False           # '3-4일 소요' — 사흘에서 나흘. 날짜라면 '3.4일' · '3월 4일' 로 적는다
     if _DOC_REF.search(before):
         return False           # '붙임2.7.성적인정 방법 참조'
     if m["dot"] or m["paren"] or m["tail"] or m["sep"] == "월":
@@ -260,6 +263,7 @@ def find_spans(text: str, ctx: date) -> list[Span]:
         et: Optional[str] = None
         pos_end = m.end()
         joined = False
+        backwards = False
         end_wd: Optional[str] = None
         if i + 1 < len(hits):
             m2, d2, _ = hits[i + 1]
@@ -268,6 +272,8 @@ def find_spans(text: str, ctx: date) -> list[Span]:
                 end, et, pos_end = d2, _time_of(m2), m2.end()
                 if end < d:                       # '12. 28. ~ 1. 8.' — 해가 넘어간다
                     end = _mkdate(end.year + 1, end.month, end.day) or end
+                    # '2027. 1. 10. ~ 2027. 1. 3.' — 해가 넘어간 것이 아니라 잘못 적힌 기간이다. 1년짜리 일정으로 만들지 않는다
+                    backwards = (end - d).days > MAX_CROSS_YEAR_DAYS
                 end_wd = m2["wd"]
                 joined = True
                 tw = TIME_ONLY_RE.match(text[pos_end:])
@@ -292,7 +298,9 @@ def find_spans(text: str, ctx: date) -> list[Span]:
         checks = [c for c in (_weekday_ok(d, m["wd"]), _weekday_ok(end, end_wd)) if c is not None]
         wd_ok: Optional[bool] = all(checks) if checks else None
         fixed = False
-        if wd_ok is False and explicit:
+        if backwards:
+            end, et, wd_ok = None, None, False    # 시작만 남기고 '확인 필요'로 — 어느 쪽이 틀렸는지는 사람이 본다
+        elif wd_ok is False and explicit:
             # 적힌 연도가 틀린 경우 ('2025. 1. 6.(화) ~ 2025. 1. 9.(금)' — 12월에 쓴 글의 다음 해 1월). 앞뒤 해에서 요일이
             # 모두 맞고 그쪽이 글 쓴 날에 훨씬 가까울 때만 고쳐 읽는다 — 요일 쪽이 틀린 흔한 오타는 건드리지 않는다.
             for delta in (1, -1):
