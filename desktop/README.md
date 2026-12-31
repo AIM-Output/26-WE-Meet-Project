@@ -70,7 +70,7 @@ npm install
 npx tauri build                       # → src-tauri/target/release/bundle/ (Windows nsis 설치 파일 약 46MB · 맥 .app/.dmg)
 ```
 
-- `univ_us_local/frontend/out` 은 커밋하지 않는다 — `build.py` 가 매번 만든다(이미 만들었으면 `--skip-frontend`).
+- `univ_us_local/frontend/out` 은 커밋하지 않는다 — `build.py` 가 매번 만든다(이미 만들었으면 `--skip-frontend`). 만들기 전에 깔린 화면 꾸러미가 `package-lock.json` 과 같은지 보고, 다르면 `npm ci` 로 맞춘다 — `git pull` 만 하고 만들면 자동 검사가 시험한 것과 다른 판이 들어간다.
 - 묶기 전에 `notices.py` 가 함께 싣는 공개 소프트웨어(npm · 파이썬 · Rust)의 저작권 고지를 모아 `out/licenses.txt` 로 만든다 — 설명서 첫 화면 맨 아래 '오픈소스 고지'가 연다.
 - `npm run build` 뒤에는 `scripts/segment-files.mjs` 가 저절로 돈다(`postbuild`) — 윈도우에서 만들면 화면 이동용 파일의 이름이 어긋나 404 가 나던 것을 바로잡는다.
 - `build.py` 는 마지막에 묶은 실행 파일로 `--self-check`(기능 폴더의 모든 모듈 import)를 돌린다 — PyInstaller 가 놓친 모듈은 그 기능을 쓸 때에야 터지므로(2026-10-08 `osenv.creds`) 실패하면 빌드도 실패한다.

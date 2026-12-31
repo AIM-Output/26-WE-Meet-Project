@@ -1,4 +1,5 @@
 """설치 프로그램(desktop/src-tauri)이 앱 코드와 어긋나지 않는지 — 설치 파일을 만들지 않고 글자만 맞춰 본다."""
+import importlib.util
 import json
 import re
 import sys
@@ -68,6 +69,32 @@ def test_version_is_packed_where_the_app_reads_it():
     """새 버전 안내(app/updates.py)가 견주는 지금 버전 — 설치본에 빠지면 아무 말 없이 안내만 사라진다. 묶은 뒤에는 --self-check 가 다시 본다."""
     spec = (SIDECAR / "univus-backend.spec").read_text(encoding="utf-8")
     assert '"desktop" / "src-tauri" / "tauri.conf.json"), "univus/desktop/src-tauri")' in spec
+
+
+def test_screens_are_built_with_the_locked_packages(monkeypatch, tmp_path):
+    """화면 꾸러미의 목록이 바뀌었는데 옛 판이 깔려 있으면 다시 깔고 나서 만든다 — 아니면 시험하지 않은 판이 설치 파일에 들어간다."""
+    spec = importlib.util.spec_from_file_location("sidecar_build", SIDECAR / "build.py")
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    monkeypatch.setattr(build, "FRONTEND", tmp_path)
+    monkeypatch.setattr(build.shutil, "which", lambda name: name)
+    monkeypatch.setattr(build, "_run", lambda cmd, cwd: ran.append(" ".join(cmd)) or 0)
+    next2, only_mac = {"node_modules/next": {"version": "2.0"}}, {"node_modules/only-on-mac": {"version": "1.0", "optional": True}}
+
+    def installs(locked: dict, installed: dict | None) -> bool:
+        ran.clear()
+        (tmp_path / "package-lock.json").write_text(json.dumps({"packages": {"": {"name": "frontend"}, **locked}}), encoding="utf-8")
+        (tmp_path / "node_modules").mkdir(exist_ok=True)
+        if installed is not None:                                           # npm 이 다 깔고 나서 적어 두는 목록
+            (tmp_path / "node_modules" / ".package-lock.json").write_text(json.dumps({"packages": installed}), encoding="utf-8")
+        assert build.build_frontend() == 0 and ran[-1] == "npm run build"
+        return ran[:-1] == ["npm ci"]
+
+    ran: list[str] = []
+    assert installs(next2, None)                                            # 깔다 만 폴더
+    assert not installs({**next2, **only_mac}, next2)                       # 다른 OS 용 꾸러미는 없어도 된다
+    assert installs(next2, {"node_modules/next": {"version": "1.9"}})       # 옛 판
+    assert installs({**next2, "node_modules/added": {"version": "1.0"}}, next2)
 
 
 def test_licenses_are_made_before_packing():

@@ -7,10 +7,11 @@
 묶기 전에 함께 싣는 공개 소프트웨어의 저작권 고지(out/licenses.txt)를 만든다 — notices.py.
 마지막에 그 실행 파일로 `--self-check`(모든 기능 모듈 import)를 돌려, 실패하면 빌드도 실패한다.
 빌드용 .venv 는 desktop/sidecar/.venv (C0 osenv.venv.ensure — requirements.txt 가 바뀌었을 때만 다시 설치). 개발 모드도 이 venv 를 쓴다.
-frontend/out 은 커밋하지 않는다 — 여기서 매번 만든다 (node_modules 가 없으면 npm ci 먼저).
+frontend/out 은 커밋하지 않는다 — 여기서 매번 만든다 (깔린 화면 꾸러미가 package-lock.json 과 다르면 npm ci 먼저).
 """
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
@@ -28,12 +29,24 @@ def _run(cmd: list[str], cwd: Path) -> int:
     return subprocess.run(cmd, cwd=str(cwd)).returncode
 
 
+def packages_match(frontend: Path) -> bool:
+    """깔려 있는 화면 꾸러미가 package-lock.json 에 적힌 판 그대로인가 — npm 은 `git pull` 로 목록이 바뀌어도 스스로 맞추지 않는다.
+    그대로 묶으면 자동 검사가 시험한 것과 다른 판이 말없이 설치 파일에 들어간다 (2026-12-31 — Next.js 를 올린 뒤 이 PC 에는 옛 판이 남아 있었다)."""
+    try:
+        want, have = (json.loads((frontend / name).read_text(encoding="utf-8"))["packages"]
+                      for name in ("package-lock.json", "node_modules/.package-lock.json"))   # 뒤의 것은 npm 이 깔고 나서 적어 둔다
+    except (OSError, ValueError, KeyError):
+        return False
+    return all(have[name].get("version") == item.get("version") if name in have else item.get("optional", False)   # 다른 OS 용은 깔리지 않는다
+               for name, item in want.items() if name)
+
+
 def build_frontend() -> int:
     npm = shutil.which("npm")
     if not npm:
         print("npm 을 찾지 못했습니다 — Node 20 이상을 설치하세요 (화면 빌드에 필요)", file=sys.stderr)
         return 1
-    if not (FRONTEND / "node_modules").is_dir() and (code := _run([npm, "ci"], FRONTEND)) != 0:
+    if not packages_match(FRONTEND) and (code := _run([npm, "ci"], FRONTEND)) != 0:
         return code
     return _run([npm, "run", "build"], FRONTEND)
 
